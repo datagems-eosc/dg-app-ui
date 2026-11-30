@@ -135,6 +135,9 @@ export function ChatPageContent({
         project: { fields: [...HANDOVER_DATASET_FIELDS] },
         ids,
         page: { Offset: 0, Size: ids.length },
+        // The Gateway refuses paging without ordering; resolveHandover keeps
+        // the handed-over order regardless.
+        Order: { Items: ["+code"] },
       })
       .then((data: { items?: HandoverDataset[] }) => {
         if (cancelled) return;

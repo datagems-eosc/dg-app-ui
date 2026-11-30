@@ -163,6 +163,18 @@ describe("ChatPageContent – dataset hand-over", () => {
     ]);
   });
 
+  it("orders the lookup, since the Gateway refuses paging without ordering", async () => {
+    searchParams = new URLSearchParams({
+      datasets: `${SEARCHABLE_B},${SEARCHABLE_A}`,
+    });
+    render(<ChatPageContent />);
+
+    await waitFor(() => expect(api.queryDatasets).toHaveBeenCalledTimes(1));
+    const payload = api.queryDatasets.mock.calls[0][0];
+    expect(payload.page).toEqual({ Offset: 0, Size: 2 });
+    expect(payload.Order).toEqual({ Items: ["+code"] });
+  });
+
   it("shows no selection until the lookup has answered", () => {
     api.queryDatasets.mockReturnValue(new Promise(() => {}));
     searchParams = new URLSearchParams({ datasets: SEARCHABLE_A });
