@@ -17,11 +17,14 @@ const PREVIEW_PAGE_LIMIT = 3;
 interface PdfFilePreviewProps {
   data: PdfFilePreviewData;
   onDownload?: () => void;
+  /** Inside the file card, which already names the file. */
+  bare?: boolean;
 }
 
 export default function PdfFilePreview({
   data,
   onDownload,
+  bare = false,
 }: PdfFilePreviewProps) {
   const [containerWidth, setContainerWidth] = useState<number>(600);
 
@@ -42,10 +45,12 @@ export default function PdfFilePreview({
 
   return (
     <div className={styles.pdfFilePreview}>
-      <div className={styles.pdfFilePreview__header}>
-        <h3 className={styles.pdfFilePreview__filename}>{filename}</h3>
-        <span className={styles.pdfFilePreview__filesize}>({fileSize})</span>
-      </div>
+      {!bare && (
+        <div className={styles.pdfFilePreview__header}>
+          <h3 className={styles.pdfFilePreview__filename}>{filename}</h3>
+          <span className={styles.pdfFilePreview__filesize}>({fileSize})</span>
+        </div>
+      )}
 
       <FilePreviewMetadata description={description} keywords={keywords} />
 

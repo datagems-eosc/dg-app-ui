@@ -1,10 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  buildFilePreviews,
-  buildFileTree,
-  parseProfileRaw,
-} from "../src/lib/datasetProfile";
+import { buildFilePreviews, parseProfileRaw } from "../src/lib/datasetProfile";
 
 // Mirrors the REAL gateway profileRaw: a { nodes, edges } graph
 // (per a live GET /api/dataset/{id}). Nodes carry labels + properties;
@@ -893,14 +889,6 @@ test("rejects impossible percentages and standard deviation without losing valid
   assert.equal(metric?.missingPercentage, undefined);
   assert.equal(metric?.stdDev, undefined);
   assert.equal(metric?.median, 4);
-});
-
-test("buildFileTree lists files from the graph", () => {
-  const tree = buildFileTree(GRAPH);
-  const file = tree.find((n) => n.id === "file1");
-  assert.ok(file);
-  assert.equal(file.kind, "file");
-  assert.equal(file.mimeType, "text/csv");
 });
 
 test("buildFilePreviews classifies pdf/json files with no columns by mime", () => {

@@ -43,14 +43,6 @@ export interface FilePreviewEntry {
   data: FilePreviewDataUnion;
 }
 
-export interface ProfileTreeNode {
-  id: string;
-  name: string;
-  kind: "folder" | "file";
-  mimeType?: string;
-  children?: ProfileTreeNode[];
-}
-
 const LABEL_FILE = "cr:FileObject";
 const LABEL_FIELD = "cr:Field";
 const LABEL_RECORDSET = "cr:RecordSet";
@@ -740,25 +732,4 @@ export function buildFilePreviews(raw: unknown): FilePreviewEntry[] {
   }
 
   return entries;
-}
-
-/**
- * Builds the file tree from the graph's FileObject nodes. (Datasets observed
- * so far are flat; folder grouping would require folder-typed nodes/edges,
- * not yet seen in the live graph.)
- */
-export function buildFileTree(raw: unknown): ProfileTreeNode[] {
-  const graph = parseProfileRaw(raw);
-  if (!graph) return [];
-  return (graph.nodes ?? [])
-    .filter((node) => hasLabel(node, LABEL_FILE) && node.id)
-    .map((node) => ({
-      id: node.id as string,
-      name: String(node.properties?.name ?? ""),
-      kind: "file" as const,
-      mimeType:
-        typeof node.properties?.encodingFormat === "string"
-          ? (node.properties.encodingFormat as string)
-          : undefined,
-    }));
 }

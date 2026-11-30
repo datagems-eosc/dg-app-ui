@@ -64,11 +64,14 @@ function highlightJsonLine(line: string): React.ReactNode {
 interface JsonFilePreviewProps {
   data: JsonFilePreviewData;
   onDownload?: () => void;
+  /** Inside the file card, which already names the file. */
+  bare?: boolean;
 }
 
 export default function JsonFilePreview({
   data,
   onDownload,
+  bare = false,
 }: JsonFilePreviewProps) {
   const { filename, fileSize, description, keywords, content } = data;
 
@@ -77,23 +80,27 @@ export default function JsonFilePreview({
 
   return (
     <div className={styles.jsonFilePreview}>
-      <div className={styles.jsonFilePreview__header}>
-        <div className={styles.jsonFilePreview__headerInfo}>
-          <h3 className={styles.jsonFilePreview__filename}>{filename}</h3>
-          <span className={styles.jsonFilePreview__filesize}>({fileSize})</span>
+      {!bare && (
+        <div className={styles.jsonFilePreview__header}>
+          <div className={styles.jsonFilePreview__headerInfo}>
+            <h3 className={styles.jsonFilePreview__filename}>{filename}</h3>
+            <span className={styles.jsonFilePreview__filesize}>
+              ({fileSize})
+            </span>
+          </div>
+          {onDownload && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => onDownload?.()}
+              className={styles.jsonFilePreview__downloadBtn}
+            >
+              <Download className={styles.jsonFilePreview__downloadIcon} />
+              Download
+            </Button>
+          )}
         </div>
-        {onDownload && (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => onDownload?.()}
-            className={styles.jsonFilePreview__downloadBtn}
-          >
-            <Download className={styles.jsonFilePreview__downloadIcon} />
-            Download
-          </Button>
-        )}
-      </div>
+      )}
 
       <FilePreviewMetadata description={description} keywords={keywords} />
 

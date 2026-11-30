@@ -2,7 +2,6 @@ export { default as AboutFile } from "./AboutFile";
 export { default as DataQualityReportHeader } from "./DataQualityReportHeader";
 export { default as DataQualityTab } from "./DataQualityTab";
 export { default as ExtendedFilePreviewModal } from "./ExtendedFilePreviewModal";
-export { default, default as FilePreview } from "./FilePreview";
 export { default as FilePreviewHeader } from "./FilePreviewHeader";
 export { default as FilePreviewMetadata } from "./FilePreviewMetadata";
 export { default as FilePreviewTable } from "./FilePreviewTable";

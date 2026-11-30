@@ -1144,7 +1144,17 @@ export function useApi() {
   );
 
   const getDatasetById = useCallback(
-    async (id: string, fields?: string[]): Promise<any> => {
+    async (
+      id: string,
+      fields?: string[],
+      /**
+       * Optional, additive. With `principalId`, a 401 is refreshed and retried
+       * only for that principal (as `downloadDatasetFile` does), and `signal`
+       * stops the read, including between the refresh and the retry. Without
+       * it the transport's default 401 handling applies.
+       */
+      read?: { signal?: AbortSignal; principalId?: string },
+    ): Promise<any> => {
       const qs = buildFieldsQuery(fields);
       logApiRequest("getDatasetById", { endpoint: `/dataset/${id}` });
 
@@ -1153,7 +1163,11 @@ export function useApi() {
         {
           method: "GET",
           headers: { "X-Request-Type": "getDatasetById" },
+          signal: read?.signal,
         },
+        read?.principalId === undefined
+          ? undefined
+          : { expectedPrincipalId: read.principalId },
       );
 
       if (!response.ok) {

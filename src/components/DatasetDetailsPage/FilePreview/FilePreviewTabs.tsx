@@ -4,27 +4,42 @@ import { useId } from "react";
 import type { FilePreviewTab } from "@/types/filePreview";
 import styles from "./FilePreviewTabs.module.scss";
 
-interface FilePreviewTabsProps {
+/** The file card adds the profiler's Summary before the data tabs. */
+export type ContentTab = FilePreviewTab | "summary";
+
+interface FilePreviewTabsProps<T extends ContentTab> {
   idPrefix?: string;
+  /** The tabs the selection has, in order. */
+  tabs: readonly T[];
   hasQualityReport?: boolean;
-  activeTab: FilePreviewTab;
-  onTabChange: (tab: FilePreviewTab) => void;
+  activeTab: T;
+  onTabChange: (tab: T) => void;
 }
 
-const tabs: { key: FilePreviewTab; label: string }[] = [
-  { key: "preview", label: "Preview" },
-  { key: "statistics", label: "Statistics" },
-  { key: "dataQuality", label: "Data Quality" },
+const LABELS: Record<ContentTab, string> = {
+  summary: "Summary",
+  preview: "Preview",
+  statistics: "Statistics",
+  dataQuality: "Data quality",
+};
+
+/** The tabs of tabular data, without the profiler's Summary. */
+export const DATA_TABS: readonly FilePreviewTab[] = [
+  "preview",
+  "statistics",
+  "dataQuality",
 ];
 
-export default function FilePreviewTabs({
+export default function FilePreviewTabs<T extends ContentTab>({
   idPrefix,
+  tabs: keys,
   hasQualityReport = false,
   activeTab,
   onTabChange,
-}: FilePreviewTabsProps) {
+}: FilePreviewTabsProps<T>) {
   const generatedId = useId();
   const prefix = idPrefix ?? generatedId;
+  const tabs = keys.map((key) => ({ key, label: LABELS[key] }));
   return (
     <div
       className={styles.filePreviewTabs}

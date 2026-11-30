@@ -119,33 +119,40 @@ export default function DatasetDetailsPage() {
 
       try {
         const [apiDataset, global] = await Promise.all([
-          getDatasetByIdRef.current(datasetId, [
-            "id",
-            "code",
-            "name",
-            "headline",
-            "description",
-            "license",
-            "url",
-            "version",
-            "fieldOfScience",
-            "keywords",
-            "datePublished",
-            "collections.id",
-            "collections.code",
-            "collections.name",
-            "permissions.browseDataset",
-            "permissions.searchDataset",
-            "permissions.editDataset",
-            "permissions.downloadDatasetFile",
-            ...MANAGEMENT_PERMISSIONS.map(
-              (name) => `permissions.${name[0].toLowerCase()}${name.slice(1)}`,
-            ),
-            "language",
-            "country",
-            "citeAs",
-            "profileRaw",
-          ]),
+          getDatasetByIdRef.current(
+            datasetId,
+            [
+              "id",
+              "code",
+              "name",
+              "headline",
+              "description",
+              "license",
+              "url",
+              "version",
+              "fieldOfScience",
+              "keywords",
+              "datePublished",
+              "collections.id",
+              "collections.code",
+              "collections.name",
+              "permissions.browseDataset",
+              "permissions.searchDataset",
+              "permissions.editDataset",
+              "permissions.downloadDatasetFile",
+              ...MANAGEMENT_PERMISSIONS.map(
+                (name) =>
+                  `permissions.${name[0].toLowerCase()}${name.slice(1)}`,
+              ),
+              "language",
+              "country",
+              "citeAs",
+              "profileRaw",
+            ],
+            // A late 401 is replayed only for this principal, and never after
+            // the read was cancelled (a new user, dataset or unmount).
+            { signal: controller.signal, principalId },
+          ),
           readGlobalPermissionsRef.current(controller.signal).catch(() => ({
             evidence: PERMISSIONS_FAILED,
           })),

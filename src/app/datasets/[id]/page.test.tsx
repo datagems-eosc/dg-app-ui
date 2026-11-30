@@ -136,13 +136,6 @@ vi.mock(
   "@/components/DatasetDetailsPage/DatasetRecommendationsSection/DatasetRecommendationsSection",
   () => ({ default: () => null }),
 );
-vi.mock("@/components/DatasetDetailsPage/FilePreview/FilePreview", () => ({
-  default: () => null,
-}));
-vi.mock(
-  "@/components/DatasetDetailsPage/DatasetFilesTree/DatasetFilesTree",
-  () => ({ default: () => null }),
-);
 
 import DatasetDetailsPage from "./page";
 
@@ -182,6 +175,7 @@ describe("dataset details page headline", () => {
     expect(mockGetDatasetById).toHaveBeenCalledWith(
       "ds-1",
       expect.arrayContaining(["headline"]),
+      expect.objectContaining({ principalId: "account-a" }),
     );
   });
   it("shows the returned headline separately from the full description", async () => {
@@ -517,6 +511,7 @@ describe("dataset details page citation", () => {
     expect(mockGetDatasetById).toHaveBeenCalledWith(
       "ds-1",
       expect.arrayContaining(["citeAs"]),
+      expect.anything(),
     );
     expect(mockGetDatasetById.mock.calls[0][1]).not.toContain("citation");
     expect(screen.getByRole("heading", { name: "Citation" })).toBeVisible();
@@ -713,14 +708,10 @@ it("shows profiler output below author metadata without replacing either source"
     },
   });
   await renderPage();
-  expect(
-    screen.getByRole("heading", { name: "Profiling summary" }),
-  ).toBeInTheDocument();
-  expect(screen.getByText("Generated nursing overview")).toBeInTheDocument();
-  expect(
-    screen.getByRole("heading", { name: "Profiling keywords" }),
-  ).toBeInTheDocument();
-  expect(screen.getByText("Generated keyword")).toBeInTheDocument();
+  // Linked to no file, so it stays under Other summaries.
+  const other = screen.getByRole("region", { name: /Other summaries/ });
+  expect(other).toHaveTextContent("Generated nursing overview");
+  expect(other).toHaveTextContent("Generated keyword");
   expect(screen.getByText("A dataset")).toBeInTheDocument();
   expect(screen.getByText("Author keyword")).toBeInTheDocument();
 });
@@ -962,6 +953,29 @@ describe("token refresh (DE01)", () => {
     expect(signal.aborted).toBe(false);
     expect(mockGetDatasetById).toHaveBeenCalledTimes(1);
     expect(mockReadGlobalPermissions).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads the dataset for the captured principal, and cancels that read when the user changes", async () => {
+    const pending = deferred<unknown>();
+    mockGetDatasetById.mockReturnValueOnce(pending.promise);
+    const { rerender } = render(<DatasetDetailsPage />);
+    await waitFor(() => expect(mockGetDatasetById).toHaveBeenCalledTimes(1));
+    const read = mockGetDatasetById.mock.calls[0][2] as {
+      signal: AbortSignal;
+      principalId: string;
+    };
+    expect(read.principalId).toBe("account-a");
+    expect(read.signal.aborted).toBe(false);
+
+    mockGetDatasetById.mockResolvedValue(datasetPayload(["browsedataset"]));
+    mockPrincipalId = "account-b";
+    rerender(<DatasetDetailsPage />);
+
+    expect(read.signal.aborted).toBe(true);
+    await waitFor(() => expect(mockGetDatasetById).toHaveBeenCalledTimes(2));
+    expect(mockGetDatasetById.mock.calls[1][2]).toMatchObject({
+      principalId: "account-b",
+    });
   });
 
   it("abandons a pending read when the page unmounts", async () => {

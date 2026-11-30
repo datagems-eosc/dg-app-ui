@@ -89,7 +89,7 @@ it("includes quality findings in the Extended view tab order", async () => {
     />,
   );
 
-  const tab = screen.getByRole("tab", { name: /Data Quality/ });
+  const tab = screen.getByRole("tab", { name: /Data quality/ });
   tab.focus();
   await user.tab();
   const summary = screen.getByText("Price").closest("summary");

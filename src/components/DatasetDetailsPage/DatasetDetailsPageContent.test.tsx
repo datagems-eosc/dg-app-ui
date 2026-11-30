@@ -1,8 +1,14 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import * as datasetProfile from "@/lib/datasetProfile";
 
 const sidebarProps = vi.fn();
+const metadataBarProps = vi.fn();
 const download = vi.hoisted(() => vi.fn());
 const getSessionPrincipalId = vi.hoisted(() => vi.fn<() => string | null>());
 
@@ -24,14 +30,14 @@ beforeEach(() => {
   getSessionPrincipalId.mockReturnValue("user");
 });
 
-vi.mock("./DatasetDescriptionSection/DatasetDescriptionSection", () => ({
-  default: () => null,
-}));
 vi.mock("./DatasetHeader/DatasetHeader", () => ({
   default: () => null,
 }));
 vi.mock("./DatasetMetadataBar/DatasetMetadataBar", () => ({
-  default: () => null,
+  default: (props: Record<string, unknown>) => {
+    metadataBarProps(props);
+    return null;
+  },
 }));
 vi.mock(
   "./DatasetRecommendationsSection/DatasetRecommendationsSection",
@@ -46,14 +52,18 @@ vi.mock("./DatasetSidebar/DatasetSidebar", () => ({
     return null;
   },
 }));
-vi.mock("./DatasetTagsSection/DatasetTagsSection", () => ({
-  default: () => null,
-}));
-vi.mock("./FilePreview/FilePreview", () => ({
-  default: () => null,
-}));
+
+vi.mock("@/lib/datasetProfileMetadata", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/lib/datasetProfileMetadata")>();
+  return {
+    ...actual,
+    deriveProfileMetadata: vi.fn(actual.deriveProfileMetadata),
+  };
+});
 
 import type { DatasetPlus } from "@/data/dataset";
+import { deriveProfileMetadata } from "@/lib/datasetProfileMetadata";
 import DatasetDetailsPageContent from "./DatasetDetailsPageContent";
 
 const mockDataset: DatasetPlus = {
@@ -98,16 +108,14 @@ it("distinguishes an unreadable file profile from a dataset with no files", () =
   const { rerender } = render(
     <DatasetDetailsPageContent dataset={mockDataset} />,
   );
-  expect(
-    screen.getByText("No files are available to preview for this dataset."),
-  ).toBeInTheDocument();
+  expect(screen.getByText("No files in this dataset")).toBeInTheDocument();
   rerender(
     <DatasetDetailsPageContent
       dataset={{ ...mockDataset, profileRaw: "invalid JSON" }}
     />,
   );
   expect(screen.getByRole("status")).toHaveTextContent(
-    "The file profile could not be loaded.",
+    "The file profile could not be loaded",
   );
 });
 
@@ -191,9 +199,7 @@ describe("DatasetDetailsPageContent – publication and permission forwarding", 
 });
 it("shows one no-files state instead of an empty preview", () => {
   render(<DatasetDetailsPageContent dataset={mockDataset} />);
-  expect(
-    screen.getByText("No files are available to preview for this dataset."),
-  ).toBeInTheDocument();
+  expect(screen.getByText("No files in this dataset")).toBeInTheDocument();
 });
 
 const downloadableDataset = {
@@ -228,48 +234,48 @@ it("offers a real download even when the selected file has no preview", async ()
     "original-file",
     expect.any(AbortSignal),
   );
-  expect(screen.getByText("No preview for this file.")).toBeInTheDocument();
+  expect(screen.getByText("No preview for this file")).toBeInTheDocument();
 });
 
-it("downloads the selected FileObject from a nested folder", async () => {
-  const flatTree = datasetProfile.buildFileTree(downloadableDataset.profileRaw);
-  const tree = vi.spyOn(datasetProfile, "buildFileTree").mockReturnValue([
-    ...flatTree,
-    {
-      id: "outer",
-      name: "Outer folder",
-      kind: "folder",
-      children: [
-        {
-          id: "inner",
-          name: "Inner folder",
-          kind: "folder",
-          children: [{ id: "nested-file", name: "nested.bin", kind: "file" }],
-        },
-      ],
-    },
-  ]);
-  try {
-    download.mockRejectedValueOnce(new Error("offline"));
-    render(<DatasetDetailsPageContent dataset={downloadableDataset} />);
-    fireEvent.click(screen.getByText("Outer folder"));
-    fireEvent.click(screen.getByText("Inner folder"));
-    fireEvent.click(screen.getByText("nested.bin"));
-    fireEvent.click(screen.getByRole("button", { name: "Download file" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Download failed. Try again.",
-    );
-    expect(download).toHaveBeenLastCalledWith(
-      "ds-1",
-      "nested-file",
-      expect.any(AbortSignal),
-    );
-  } finally {
-    tree.mockRestore();
-  }
+const twoFiles = {
+  ...downloadableDataset,
+  profileRaw: {
+    nodes: [
+      ...(downloadableDataset.profileRaw as { nodes: object[] }).nodes,
+      {
+        id: "second-file",
+        labels: ["cr:FileObject"],
+        properties: { name: "second.bin" },
+      },
+    ],
+    edges: [],
+  },
+} as DatasetPlus;
+
+const pick = (name: RegExp) =>
+  fireEvent.click(
+    within(screen.getByRole("navigation", { name: "Dataset files" })).getByRole(
+      "button",
+      { name },
+    ),
+  );
+
+it("downloads the file selected in Inside this dataset", async () => {
+  download.mockRejectedValueOnce(new Error("offline"));
+  render(<DatasetDetailsPageContent dataset={twoFiles} />);
+  pick(/second\.bin/);
+  fireEvent.click(screen.getByRole("button", { name: "Download file" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Download failed. Try again.",
+  );
+  expect(download).toHaveBeenLastCalledWith(
+    "ds-1",
+    "second-file",
+    expect.any(AbortSignal),
+  );
 });
 
-it("hides Download when the selected file disappears even if another file remains", () => {
+it("shows and downloads the first remaining file when the selected one disappears", async () => {
   const remainingDataset = {
     ...downloadableDataset,
     profileRaw: {
@@ -283,16 +289,118 @@ it("hides Download when the selected file disappears even if another file remain
       edges: [],
     },
   } as DatasetPlus;
-  const { rerender } = render(
-    <DatasetDetailsPageContent dataset={downloadableDataset} />,
-  );
-  fireEvent.click(screen.getByText("original.hash.bin"));
-  expect(screen.getByRole("button", { name: "Download file" })).toBeEnabled();
+  const { rerender } = render(<DatasetDetailsPageContent dataset={twoFiles} />);
+  pick(/second\.bin/);
   rerender(<DatasetDetailsPageContent dataset={remainingDataset} />);
-  expect(screen.getByText("remaining.bin")).toBeInTheDocument();
   expect(
-    screen.queryByRole("button", { name: "Download file" }),
-  ).not.toBeInTheDocument();
+    within(screen.getByRole("article")).getByRole("heading"),
+  ).toHaveTextContent("remaining.bin");
+  download.mockRejectedValueOnce(new Error("offline"));
+  fireEvent.click(screen.getByRole("button", { name: "Download file" }));
+  await screen.findByRole("alert");
+  expect(download).toHaveBeenLastCalledWith(
+    "ds-1",
+    "remaining-file",
+    expect.any(AbortSignal),
+  );
+});
+
+it("counts each table once in the facts bar when a database is connected twice", () => {
+  const connection = (id: string) => ({
+    id,
+    labels: ["dg:DatabaseConnection"],
+    properties: { name: "ds_era5_land", encodingFormat: "text/sql" },
+  });
+  const table = (id: string) => ({
+    id,
+    labels: ["cr:FileObject", "Table"],
+    properties: { name: "meteo_tp", encodingFormat: "text/sql" },
+  });
+  render(
+    <DatasetDetailsPageContent
+      dataset={
+        {
+          ...mockDataset,
+          profileRaw: {
+            nodes: [
+              connection("c1"),
+              connection("c2"),
+              table("t1"),
+              table("t2"),
+            ],
+            edges: [
+              { from: "t1", to: "c1", labels: ["containedIn"] },
+              { from: "t2", to: "c2", labels: ["containedIn"] },
+            ],
+          },
+        } as DatasetPlus
+      }
+    />,
+  );
+  expect(metadataBarProps).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      metadata: expect.objectContaining({ tableCount: 1 }),
+    }),
+  );
+});
+
+it("reads the profile metadata once for the facts bar and the contents", () => {
+  vi.mocked(deriveProfileMetadata).mockClear();
+  const profileRaw = {
+    nodes: [
+      {
+        id: "csv",
+        labels: ["cr:FileObject"],
+        properties: { name: "a.csv", encodingFormat: "text/csv" },
+      },
+    ],
+    edges: [],
+  };
+  render(
+    <DatasetDetailsPageContent
+      dataset={{ ...mockDataset, profileRaw } as DatasetPlus}
+    />,
+  );
+  expect(deriveProfileMetadata).toHaveBeenCalledTimes(1);
+  expect(metadataBarProps).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      metadata: expect.objectContaining({ fileCount: 1, tableCount: 0 }),
+    }),
+  );
+});
+
+it("counts a workbook and its listed sheet as one file in the facts bar", () => {
+  const excel =
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  render(
+    <DatasetDetailsPageContent
+      dataset={
+        {
+          ...mockDataset,
+          profileRaw: {
+            nodes: [
+              {
+                id: "book",
+                labels: ["cr:FileObject"],
+                properties: { name: "a.xlsx", encodingFormat: excel },
+              },
+              {
+                id: "s1",
+                labels: ["cr:FileObject"],
+                properties: { name: "Data" },
+              },
+            ],
+            edges: [{ from: "s1", to: "book", labels: ["containedIn"] }],
+          },
+        } as DatasetPlus
+      }
+    />,
+  );
+  expect(metadataBarProps).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      metadata: expect.objectContaining({ fileCount: 1, tableCount: 0 }),
+    }),
+  );
 });
 
 it.each([[undefined], [[]], [["Browse"]], [["Manage"]]])(
