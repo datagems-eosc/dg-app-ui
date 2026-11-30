@@ -196,7 +196,7 @@ it.each([
   [{ nodes: [], edges: [] }, "No files in this dataset"],
   ["not json", "The file profile could not be loaded"],
 ])(
-  "omits the contents section and skip link when no contents are available (%j)",
+  "omits the contents section when no contents are available (%j)",
   (profileRaw, message) => {
     render(
       <DatasetDetailsPageContent dataset={{ ...mockDataset, profileRaw }} />,
@@ -204,9 +204,6 @@ it.each([
     expect(screen.getByRole("status")).toHaveTextContent(message);
     expect(
       screen.queryByRole("heading", { name: "Inside this dataset" }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("link", { name: "Skip to dataset contents" }),
     ).not.toBeInTheDocument();
   },
 );
@@ -229,23 +226,18 @@ const downloadableDataset = {
   },
 } as DatasetPlus;
 
-it("makes the contents skip link the first tab stop and focuses the section heading", async () => {
+it("leaves skipping to the dashboard layout when the dataset has contents", async () => {
   const user = userEvent.setup();
   render(<DatasetDetailsPageContent dataset={downloadableDataset} />);
 
   await user.tab();
+  expect(screen.getByRole("button", { name: "Back" })).toHaveFocus();
   expect(
-    screen.getByRole("link", { name: "Skip to dataset contents" }),
-  ).toHaveFocus();
-  await user.keyboard("{Enter}");
-  expect(
-    screen.getByRole("heading", { name: "Inside this dataset", level: 2 }),
-  ).toHaveFocus();
-  await user.tab();
-  expect(screen.getByRole("button", { name: "Download file" })).toHaveFocus();
+    screen.queryByRole("link", { name: /^Skip to /i }),
+  ).not.toBeInTheDocument();
 });
 
-it("keeps the skip link when the contents section has only unlinked summaries", () => {
+it("shows the contents section when it has only unlinked summaries", () => {
   render(
     <DatasetDetailsPageContent
       dataset={{
@@ -264,9 +256,6 @@ it("keeps the skip link when the contents section has only unlinked summaries", 
     />,
   );
 
-  expect(
-    screen.getByRole("link", { name: "Skip to dataset contents" }),
-  ).toBeInTheDocument();
   expect(
     screen.getByRole("region", { name: "Inside this dataset" }),
   ).toHaveTextContent("Other summaries");

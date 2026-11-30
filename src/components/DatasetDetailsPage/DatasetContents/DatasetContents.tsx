@@ -75,8 +75,7 @@ export default function DatasetContents({
     >
       <h2
         id={DATASET_CONTENTS_HEADING_ID}
-        tabIndex={-1}
-        className="scroll-mt-20 text-xl leading-snug font-semibold text-gray-750 focus:outline-none lg:text-2xl"
+        className="text-xl leading-snug font-semibold text-gray-750 lg:text-2xl"
       >
         Inside this dataset
       </h2>

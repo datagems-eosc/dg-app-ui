@@ -20,6 +20,7 @@ import CollectionSettingsModal from "../CollectionSettingsModal";
 const NAVIGATION_OPEN_BY_DEFAULT_MIN_WIDTH = 1280;
 const TABLET_MIN_WIDTH = 640;
 const TABLET_MAX_WIDTH = 1024;
+const MAIN_CONTENT_ID = "main-content";
 
 type WidthRange = "mobile" | "compact" | "wide";
 
@@ -41,6 +42,7 @@ interface DashboardLayoutProps {
 export default function DashboardLayout({ children }: DashboardLayoutProps) {
   const api = useApi();
   const pathname = usePathname();
+  const mainRef = useRef<HTMLElement>(null);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isMobile, setIsMobile] = useState(false);
   const [isTablet, setIsTablet] = useState(false);
@@ -225,6 +227,18 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
       className="min-h-screen bg-gray-50 flex"
       style={{ ["--sidebar-offset" as any]: isSidebarOpen ? "20rem" : "0" }}
     >
+      <a
+        href={`#${MAIN_CONTENT_ID}`}
+        onClick={() => {
+          // The open phone sidebar covers main content completely.
+          if (isMobile) setIsSidebarOpen(false);
+          // Let the fragment jump use main's sticky-header scroll margin.
+          mainRef.current?.focus({ preventScroll: true });
+        }}
+        className="sr-only rounded-full border border-slate-200 bg-white text-sm font-medium text-gray-750 shadow-s3 focus-visible:not-sr-only focus-visible:fixed focus-visible:top-3 focus-visible:left-3 focus-visible:z-[10001] focus-visible:px-3 focus-visible:py-1.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-850"
+      >
+        Skip to main content
+      </a>
       {/* Sidebar: while collapsed it is off screen, so nothing in it takes
           focus or is read out. */}
       <aside
@@ -278,7 +292,12 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
         />
 
         {/* Main Content */}
-        <main className="bg-white min-h-[calc(100vh-56px)] overflow-x-clip">
+        <main
+          ref={mainRef}
+          id={MAIN_CONTENT_ID}
+          tabIndex={-1}
+          className="min-h-[calc(100vh-56px)] overflow-x-clip scroll-mt-18 bg-white focus:outline-none"
+        >
           {children}
         </main>
       </div>

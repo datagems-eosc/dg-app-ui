@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { tabbableWithin } from "@/hooks/useModalFocus";
 import DashboardLayout from "./DashboardLayout";
@@ -112,6 +113,55 @@ describe("DashboardLayout", () => {
       expect(navigation()).toHaveAttribute("aria-expanded", String(open));
     });
 
+    it("offers the skip link as the first Tab stop before the open navigation", async () => {
+      setWidth(1440);
+      const user = userEvent.setup();
+      render(<DashboardLayout>page</DashboardLayout>);
+
+      await user.tab();
+      expect(
+        screen.getByRole("link", { name: "Skip to main content" }),
+      ).toHaveFocus();
+      await user.tab();
+      expect(screen.getByRole("button", { name: "New chat" })).toHaveFocus();
+    });
+
+    it("moves focus into main content when the skip link is activated", async () => {
+      setWidth(1440);
+      const user = userEvent.setup();
+      render(
+        <DashboardLayout>
+          <button type="button">Page action</button>
+        </DashboardLayout>,
+      );
+      const main = screen.getByRole("main");
+      const skipLink = screen.getByRole<HTMLAnchorElement>("link", {
+        name: "Skip to main content",
+      });
+      expect(document.getElementById(skipLink.hash.slice(1))).toBe(main);
+
+      await user.tab();
+      await user.keyboard("{Enter}");
+      expect(main).toHaveFocus();
+      expect(navigation()).toHaveAttribute("aria-expanded", "true");
+      await user.tab();
+      expect(screen.getByRole("button", { name: "Page action" })).toHaveFocus();
+    });
+
+    it("closes the full-screen phone navigation when skipping to main content", async () => {
+      setWidth(390);
+      const user = userEvent.setup();
+      render(<DashboardLayout>page</DashboardLayout>);
+
+      fireEvent.click(navigation());
+      expect(navigation()).toHaveAttribute("aria-expanded", "true");
+      await user.tab();
+      await user.keyboard("{Enter}");
+
+      expect(screen.getByRole("main")).toHaveFocus();
+      expect(navigation()).toHaveAttribute("aria-expanded", "false");
+    });
+
     it("keeps a collapsed navigation out of the tab order", () => {
       setWidth(1024);
       const { container } = render(<DashboardLayout>page</DashboardLayout>);
@@ -122,13 +172,17 @@ describe("DashboardLayout", () => {
             element.getAttribute("aria-label") ?? element.textContent,
         );
 
-      expect(tabOrder()).toEqual(["Navigation"]);
+      expect(tabOrder()).toEqual(["Skip to main content", "Navigation"]);
 
       fireEvent.click(navigation());
-      expect(tabOrder()).toEqual(["New chat", "Navigation"]);
+      expect(tabOrder()).toEqual([
+        "Skip to main content",
+        "New chat",
+        "Navigation",
+      ]);
 
       fireEvent.click(navigation());
-      expect(tabOrder()).toEqual(["Navigation"]);
+      expect(tabOrder()).toEqual(["Skip to main content", "Navigation"]);
     });
 
     it("keeps the user's choice while the width stays in the same range", () => {
