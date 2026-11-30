@@ -4,7 +4,7 @@ import ChatInitialView from "@ui/chat/ChatInitialView";
 import { ChatInput, type ChatInputRef } from "@ui/chat/ChatInput";
 import { ChatMessagesSkeleton } from "@ui/chat/ChatMessagesSkeleton";
 import { getSession, useSession } from "next-auth/react";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import RcaiChatMessages from "@/components/RcaiChat/RcaiChatMessages";
 import { logError } from "@/lib/logger";
 import { buildRcaiApiUrl, buildRcaiWebSocketUrl } from "@/lib/rcai";
@@ -27,12 +27,25 @@ export default function RcaiChat({
   showConversationName = true,
 }: RcaiChatProps) {
   const { data: session } = useSession();
-  const rcaiToken = (session as any)?.accessToken as string | undefined;
+  const rcaiToken = session?.accessToken;
+  const principalId = session?.user?.id;
+  const hasToken = !!rcaiToken;
+  const tokenRef = useRef(rcaiToken);
+  useEffect(() => {
+    tokenRef.current = rcaiToken;
+  }, [rcaiToken]);
+  const historyScope = useMemo(
+    () => ({ rcaiSessionId, principalId, hasToken }),
+    [rcaiSessionId, principalId, hasToken],
+  );
 
   const [messages, setMessages] = useState<Message[]>([]);
   const [isMessagesLoading, setIsMessagesLoading] = useState(false);
   const [isGeneratingAIResponse, setIsGeneratingAIResponse] = useState(false);
-  const [hasLoadedHistory, setHasLoadedHistory] = useState(false);
+  const [loadedHistoryScope, setLoadedHistoryScope] = useState<
+    typeof historyScope | null
+  >(null);
+  const hasLoadedHistory = loadedHistoryScope === historyScope;
 
   const [, setRcaiChatTitle] = useState<string>("Untitled");
   const [rcaiStreamingMessageId, setRcaiStreamingMessageId] = useState<
@@ -183,7 +196,6 @@ export default function RcaiChat({
   }, [rcaiSessionId]);
 
   useEffect(() => {
-    setHasLoadedHistory(false);
     setRcaiStreamingMessageId(null);
     setRcaiStreamingMessageCompleteId(null);
     setRcaiProgressText(null);
@@ -213,14 +225,15 @@ export default function RcaiChat({
   }, [isGeneratingAIResponse]);
 
   useEffect(() => {
-    if (!rcaiToken || !rcaiSessionId) return;
+    const token = tokenRef.current;
+    const { rcaiSessionId, principalId } = historyScope;
+    if (!token || !rcaiSessionId) return;
 
     let cancelled = false;
 
     const load = async () => {
       setIsMessagesLoading(true);
       setError(null);
-      setHasLoadedHistory(false);
 
       try {
         const url = buildRcaiApiUrl(
@@ -236,7 +249,7 @@ export default function RcaiChat({
             },
           });
 
-        let resp = await fetchHistory(rcaiToken);
+        let resp = await fetchHistory(token);
 
         if (resp.status === 403) {
           let body = "";
@@ -248,10 +261,12 @@ export default function RcaiChat({
 
           if (body.includes("Token expired")) {
             const refreshed = await getSession();
-            const refreshedToken = (refreshed as any)?.accessToken as
-              | string
-              | undefined;
-            if (refreshedToken) {
+            const refreshedToken = refreshed?.accessToken;
+            if (
+              !cancelled &&
+              refreshedToken &&
+              refreshed?.user?.id === principalId
+            ) {
               resp = await fetchHistory(refreshedToken);
             }
           }
@@ -263,7 +278,7 @@ export default function RcaiChat({
             assistantBuffersRef.current = new Map();
             assistantLastChunkRef.current = new Map();
             completedAssistantMessageIdsRef.current = new Set();
-            setHasLoadedHistory(true);
+            setLoadedHistoryScope(historyScope);
           }
           return;
         }
@@ -306,7 +321,7 @@ export default function RcaiChat({
           assistantBuffersRef.current = new Map();
           assistantLastChunkRef.current = new Map();
           completedAssistantMessageIdsRef.current = new Set();
-          setHasLoadedHistory(true);
+          setLoadedHistoryScope(historyScope);
         }
       } catch (e) {
         logError("RCAI: failed to load history", e);
@@ -316,7 +331,7 @@ export default function RcaiChat({
           assistantBuffersRef.current = new Map();
           assistantLastChunkRef.current = new Map();
           completedAssistantMessageIdsRef.current = new Set();
-          setHasLoadedHistory(true);
+          setLoadedHistoryScope(historyScope);
         }
       } finally {
         if (!cancelled) {
@@ -330,13 +345,13 @@ export default function RcaiChat({
     return () => {
       cancelled = true;
     };
-  }, [rcaiToken, rcaiSessionId]);
+  }, [historyScope]);
 
   useEffect(() => {
-    if (!rcaiToken || !rcaiSessionId) return;
-    if (!hasLoadedHistory) return;
+    const token = tokenRef.current;
+    if (!token || !hasLoadedHistory) return;
 
-    const wsUrl = buildRcaiWebSocketUrl(rcaiToken);
+    const wsUrl = buildRcaiWebSocketUrl(token);
     const existing = rcaiWsRef.current;
 
     if (
@@ -660,7 +675,7 @@ export default function RcaiChat({
       logError("RCAI: WS connect error", e);
       setError("Failed to connect");
     }
-  }, [rcaiToken, hasLoadedHistory]);
+  }, [hasLoadedHistory]);
 
   useEffect(() => {
     if (!rcaiSessionId) return;

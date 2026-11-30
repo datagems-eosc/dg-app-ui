@@ -51,10 +51,8 @@ export default function DatasetDetailsPage() {
   const searchParams = useSearchParams();
   const api = useApi();
   const principalId = api.datasetPermissions.scope?.principalId ?? null;
-  // useApi rebuilds both calls from every new access token. Reading them
-  // through refs keeps a token refresh for the same user from reloading the
-  // page and throwing away the file selection, tab and scroll (UI 395). The
-  // read below reruns only for a new dataset, a new user or Try again.
+  // Reload on a dataset or account change, or on Try again. Keep the current
+  // readers available without binding file selection or scroll to callbacks.
   const getDatasetByIdRef = useRef(api.getDatasetById);
   const readGlobalPermissionsRef = useRef(
     api.datasetPermissions.gateway.readGlobalPermissions,

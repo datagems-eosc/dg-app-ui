@@ -1364,6 +1364,32 @@ describe("AddDatasetForm fields of science in the edit view", () => {
       screen.getByLabelText("Earth and related environmental sciences");
   };
 
+  it("keeps unsaved edit fields without reloading the dataset on token refresh", async () => {
+    const ledger = stubBoundaries({
+      editDataset: { id: "ds-1", name: "Stored title" },
+    });
+    mockSearchParams.mockReturnValue(
+      new URLSearchParams({ datasetId: "ds-1" }),
+    );
+    const { rerender } = mount();
+    const title = (await screen.findAllByDisplayValue("Stored title"))[0];
+    fireEvent.change(title, { target: { value: "Unsaved title" } });
+
+    mockUseSession.mockReturnValue(session({ accessToken: "token-2" }));
+    await act(async () => rerender(tree()));
+
+    expect(title).toBeVisible();
+    expect(title).toHaveValue("Unsaved title");
+    expect(
+      ledger.requests.filter(({ url }) => url.endsWith("/dataset/query")),
+    ).toHaveLength(1);
+    expect(
+      ledger.requests.filter(({ url }) =>
+        url.endsWith("/storage/upload/allowed-extension"),
+      ),
+    ).toHaveLength(1);
+  });
+
   it("preselects a field stored as a code", async () => {
     const field = await openEdit(["1.5"]);
 

@@ -512,10 +512,7 @@ export default function Browse({
     }
   }, [isMounted]);
 
-  // Check if user can delete collection
-  // For custom collections (except Favorites), use context grants.
-  // `useApi()` rebuilds its calls when the access token is refreshed; read
-  // the latest through a ref so a refresh does not ask for the grants again.
+  // Keep the latest grants reader available to the custom collection check.
   const { hasToken } = api;
   const getCollectionGrants = useRef(api.getCollectionGrants);
   getCollectionGrants.current = api.getCollectionGrants;

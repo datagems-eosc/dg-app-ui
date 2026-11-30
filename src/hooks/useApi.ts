@@ -1,7 +1,7 @@
 "use client";
 
 import { useSession } from "next-auth/react";
-import { useCallback, useMemo } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import { ApiErrorMessage } from "@/lib/apiErrors";
 import { type DatasetFeatures, featuresFromBody } from "@/lib/datasetFeatures";
 import {
@@ -144,11 +144,19 @@ const failedRequest = async (
 
 export function useApi() {
   const { data: session, status: sessionStatus } = useSession();
-  const token = (session as any)?.accessToken;
+  const token = session?.accessToken;
+  const hasToken = !!token;
   const baseUrl = useMemo(() => getApiBaseUrl(), []);
 
-  const sessionError = (session as any)?.error;
-  const principalId = readablePrincipalId((session as any)?.user?.id);
+  const sessionError = session?.error;
+  const principalId = readablePrincipalId(session?.user?.id);
+
+  // Publish refreshed credentials before request effects run. A callback
+  // retained by an earlier account must never send the new account's token.
+  const credentialsRef = useRef({ token, principalId });
+  useLayoutEffect(() => {
+    credentialsRef.current = { token, principalId };
+  }, [token, principalId]);
 
   // Identity resolves only when all four conditions hold. A missing or blank
   // id is never substituted with an email, a display name or claims decoded
@@ -160,7 +168,7 @@ export function useApi() {
         ? "unauthenticated"
         : sessionError
           ? "session-error"
-          : !token
+          : !hasToken
             ? "credentials-unavailable"
             : principalId === null
               ? "identity-unavailable"
@@ -178,7 +186,8 @@ export function useApi() {
        */
       policy?: AuthRetryPolicy,
     ): Promise<Response> => {
-      if (!token) {
+      const { token, principalId: currentPrincipalId } = credentialsRef.current;
+      if (!hasToken || !token || principalId !== currentPrincipalId) {
         throw new Error(ApiErrorMessage.NO_AUTH_TOKEN);
       }
 
@@ -224,7 +233,7 @@ export function useApi() {
         throw error;
       }
     },
-    [token, baseUrl],
+    [hasToken, baseUrl, principalId],
   );
 
   // -------------------------------------------------------------------------
@@ -888,10 +897,10 @@ export function useApi() {
       query: string,
       options: { signal?: AbortSignal } = {},
     ): Promise<ClassificationOutcome> => {
-      if (!token) return { ok: false, kind: "auth" };
+      if (!credentialsRef.current.token) return { ok: false, kind: "auth" };
       return classifyIntentRequest(makeRequest, query, options);
     },
-    [token, makeRequest],
+    [makeRequest],
   );
 
   const searchCrossDataset = useCallback(
@@ -1228,7 +1237,7 @@ export function useApi() {
       datasetId: string,
       { signal }: { signal?: AbortSignal } = {},
     ): Promise<DatasetRecommendationsResult> => {
-      if (!token) return { status: "failed" };
+      if (!credentialsRef.current.token) return { status: "failed" };
 
       // Everything below answers with a result: building the URL can throw
       // too (a URIError on a malformed id).
@@ -1278,7 +1287,7 @@ export function useApi() {
         return { status: "failed" };
       }
     },
-    [token, makeRequest],
+    [makeRequest],
   );
 
   /**
@@ -1292,7 +1301,7 @@ export function useApi() {
       datasetId: string,
       { signal }: { signal?: AbortSignal } = {},
     ): Promise<DatasetFeatures | null> => {
-      if (!token) return null;
+      if (!credentialsRef.current.token) return null;
       try {
         const endpoint = `/dataset/${encodeURIComponent(
           datasetId,
@@ -1326,7 +1335,7 @@ export function useApi() {
         return null;
       }
     },
-    [token, makeRequest],
+    [makeRequest],
   );
 
   const getUserFavorites = useCallback(
@@ -1519,10 +1528,6 @@ export function useApi() {
       conversationId?: string | null;
       next_queries?: string[];
     }> => {
-      if (!token) {
-        throw new Error(ApiErrorMessage.NO_AUTH_TOKEN);
-      }
-
       logApiRequest("getRecommendNextQueries", {
         endpoint: "/search/recommend",
       });
@@ -1569,7 +1574,7 @@ export function useApi() {
       });
       return result;
     },
-    [makeRequest, token],
+    [makeRequest],
   );
 
   const getUploadAllowedExtensions = useCallback(async (): Promise<
@@ -1597,7 +1602,8 @@ export function useApi() {
       onProgress?: (loaded: number, total: number) => void,
     ): Promise<string[]> => {
       if (!files.length) return [];
-      if (!token) {
+      const { token, principalId: currentPrincipalId } = credentialsRef.current;
+      if (!hasToken || !token || principalId !== currentPrincipalId) {
         throw new Error(ApiErrorMessage.NO_AUTH_TOKEN);
       }
       logApiRequest("uploadDatasetFiles", {
@@ -1688,7 +1694,7 @@ export function useApi() {
         xhr.send(formData);
       });
     },
-    [token, baseUrl],
+    [hasToken, baseUrl, principalId],
   );
 
   const onboardDataset = useCallback(
@@ -1863,7 +1869,7 @@ export function useApi() {
   );
 
   return {
-    hasToken: !!token,
+    hasToken,
     token,
     sessionPrincipalId: authAvailability === "available" ? principalId : null,
     datasetOnboarding,

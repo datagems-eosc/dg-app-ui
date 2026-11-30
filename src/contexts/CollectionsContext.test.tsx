@@ -10,9 +10,10 @@ const api = {
 };
 
 let pathname = "/browse";
+let currentApi = api;
 
 // useApi returns a new object on every render, as the real hook does.
-vi.mock("@/hooks/useApi", () => ({ useApi: () => ({ ...api }) }));
+vi.mock("@/hooks/useApi", () => ({ useApi: () => ({ ...currentApi }) }));
 vi.mock("next/navigation", () => ({ usePathname: () => pathname }));
 vi.mock("@/lib/logger", () => ({
   default: { debug: vi.fn() },
@@ -32,6 +33,7 @@ describe("CollectionsProvider", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     pathname = "/browse";
+    currentApi = api;
     api.hasToken = true;
     api.queryCollections.mockResolvedValue({ items: [{ id: "lang" }] });
     api.queryUserCollections.mockResolvedValue({ items: [{ id: "mine" }] });
@@ -46,6 +48,31 @@ describe("CollectionsProvider", () => {
     expect(result.current.apiCollectionsFailed).toBe(false);
     expect(api.queryCollections).toHaveBeenCalledTimes(1);
     expect(api.queryUserCollections).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses the current API when a retained refresh action runs", async () => {
+    const { result, rerender } = renderCollections();
+    await waitFor(() => expect(settled(result.current)).toBe(true));
+    const refresh = result.current.refreshAllCollections;
+
+    currentApi = {
+      hasToken: true,
+      queryCollections: vi
+        .fn()
+        .mockResolvedValue({ items: [{ id: "updated" }] }),
+      queryUserCollections: vi
+        .fn()
+        .mockResolvedValue({ items: [{ id: "updated-mine" }] }),
+    };
+    rerender();
+    expect(settled(result.current)).toBe(true);
+    expect(result.current.apiCollections).toEqual([{ id: "lang" }]);
+    expect(currentApi.queryCollections).not.toHaveBeenCalled();
+    expect(currentApi.queryUserCollections).not.toHaveBeenCalled();
+
+    await act(refresh);
+    expect(result.current.apiCollections).toEqual([{ id: "updated" }]);
+    expect(result.current.extraCollections).toEqual([{ id: "updated-mine" }]);
   });
 
   it("says which collection list failed to load", async () => {

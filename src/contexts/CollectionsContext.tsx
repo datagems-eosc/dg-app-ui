@@ -7,6 +7,8 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
+  useRef,
   useState,
 } from "react";
 import { useApi } from "@/hooks/useApi";
@@ -65,6 +67,10 @@ export function CollectionsProvider({
   children: React.ReactNode;
 }) {
   const api = useApi();
+  const apiRef = useRef(api);
+  useLayoutEffect(() => {
+    apiRef.current = api;
+  }, [api]);
   const [apiCollections, setApiCollections] = useState<ApiCollection[]>([]);
   const [extraCollections, setExtraCollections] = useState<ApiCollection[]>([]);
   const [isLoadingApiCollections, setIsLoadingApiCollections] = useState(true);
@@ -91,6 +97,7 @@ export function CollectionsProvider({
   }, [pathname]);
 
   async function fetchApiCollections() {
+    const api = apiRef.current;
     setIsLoadingApiCollections(true);
     try {
       if (!api.hasToken) {
@@ -114,6 +121,7 @@ export function CollectionsProvider({
   }
 
   async function fetchExtraCollections() {
+    const api = apiRef.current;
     setIsLoadingExtraCollections(true);
     try {
       if (!api.hasToken) {
