@@ -57,9 +57,9 @@ export function MainHeader({
         )}
 
         {/* Right side - Add Dataset button and User info */}
-        <div className="flex items-center gap-4">
+        <div className="flex min-w-0 items-center gap-4">
           {datasetOnboardingEnabled && (
-            <Link href="/datasets/add">
+            <Link href="/datasets/add" className="shrink-0">
               <Button
                 variant="primary"
                 size="md"
@@ -69,7 +69,9 @@ export function MainHeader({
                   strokeWidth={1.25}
                   className="w-4 h-4 !stroke-slate-450"
                 />
-                {!isMobile && <span>Add Dataset</span>}
+                {!isMobile && (
+                  <span className="whitespace-nowrap">Add Dataset</span>
+                )}
               </Button>
             </Link>
           )}

@@ -6,14 +6,33 @@ import { SidebarContent } from "@ui/SidebarContent";
 import { SidebarHeader } from "@ui/SidebarHeader";
 import { Toast } from "@ui/Toast";
 import { Trash } from "lucide-react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { signOut, useSession } from "next-auth/react";
 import type React from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useCollections } from "@/contexts/CollectionsContext";
 import { useApi } from "@/hooks/useApi";
 import { logError } from "@/lib/logger";
 import CollectionSettingsModal from "../CollectionSettingsModal";
+
+// Below this width the open navigation (20rem) would take too much of the
+// content column, so it starts collapsed; the user can still open it.
+const NAVIGATION_OPEN_BY_DEFAULT_MIN_WIDTH = 1280;
+const TABLET_MIN_WIDTH = 640;
+const TABLET_MAX_WIDTH = 1024;
+
+type WidthRange = "mobile" | "compact" | "wide";
+
+const widthRangeOf = (width: number): WidthRange => {
+  if (width < TABLET_MIN_WIDTH) return "mobile";
+  if (width < NAVIGATION_OPEN_BY_DEFAULT_MIN_WIDTH) return "compact";
+  return "wide";
+};
+
+// The layout renders only on the client (behind the session check), so the
+// first width is measured before paint and the navigation does not flash open.
+const useIsomorphicLayoutEffect =
+  typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 interface DashboardLayoutProps {
   children: React.ReactNode;
@@ -21,7 +40,6 @@ interface DashboardLayoutProps {
 
 export default function DashboardLayout({ children }: DashboardLayoutProps) {
   const api = useApi();
-  const router = useRouter();
   const pathname = usePathname();
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isMobile, setIsMobile] = useState(false);
@@ -60,19 +78,22 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
     }
   };
 
-  // Handle mobile detection and sidebar state
-  useEffect(() => {
+  // The navigation follows the default for the width range (open only on
+  // wide screens) and keeps the user's own open/close choice until the width
+  // moves into another range.
+  const widthRangeRef = useRef<WidthRange | null>(null);
+  useIsomorphicLayoutEffect(() => {
     const handleResize = () => {
-      const mobile = window.innerWidth < 640;
-      const tablet = window.innerWidth >= 640 && window.innerWidth < 1024;
-      setIsMobile(mobile);
-      setIsTablet(tablet);
-      if (mobile) {
-        setIsSidebarOpen(false);
+      const width = window.innerWidth;
+      const range = widthRangeOf(width);
+      setIsMobile(range === "mobile");
+      setIsTablet(width >= TABLET_MIN_WIDTH && width < TABLET_MAX_WIDTH);
+      if (range !== widthRangeRef.current) {
+        widthRangeRef.current = range;
+        setIsSidebarOpen(range === "wide");
       }
     };
 
-    // Set initial state
     handleResize();
 
     window.addEventListener("resize", handleResize);
@@ -204,8 +225,10 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
       className="min-h-screen bg-gray-50 flex"
       style={{ ["--sidebar-offset" as any]: isSidebarOpen ? "20rem" : "0" }}
     >
-      {/* Sidebar */}
+      {/* Sidebar: while collapsed it is off screen, so nothing in it takes
+          focus or is read out. */}
       <aside
+        inert={!isSidebarOpen}
         className={`fixed top-0 left-0 z-50 bg-white border-r border-gray-200 h-screen flex flex-col transition-all duration-300 ease-in-out ${
           isSidebarOpen
             ? isMobile
@@ -241,7 +264,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
 
       {/* Main content area */}
       <div
-        className={`flex-1 transition-all duration-300 ${
+        className={`flex-1 min-w-0 transition-all duration-300 ${
           isSidebarOpen && !isMobile ? "ml-80" : "ml-0"
         }`}
       >
@@ -255,7 +278,9 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
         />
 
         {/* Main Content */}
-        <main className="bg-white min-h-[calc(100vh-56px)]">{children}</main>
+        <main className="bg-white min-h-[calc(100vh-56px)] overflow-x-clip">
+          {children}
+        </main>
       </div>
 
       {/* Collection Settings Modal */}

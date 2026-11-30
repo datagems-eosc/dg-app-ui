@@ -21,7 +21,7 @@ export function UserProfileDropdown({
   const notificationEnabled = useFeatureFlag("notification");
 
   return (
-    <div className="flex items-center gap-3">
+    <div className="flex min-w-0 items-center gap-3">
       <Bell
         className={`w-5 h-5 text-icon ${notificationEnabled ? "" : "hidden"}`}
       />
@@ -29,7 +29,7 @@ export function UserProfileDropdown({
       {/* Profile Dropdown */}
       <Dropdown
         trigger={
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 items-center gap-2">
             <Avatar
               src={undefined}
               name={session?.user?.name || ""}
@@ -38,11 +38,14 @@ export function UserProfileDropdown({
               className={isMobile ? "w-9 h-9 flex-shrink-0" : ""}
             />
             {!isMobile && (
-              <div className="flex flex-col items-start">
-                <div className="text-body-14-medium text-gray-750">
+              <div className="flex min-w-0 flex-col items-start">
+                <div className="max-w-full truncate text-body-14-medium text-gray-750">
                   {session?.user?.name}
                 </div>
-                <div className="text-descriptions-12-regular tracking-1p text-gray-650">
+                <div
+                  title={session?.user?.email}
+                  className="max-w-full truncate text-descriptions-12-regular tracking-1p text-gray-650"
+                >
                   {session?.user?.email}
                 </div>
               </div>
