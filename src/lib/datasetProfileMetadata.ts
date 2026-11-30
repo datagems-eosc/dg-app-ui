@@ -10,7 +10,7 @@ const MIME_LABELS: Record<string, string> = {
   "text/sql": "SQL database",
 };
 
-function formatLabel(
+export function formatLabel(
   properties: Record<string, unknown> = {},
 ): string | undefined {
   const mime =
@@ -40,7 +40,7 @@ export type ProfileFileSize =
       representedFiles: number;
     };
 
-function parseBytes(value: unknown): number | undefined {
+export function parseBytes(value: unknown): number | undefined {
   const number =
     typeof value === "number"
       ? value
