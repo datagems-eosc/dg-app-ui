@@ -63,6 +63,8 @@ const DATASET_FIELDS = [
   "collections.id",
   "collections.code",
   "collections.name",
+  // The caller's search grant: Select for chat is enabled only with it (CS-02).
+  "permissions.searchDataset",
 ];
 
 const CATALOGUE_PAYLOAD = {

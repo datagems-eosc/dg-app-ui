@@ -114,7 +114,10 @@ vi.mock("@ui/chat/ChatMessages", () => ({
     </ul>
   ),
 }));
-vi.mock("@ui/chat/ChatInitialView", () => ({ default: () => null }));
+vi.mock("@ui/chat/ChatInitialView", () => ({
+  default: ({ hasSelectedDatasets }: { hasSelectedDatasets?: boolean }) =>
+    hasSelectedDatasets ? <p>Empty view with datasets</p> : null,
+}));
 vi.mock("@ui/chat/ChatMessagesSkeleton", () => ({
   ChatMessagesSkeleton: () => null,
 }));
@@ -123,16 +126,30 @@ vi.mock("../SelectedDatasetsPanel", () => ({
   default: ({
     selectedDatasetIds,
     datasets,
+    selectedDatasetNamesMap = {},
+    notice,
   }: {
     selectedDatasetIds: string[];
     datasets: { id: string; name?: string; title?: string }[];
+    selectedDatasetNamesMap?: Record<string, string>;
+    notice?: React.ReactNode;
   }) => (
-    <ul aria-label="Selected datasets panel">
-      {selectedDatasetIds.map((id) => {
-        const found = datasets.find((d) => d.id === id);
-        return <li key={id}>{found ? `Details: ${id}` : `Missing: ${id}`}</li>;
-      })}
-    </ul>
+    <>
+      {notice}
+      <ul aria-label="Selected datasets panel">
+        {selectedDatasetIds.map((id) => {
+          const found = datasets.find((d) => d.id === id);
+          return (
+            <li key={id}>
+              {found ? `Details: ${id}` : `Missing: ${id}`}
+              {selectedDatasetNamesMap[id]
+                ? ` Named: ${selectedDatasetNamesMap[id]}`
+                : null}
+            </li>
+          );
+        })}
+      </ul>
+    </>
   ),
 }));
 vi.mock("../AddDatasetsModal", () => ({ default: () => null }));
@@ -617,4 +634,57 @@ describe("Chat – collection selection", () => {
       expect(onSelectedDatasetsChange).toHaveBeenCalledWith(["ds-a", "ds-b"]),
     );
   });
+});
+
+describe("Chat – handed-over selection", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.matchMedia = vi.fn().mockReturnValue({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+    api.queryDatasets = vi.fn().mockReturnValue(new Promise(() => {}));
+  });
+
+  it("names the handed-over datasets in the panel before their details load", () => {
+    renderChat({
+      selectedDatasets: ["ds-a"],
+      selectedDatasetNames: { "ds-a": "Air quality" },
+    });
+
+    expect(
+      screen.getByText("Missing: ds-a Named: Air quality"),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the hand-over notice in the panel", () => {
+    renderChat({
+      selectionNotice: "The selected datasets could not be loaded.",
+    });
+
+    expect(
+      screen.getByText("The selected datasets could not be loaded."),
+    ).toBeInTheDocument();
+  });
+
+  it("shows no notice without one", () => {
+    renderChat();
+
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [["ds-a"], true],
+    [[], false],
+  ])(
+    "with selection %j the empty view mentions datasets: %s",
+    (selectedDatasets, shown) => {
+      renderChat({ selectedDatasets });
+
+      expect(screen.queryByText("Empty view with datasets") !== null).toBe(
+        shown,
+      );
+    },
+  );
 });

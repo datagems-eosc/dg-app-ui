@@ -8,6 +8,7 @@ import { ChatMessagesSkeleton } from "@ui/chat/ChatMessagesSkeleton";
 import type { ChatWorkingStep } from "@ui/chat/chatWorkingStatus";
 import DatasetChangeWarning from "@ui/chat/DatasetChangeWarning";
 import { datasetProposalPrompt } from "@ui/chat/DatasetProposalBlock";
+import { InlineNotice } from "@ui/Notice";
 import { Database } from "lucide-react";
 import { useRouter } from "next/navigation";
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -34,6 +35,10 @@ import SelectedDatasetsPanel from "../SelectedDatasetsPanel";
 
 interface ChatProps {
   selectedDatasets: string[];
+  /** Names known before the datasets' details load (a handed-over selection). */
+  selectedDatasetNames?: Record<string, string>;
+  /** What happened to a handed-over selection, shown under the panel header. */
+  selectionNotice?: string;
   onSelectedDatasetsChange: (selected: string[]) => void;
   conversationId?: string | null;
   initialMessages?: ConversationMessage[]; // undefined while loading, [] when loaded and empty
@@ -64,6 +69,8 @@ function chatInputPlaceholder(selectedCount: number): string {
 
 export default function Chat({
   selectedDatasets,
+  selectedDatasetNames,
+  selectionNotice,
   onSelectedDatasetsChange,
   conversationId,
   initialMessages,
@@ -1254,7 +1261,9 @@ export default function Chat({
             }}
           >
             <div className="pointer-events-auto">
-              <ChatInitialView />
+              <ChatInitialView
+                hasSelectedDatasets={selectedDatasets.length > 0}
+              />
             </div>
           </div>
         )}
@@ -1362,9 +1371,17 @@ export default function Chat({
               }}
               onAddToCollection={() => setShowAddDatasetsModal(true)}
               onClose={handleClosePanel}
-              selectedDatasetNamesMap={selectedDatasetNamesMap}
+              selectedDatasetNamesMap={{
+                ...selectedDatasetNames,
+                ...selectedDatasetNamesMap,
+              }}
               hideAddToCollection={true}
               hideRemoveDataset={hideCollectionActions}
+              notice={
+                selectionNotice && !isSourcesPanel ? (
+                  <InlineNotice tone="caution" title={selectionNotice} />
+                ) : undefined
+              }
               customHeaderTitle={
                 isSourcesPanel
                   ? `Sources (${messageRelatedDatasets.length})`

@@ -33,6 +33,8 @@ interface SelectedDatasetsPanelProps {
   onDeselectAll?: () => void;
   selectedPackageIds?: string[];
   packages?: DatasetPackage[];
+  /** A short line under the header about the selection itself. */
+  notice?: React.ReactNode;
 }
 
 export default function SelectedDatasetsPanel({
@@ -49,6 +51,7 @@ export default function SelectedDatasetsPanel({
   onDeselectAll,
   selectedPackageIds = [],
   packages = [],
+  notice,
 }: SelectedDatasetsPanelProps) {
   const [expandedDatasets, setExpandedDatasets] = React.useState<string[]>([]);
   const [expandedPackages, setExpandedPackages] = React.useState<string[]>([]);
@@ -114,6 +117,11 @@ export default function SelectedDatasetsPanel({
             )}
           </div>
         </div>
+        {notice == null ? null : (
+          <div role="status" className="mt-3">
+            {notice}
+          </div>
+        )}
       </div>
 
       {/* Selected Datasets List (scrollable area) */}

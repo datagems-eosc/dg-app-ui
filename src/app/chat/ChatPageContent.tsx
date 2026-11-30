@@ -6,8 +6,16 @@ import Chat from "@/components/Chat";
 import DashboardLayout from "@/components/DashboardLayout";
 import ProtectedPage from "@/components/ProtectedPage";
 import { useApi } from "@/hooks/useApi";
+import { readChatSelection } from "@/lib/chatSelection/handover";
+import {
+  droppedDatasetsNotice,
+  HANDOVER_DATASET_FIELDS,
+  HANDOVER_FAILED_NOTICE,
+  type HandoverDataset,
+  resolveHandover,
+} from "@/lib/chatSelection/permission";
 import { handoffStore } from "@/lib/intentRouting/handoffStore";
-import { logError } from "@/lib/logger";
+import { logError, logWarn } from "@/lib/logger";
 
 interface ConversationDataset {
   dataset: {
@@ -60,10 +68,20 @@ export function ChatPageContent({
   forcedCollectionId,
   forcedDatasetIds,
 }: ChatPageContentProps) {
+  const params = useParams();
+  const searchParams = useSearchParams();
   const [selectedDatasets, setSelectedDatasets] = useState<string[]>(
     forcedDatasetIds ?? [],
   );
+  const [handoverNames, setHandoverNames] = useState<Record<string, string>>(
+    {},
+  );
+  const [selectionNotice, setSelectionNotice] = useState<string>();
   const api = useApi();
+  // useApi returns a new object on every render; keep the latest without
+  // making it an effect dependency.
+  const apiRef = useRef(api);
+  apiRef.current = api;
   const [isMounted, setIsMounted] = useState(false);
   const [chatInitialMessages, setChatInitialMessages] = useState<
     ConversationMessage[] | undefined
@@ -72,8 +90,6 @@ export function ChatPageContent({
   const [initialCollectionId, setInitialCollectionId] = useState<string | null>(
     null,
   );
-  const params = useParams();
-  const searchParams = useSearchParams();
   const isInitializedRef = useRef(false);
   const lastConversationIdRef = useRef<string | null>(null);
   // A Home question handoff (UI #352) applies only to a new general chat.
@@ -86,6 +102,63 @@ export function ChatPageContent({
       ? { id, originalQuery: handoff.originalQuery }
       : undefined;
   });
+
+  // A selection handed over from a dataset list (`?datasets=` / `?selection=`)
+  // applies only to a new chat without pinned datasets. It is selected only
+  // after the Gateway confirms which of the datasets the user may search, so
+  // IDs never flash in the panel and then disappear.
+  const handoverKey =
+    forcedDatasetIds || params?.conversationId
+      ? ""
+      : readChatSelection(searchParams).join(",");
+
+  // Going from a hand-over address to plain `/chat` (sidebar "new chat") may
+  // reuse this mounted component, so the hand-over is undone, not kept.
+  const hadHandoverRef = useRef(false);
+
+  useEffect(() => {
+    if (!handoverKey) {
+      if (hadHandoverRef.current) {
+        hadHandoverRef.current = false;
+        setSelectedDatasets([]);
+        setHandoverNames({});
+        setSelectionNotice(undefined);
+      }
+      return;
+    }
+    if (!api.hasToken) return;
+    hadHandoverRef.current = true;
+    const ids = handoverKey.split(",");
+    let cancelled = false;
+    apiRef.current
+      .queryDatasets({
+        project: { fields: [...HANDOVER_DATASET_FIELDS] },
+        ids,
+        page: { Offset: 0, Size: ids.length },
+      })
+      .then((data: { items?: HandoverDataset[] }) => {
+        if (cancelled) return;
+        const resolved = resolveHandover(ids, data.items ?? []);
+        setHandoverNames(resolved.names);
+        setSelectedDatasets(resolved.ids);
+        setSelectionNotice(
+          resolved.dropped > 0
+            ? droppedDatasetsNotice(resolved.dropped)
+            : undefined,
+        );
+      })
+      .catch(() => {
+        if (cancelled) return;
+        logWarn("Handed-over datasets could not be loaded", {
+          count: ids.length,
+        });
+        setSelectedDatasets([]);
+        setSelectionNotice(HANDOVER_FAILED_NOTICE);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [handoverKey, api.hasToken]);
 
   useEffect(() => {
     setIsMounted(true);
@@ -210,6 +283,8 @@ export function ChatPageContent({
   const chat = (
     <Chat
       selectedDatasets={selectedDatasets}
+      selectedDatasetNames={handoverNames}
+      selectionNotice={selectionNotice}
       onSelectedDatasetsChange={(datasets) => {
         setSelectedDatasets(forcedDatasetIds ?? datasets);
       }}

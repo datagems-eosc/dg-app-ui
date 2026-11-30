@@ -14,6 +14,7 @@ import { TOAST_MESSAGES } from "@/constants/toastMessages.mjs";
 import { useCollections } from "@/contexts/CollectionsContext";
 import { mockDatasets } from "@/data/dataset";
 import { useApi } from "@/hooks/useApi";
+import { chatUrlForDatasets } from "@/lib/chatSelection/handover";
 import { logError } from "@/lib/logger";
 import { getNavigationUrl } from "@/lib/utils";
 
@@ -45,12 +46,8 @@ export default function CustomCollectionPage() {
   const api = useApi();
 
   useEffect(() => {
-    // Non-chat page: always clear saved selection to avoid leakage
-    localStorage.removeItem("chatSelectedDatasets");
     setIsLoaded(true); // Mark as loaded
   }, []);
-
-  // Do not persist selections by default on this page
 
   // Now, after all hooks, add the guard clause
   if (!params || !params.id) {
@@ -91,12 +88,7 @@ export default function CustomCollectionPage() {
   );
 
   const handleChatWithData = () => {
-    // Persist only when user explicitly opts to chat
-    localStorage.setItem(
-      "chatSelectedDatasets",
-      JSON.stringify(selectedDatasets),
-    );
-    router.push(getNavigationUrl("/chat"));
+    router.push(getNavigationUrl(chatUrlForDatasets(selectedDatasets)));
   };
 
   const handleReopenSidebar = () => {

@@ -1,4 +1,4 @@
-import { render } from "@testing-library/react";
+import { act, render, waitFor } from "@testing-library/react";
 import type React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -8,6 +8,8 @@ const chatProps = vi.fn();
 const api = {
   hasToken: false,
   queryDatasets: vi.fn().mockResolvedValue({ items: [] }),
+  getConversation: vi.fn().mockResolvedValue({}),
+  queryMessages: vi.fn().mockResolvedValue({ items: [] }),
 };
 
 vi.mock("next/navigation", () => ({
@@ -103,5 +105,269 @@ describe("ChatPageContent – dataset details", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(api.queryDatasets).not.toHaveBeenCalled();
+  });
+});
+
+const SEARCHABLE_A = "3e0a9d64-2c51-4b8f-9a7d-6f1b0c2e4d75";
+const SEARCHABLE_B = "b7c1e4a2-9d38-4f60-8c25-1a7e3b9d05f4";
+const BROWSE_ONLY = "c1b9e4a7-5d23-4f80-8e6a-9f0d3b7c1e52";
+const NO_PERMISSIONS = "5f0c1d2e-0000-4000-8000-000000000001";
+const UNKNOWN = "5f0c1d2e-0000-4000-8000-000000000099";
+
+describe("ChatPageContent – dataset hand-over", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    params = {};
+    searchParams = new URLSearchParams();
+    api.hasToken = true;
+    api.queryDatasets.mockResolvedValue({
+      items: [
+        {
+          id: SEARCHABLE_A,
+          name: "Air quality",
+          permissions: ["searchdataset"],
+        },
+        { id: SEARCHABLE_B, name: "Rainfall", permissions: ["searchdataset"] },
+      ],
+    });
+  });
+
+  it("selects the handed-over datasets in order and submits nothing", async () => {
+    searchParams = new URLSearchParams({
+      datasets: `${SEARCHABLE_B},${SEARCHABLE_A}`,
+    });
+    render(<ChatPageContent />);
+
+    await waitFor(() =>
+      expect(lastChatProps().selectedDatasets).toEqual([
+        SEARCHABLE_B,
+        SEARCHABLE_A,
+      ]),
+    );
+    expect(lastChatProps().initialHandoff).toBeUndefined();
+  });
+
+  it("resolves the hand-over with one lookup of only the fields it uses", async () => {
+    searchParams = new URLSearchParams({
+      datasets: `${SEARCHABLE_B},${SEARCHABLE_A}`,
+    });
+    render(<ChatPageContent />);
+
+    await waitFor(() => expect(api.queryDatasets).toHaveBeenCalledTimes(1));
+    const payload = api.queryDatasets.mock.calls[0][0];
+    expect(payload.ids).toEqual([SEARCHABLE_B, SEARCHABLE_A]);
+    expect(payload.project.fields).toEqual([
+      "id",
+      "name",
+      "permissions.searchDataset",
+    ]);
+  });
+
+  it("shows no selection until the lookup has answered", () => {
+    api.queryDatasets.mockReturnValue(new Promise(() => {}));
+    searchParams = new URLSearchParams({ datasets: SEARCHABLE_A });
+    render(<ChatPageContent />);
+
+    expect(lastChatProps().selectedDatasets).toEqual([]);
+  });
+
+  it("keeps only datasets returned with the search permission, in order, and names them", async () => {
+    api.queryDatasets.mockResolvedValue({
+      items: [
+        { id: BROWSE_ONLY, name: "Census", permissions: ["browsedataset"] },
+        { id: SEARCHABLE_B, name: "Rainfall", permissions: ["searchdataset"] },
+        { id: NO_PERMISSIONS, name: "Soil" },
+        {
+          id: SEARCHABLE_A,
+          name: "Air quality",
+          permissions: ["searchdataset"],
+        },
+      ],
+    });
+    searchParams = new URLSearchParams({
+      datasets: [
+        SEARCHABLE_A,
+        BROWSE_ONLY,
+        UNKNOWN,
+        NO_PERMISSIONS,
+        SEARCHABLE_B,
+      ].join(","),
+    });
+    render(<ChatPageContent />);
+
+    await waitFor(() =>
+      expect(lastChatProps().selectedDatasets).toEqual([
+        SEARCHABLE_A,
+        SEARCHABLE_B,
+      ]),
+    );
+    expect(lastChatProps().selectedDatasetNames).toEqual({
+      [SEARCHABLE_A]: "Air quality",
+      [SEARCHABLE_B]: "Rainfall",
+    });
+  });
+
+  it("says how many datasets were removed", async () => {
+    searchParams = new URLSearchParams({
+      datasets: [SEARCHABLE_A, BROWSE_ONLY, UNKNOWN].join(","),
+    });
+    api.queryDatasets.mockResolvedValue({
+      items: [
+        {
+          id: SEARCHABLE_A,
+          name: "Air quality",
+          permissions: ["searchdataset"],
+        },
+        { id: BROWSE_ONLY, name: "Census", permissions: ["browsedataset"] },
+      ],
+    });
+    render(<ChatPageContent />);
+
+    await waitFor(() =>
+      expect(lastChatProps().selectionNotice).toBe(
+        "2 datasets were removed because you cannot search them or they no longer exist.",
+      ),
+    );
+    expect(lastChatProps().selectedDatasets).toEqual([SEARCHABLE_A]);
+  });
+
+  it("uses the singular for one removed dataset", async () => {
+    searchParams = new URLSearchParams({
+      datasets: [SEARCHABLE_A, UNKNOWN].join(","),
+    });
+    render(<ChatPageContent />);
+
+    await waitFor(() =>
+      expect(lastChatProps().selectionNotice).toBe(
+        "1 dataset was removed because you cannot search it or it no longer exists.",
+      ),
+    );
+  });
+
+  it("shows no notice when every dataset is kept", async () => {
+    searchParams = new URLSearchParams({
+      datasets: `${SEARCHABLE_A},${SEARCHABLE_B}`,
+    });
+    render(<ChatPageContent />);
+
+    await waitFor(() =>
+      expect(lastChatProps().selectedDatasets).toHaveLength(2),
+    );
+    expect(lastChatProps().selectionNotice).toBeUndefined();
+  });
+
+  it("selects nothing and says so when the lookup fails", async () => {
+    api.queryDatasets.mockRejectedValue(new Error("502"));
+    searchParams = new URLSearchParams({ datasets: SEARCHABLE_A });
+    render(<ChatPageContent />);
+
+    await waitFor(() =>
+      expect(lastChatProps().selectionNotice).toBe(
+        "The selected datasets could not be loaded.",
+      ),
+    );
+    expect(lastChatProps().selectedDatasets).toEqual([]);
+  });
+
+  it("starts a sidebar new chat with nothing selected", async () => {
+    searchParams = new URLSearchParams({
+      datasets: [SEARCHABLE_A, UNKNOWN].join(","),
+    });
+    const { rerender } = render(<ChatPageContent />);
+    await waitFor(() =>
+      expect(lastChatProps().selectedDatasets).toEqual([SEARCHABLE_A]),
+    );
+
+    searchParams = new URLSearchParams();
+    rerender(<ChatPageContent />);
+
+    await waitFor(() => expect(lastChatProps().selectedDatasets).toEqual([]));
+    expect(lastChatProps().selectionNotice).toBeUndefined();
+    expect(lastChatProps().selectedDatasetNames).toEqual({});
+  });
+
+  it("follows a new hand-over on the mounted page", async () => {
+    searchParams = new URLSearchParams({ datasets: SEARCHABLE_A });
+    const { rerender } = render(<ChatPageContent />);
+    await waitFor(() =>
+      expect(lastChatProps().selectedDatasets).toEqual([SEARCHABLE_A]),
+    );
+
+    searchParams = new URLSearchParams({ datasets: SEARCHABLE_B });
+    rerender(<ChatPageContent />);
+
+    await waitFor(() =>
+      expect(lastChatProps().selectedDatasets).toEqual([SEARCHABLE_B]),
+    );
+    expect(api.queryDatasets).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps a selection made in Chat while the address does not change", async () => {
+    render(<ChatPageContent />);
+    const onChange = lastChatProps().onSelectedDatasetsChange as (
+      ids: string[],
+    ) => void;
+    act(() => onChange([SEARCHABLE_A]));
+
+    searchParams = new URLSearchParams();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(lastChatProps().selectedDatasets).toEqual([SEARCHABLE_A]);
+  });
+
+  it("keeps the pinned dataset of Weather or Math chat and sends no lookup", async () => {
+    const pinned = "9c8b7a65-4321-4def-90ab-cdef01234567";
+    searchParams = new URLSearchParams({ datasets: SEARCHABLE_A });
+    render(<ChatPageContent forcedDatasetIds={[pinned]} />);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(api.queryDatasets).not.toHaveBeenCalled();
+    expect(lastChatProps().selectedDatasets).toEqual([pinned]);
+  });
+
+  it("selects a reopened conversation's own datasets, whatever the address carries", async () => {
+    api.getConversation.mockResolvedValue({
+      datasets: [{ dataset: { id: SEARCHABLE_B, code: "rain" } }],
+    });
+    params = { conversationId: "conv-1" };
+    searchParams = new URLSearchParams({ datasets: SEARCHABLE_A });
+    render(<ChatPageContent />);
+
+    await waitFor(() =>
+      expect(lastChatProps().selectedDatasets).toEqual([SEARCHABLE_B]),
+    );
+    expect(api.queryDatasets).not.toHaveBeenCalled();
+  });
+
+  it("passes ?collection= on as before and sends no lookup", async () => {
+    searchParams = new URLSearchParams({ collection: "col-7" });
+    render(<ChatPageContent />);
+
+    await waitFor(() =>
+      expect(lastChatProps().initialCollectionId).toBe("col-7"),
+    );
+    expect(api.queryDatasets).not.toHaveBeenCalled();
+  });
+
+  it("passes a Home question hand-off on as before and sends no lookup", async () => {
+    const id = handOff();
+    render(<ChatPageContent />);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(lastChatProps().initialHandoff).toMatchObject({ id });
+    expect(api.queryDatasets).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["no hand-over", ""],
+    ["an empty list", "datasets="],
+    ["only malformed IDs", "datasets=abc,<script>"],
+  ])("sends no lookup for %s", async (_label, query) => {
+    searchParams = new URLSearchParams(query);
+    render(<ChatPageContent />);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(api.queryDatasets).not.toHaveBeenCalled();
+    expect(lastChatProps().selectedDatasets).toEqual([]);
+    expect(lastChatProps().selectionNotice).toBeUndefined();
   });
 });

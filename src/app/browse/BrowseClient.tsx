@@ -1,14 +1,14 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useState } from "react";
 import Browse from "@/components/Browse";
 import CreateCollectionModal from "@/components/CreateCollectionModal";
 import DashboardLayout from "@/components/DashboardLayout";
-import { APP_ROUTES } from "@/config/appUrls";
 import { useCollections } from "@/contexts/CollectionsContext";
 import { mockPackages } from "@/data/package";
 import { useDatasetSearch } from "@/hooks/useDatasetSearch";
+import { chatUrlForDatasets } from "@/lib/chatSelection/handover";
 import { getNavigationUrl } from "@/lib/utils";
 import type { ApiCollection } from "@/types/collection";
 import { useBrowseHandoff } from "./useBrowseHandoff";
@@ -36,7 +36,6 @@ export default function BrowseClient() {
   const [selectedDatasets, setSelectedDatasets] = useState<string[]>([]);
   const [selectedPackageIds, setSelectedPackageIds] = useState<string[]>([]);
   const [showSelectedPanel, setShowSelectedPanel] = useState(false);
-  const [isMounted, setIsMounted] = useState(false);
   const [showCreateCollectionModal, setShowCreateCollectionModal] =
     useState(false);
   const { apiCollections, extraCollections } = useCollections();
@@ -64,16 +63,6 @@ export default function BrowseClient() {
     const base = collectionDisplayName || "Browse";
     return /\bdatasets$/i.test(base) ? base : `${base} Datasets`;
   }, [selectedCollection, collectionDisplayName]);
-
-  useEffect(() => {
-    setIsMounted(true);
-  }, []);
-
-  useEffect(() => {
-    if (isMounted) {
-      localStorage.removeItem("chatSelectedDatasets");
-    }
-  }, [isMounted]);
 
   const handlePackageSelect = useCallback((packageId: string) => {
     const pkg = mockPackages.find((p) => p.id === packageId);
@@ -112,14 +101,8 @@ export default function BrowseClient() {
   }, []);
 
   const handleChatWithData = useCallback(() => {
-    if (isMounted) {
-      localStorage.setItem(
-        "chatSelectedDatasets",
-        JSON.stringify(selectedDatasets),
-      );
-    }
-    router.push(getNavigationUrl(APP_ROUTES.CHAT));
-  }, [router, isMounted, selectedDatasets]);
+    router.push(getNavigationUrl(chatUrlForDatasets(selectedDatasets)));
+  }, [router, selectedDatasets]);
 
   // Browse asks for a selection first.
   const handleAddToCollection = useCallback(() => {

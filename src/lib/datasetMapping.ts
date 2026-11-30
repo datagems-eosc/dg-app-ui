@@ -96,6 +96,11 @@ export function mapApiDatasetToDataset(api: unknown): MappedDataset {
     datePublished: obj.datePublished ? String(obj.datePublished) : undefined,
     keywords,
     url: obj.url ? String(obj.url) : undefined,
+    // The caller's own grants, for the caller's own controls only (Chat's
+    // Select reads the search grant). Never a publication claim; see above.
+    permissions: Array.isArray(obj.permissions)
+      ? (obj.permissions as string[])
+      : undefined,
   };
 }
 
