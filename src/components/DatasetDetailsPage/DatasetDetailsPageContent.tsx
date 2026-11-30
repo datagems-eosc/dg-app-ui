@@ -6,7 +6,11 @@ import { useMemo } from "react";
 import { APP_ROUTES } from "@/config/appUrls";
 import type { DatasetPlus } from "@/data/dataset";
 import { useApi } from "@/hooks/useApi";
-import { countContents, readDatasetContents } from "@/lib/datasetContents";
+import {
+  countContents,
+  hasDatasetContents,
+  readDatasetContents,
+} from "@/lib/datasetContents";
 import { sharingStateFromLegacyAccess } from "@/lib/datasetPermissions/model";
 import { deriveProfileMetadata } from "@/lib/datasetProfileMetadata";
 import { getNavigationUrl } from "@/lib/utils";
@@ -17,6 +21,7 @@ import DatasetMetadataBar from "./DatasetMetadataBar/DatasetMetadataBar";
 import DatasetOverview from "./DatasetOverview/DatasetOverview";
 import DatasetRecommendationsSection from "./DatasetRecommendationsSection/DatasetRecommendationsSection";
 import DatasetSidebar from "./DatasetSidebar/DatasetSidebar";
+import { DATASET_CONTENTS_HEADING_ID } from "./datasetContentsAnchor";
 
 interface DatasetDetailsPageContentProps {
   dataset: DatasetPlus;
@@ -34,16 +39,10 @@ export default function DatasetDetailsPageContent({
   const { downloadDatasetFile, sessionPrincipalId } = useApi();
 
   // The profile is read once, for the facts bar and "Inside this dataset".
-  const { contents, metadata } = useMemo(() => {
-    const profile = deriveProfileMetadata(dataset.profileRaw);
-    const contents = readDatasetContents(dataset.profileRaw, profile);
-    // The facts bar counts what "Inside this dataset" lists: a database
-    // connected twice repeats its tables, each counted once.
-    const { files, tables } = countContents(contents);
-    return {
-      contents,
-      metadata: { ...profile, fileCount: files, tableCount: tables },
-    };
+  const { contents, metadata, counts } = useMemo(() => {
+    const metadata = deriveProfileMetadata(dataset.profileRaw);
+    const contents = readDatasetContents(dataset.profileRaw, metadata);
+    return { contents, metadata, counts: countContents(contents) };
   }, [dataset.profileRaw]);
 
   // Anything that is not "Open Access" used to become "Restricted" here, which
@@ -67,6 +66,19 @@ export default function DatasetDetailsPageContent({
       <div className={styles.datasetDetailsPageContent__container}>
         <div className={styles.datasetDetailsPageContent__wrapper}>
           <div className={styles.datasetDetailsPageContent__header}>
+            {hasDatasetContents(contents) && (
+              <a
+                href={`#${DATASET_CONTENTS_HEADING_ID}`}
+                onClick={() =>
+                  document
+                    .getElementById(DATASET_CONTENTS_HEADING_ID)
+                    ?.focus({ preventScroll: true })
+                }
+                className="sr-only scroll-mt-20 rounded-full border border-slate-300 bg-white text-sm font-medium text-gray-750 focus:not-sr-only focus:inline-block focus:self-start focus:px-3 focus:py-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-850"
+              >
+                Skip to dataset contents
+              </a>
+            )}
             <div className={styles.datasetDetailsPageContent__actions}>
               <button
                 onClick={() =>
@@ -85,7 +97,11 @@ export default function DatasetDetailsPageContent({
             <DatasetHeader dataset={dataset} />
           </div>
 
-          <DatasetMetadataBar dataset={dataset} metadata={metadata} />
+          <DatasetMetadataBar
+            dataset={dataset}
+            metadata={metadata}
+            counts={counts}
+          />
 
           <DatasetOverview
             dataset={dataset}

@@ -27,8 +27,15 @@ function LineChip({ text }: { text: string }) {
   );
 }
 
-interface FoldedChipListProps {
-  items: readonly string[];
+export interface FoldedChipItem {
+  id: string;
+  label: string;
+}
+
+type FoldedChipListProps = (
+  | { items: readonly string[]; keyedItems?: never }
+  | { items?: never; keyedItems: readonly FoldedChipItem[] }
+) & {
   /** Names the list and, unless `about` is given, ends the toggle's name. */
   label: string;
   /** Ends the toggle's name: "+3 more permissions". */
@@ -36,25 +43,28 @@ interface FoldedChipListProps {
   /** Lines shown before "+N more". */
   lines?: number;
   className?: string;
-}
+};
 
 /**
  * Chips kept to whole items on `lines` lines, then "+N more", which expands
- * and collapses the list. Blank and repeated items are dropped.
+ * and collapses the list. String items are trimmed and deduplicated.
+ * Use keyed items when distinct entries can share a label.
  */
 export function FoldedChipList({
   items,
+  keyedItems,
   label,
   about = label.toLowerCase(),
   lines = 2,
   className,
 }: FoldedChipListProps) {
-  const values = presentValues(items);
+  const values =
+    keyedItems ?? presentValues(items).map((label) => ({ id: label, label }));
   const measure = useRef<HTMLDivElement>(null);
   const toggle = useRef<HTMLSpanElement>(null);
   const [count, setCount] = useState(values.length);
   const [expanded, setExpanded] = useState(false);
-  const key = values.join("\n");
+  const key = JSON.stringify(values);
 
   useResize(
     measure,
@@ -98,12 +108,12 @@ export function FoldedChipList({
         inert
         className="invisible absolute inset-x-0 flex h-0 overflow-hidden"
       >
-        {values.map((item) => (
-          <span key={item} className="shrink-0">
+        {values.map(({ id, label }) => (
+          <span key={id} className="shrink-0">
             {/* The text comes from CSS, so the copy adds nothing to find or read. */}
             <Chip color="grey" size="xs" className="whitespace-nowrap">
               <span
-                data-measure-text={item}
+                data-measure-text={label}
                 className="after:content-[attr(data-measure-text)]"
               />
             </Chip>
@@ -121,9 +131,9 @@ export function FoldedChipList({
         </span>
       </div>
       <ul aria-label={label} className="flex flex-wrap gap-1.5 leading-none">
-        {shown.map((item) => (
-          <li key={item} className="flex max-w-full min-w-0">
-            <LineChip text={item} />
+        {shown.map(({ id, label }) => (
+          <li key={id} className="flex max-w-full min-w-0">
+            <LineChip text={label} />
           </li>
         ))}
         {folded && (

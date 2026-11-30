@@ -17,7 +17,7 @@ vi.mock("react-pdf", () => ({
     return <>{children}</>;
   },
 }));
-it("shows remaining pages without an unavailable download action", () => {
+it("shows remaining pages without repeating the file header or offering an unavailable download", () => {
   render(
     <PdfFilePreview
       data={{
@@ -32,6 +32,9 @@ it("shows remaining pages without an unavailable download action", () => {
     />,
   );
   expect(screen.getByText("+ 2 more pages")).toBeInTheDocument();
+  expect(
+    screen.queryByRole("heading", { name: "five.pdf" }),
+  ).not.toBeInTheDocument();
   expect(
     screen.queryByRole("button", { name: /download/i }),
   ).not.toBeInTheDocument();

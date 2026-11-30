@@ -153,6 +153,25 @@ describe("ContentCard", () => {
     expect(panel).toHaveTextContent(/Keywords\s*algebra\s*geometry/);
   });
 
+  it("renders the profiler summary as a Markdown list with emphasis", () => {
+    const markdownSummary = {
+      ...summary,
+      summary: "- **Algebra** questions\n- Geometry questions",
+    };
+    render(
+      <Card
+        item={{ ...csv, summaries: [markdownSummary] }}
+        initialTab="summary"
+      />,
+    );
+
+    const panel = within(screen.getByRole("tabpanel"));
+    const list = within(panel.getByRole("list", { name: "" }));
+    expect(list.getAllByRole("listitem")).toHaveLength(2);
+    expect(list.getByText("Algebra", { selector: "strong" })).toBeVisible();
+    expect(list.getByText("Geometry questions")).toBeVisible();
+  });
+
   it("shows Summary for keywords alone, without an empty text", () => {
     render(
       <Card
@@ -321,6 +340,21 @@ describe("ContentCard", () => {
     },
     downloadId: "json",
   };
+
+  it("shows JSON bytes in the file card without a second header or Download control", async () => {
+    const download = vi.fn().mockResolvedValue(new Response('{"score": 7}'));
+    render(<Card item={json} download={download} />);
+
+    expect(await screen.findByTestId("json-preview")).toHaveTextContent(
+      '"score": 7',
+    );
+    expect(screen.getAllByRole("heading", { name: "model.json" })).toHaveLength(
+      1,
+    );
+    expect(screen.getAllByRole("button", { name: /download/i })).toHaveLength(
+      1,
+    );
+  });
 
   it.each([
     ["a PDF, browse only", pdf("136.8 KB"), false, "user"],

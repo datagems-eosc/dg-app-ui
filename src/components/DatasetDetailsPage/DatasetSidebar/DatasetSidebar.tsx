@@ -45,9 +45,7 @@ export default function DatasetSidebar({
       />
 
       <DatasetCollectionSection
-        collectionLabels={(dataset.collections ?? []).map(
-          (collection) => collection.name,
-        )}
+        collections={dataset.collections ?? []}
         onAddClick={() => setShowCreateCollectionModal(true)}
       />
 

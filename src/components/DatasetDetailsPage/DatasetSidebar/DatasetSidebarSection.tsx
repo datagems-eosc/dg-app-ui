@@ -1,10 +1,10 @@
 "use client";
 
 import { Chip } from "@ui/Chip";
-import { FoldedChipList } from "@ui/FoldedChipList";
+import { type FoldedChipItem, FoldedChipList } from "@ui/FoldedChipList";
 import { useResize } from "@ui/folding";
 import { type ReactNode, useRef, useState } from "react";
-import { fitsOnOneRow, presentValues } from "@/lib/datasetOverview";
+import { fitsOnOneRow } from "@/lib/datasetOverview";
 import { cn } from "@/lib/utils";
 import {
   OVERVIEW_CARD_ATTRIBUTE,
@@ -33,14 +33,13 @@ export default function DatasetSidebarSection({
 }: {
   title: string;
   action?: ReactNode;
-  items: readonly string[];
+  items: readonly FoldedChipItem[];
   empty: string;
   /** Ends the "+N more" toggle's name. */
   about?: string;
   /** Rendered after the section's content, such as a dialog. */
   children?: ReactNode;
 }) {
-  const values = presentValues(items);
   const sectionRef = useRef<HTMLDivElement>(null);
   const [inline, setInline] = useState(false);
 
@@ -64,12 +63,12 @@ export default function DatasetSidebarSection({
         }),
       );
     },
-    [values.join("\n"), empty, Boolean(action)],
+    [items.map(({ label }) => label).join("\n"), empty, Boolean(action)],
   );
 
   const state =
-    values.length > 0 ? (
-      <FoldedChipList items={values} label={title} about={about} />
+    items.length > 0 ? (
+      <FoldedChipList keyedItems={items} label={title} about={about} />
     ) : (
       <p className={sidebarNoteClass}>{empty}</p>
     );
@@ -114,11 +113,11 @@ export default function DatasetSidebarSection({
           data-part="probe"
           className={`inline-flex w-max gap-1.5 whitespace-nowrap ${sidebarNoteClass}`}
         >
-          {values.length > 0 ? (
-            values.map((value) => (
-              <Chip key={value} color="grey" size="xs">
+          {items.length > 0 ? (
+            items.map(({ id, label }) => (
+              <Chip key={id} color="grey" size="xs">
                 <span
-                  data-measure-text={value}
+                  data-measure-text={label}
                   className="after:content-[attr(data-measure-text)]"
                 />
               </Chip>

@@ -110,21 +110,10 @@ export function deriveProfileMetadata(raw: unknown) {
     const fields = profilingFields(node);
     return fields.summary || fields.keywords.length ? [{ id, ...fields }] : [];
   });
-  // A workbook's sheets and a database's tables are FileObjects too; only the
-  // rest are files someone uploaded.
-  const tableCount = files.filter((node) =>
-    node.labels?.includes("Table"),
-  ).length;
-  const fileCount = files.filter(
-    (node) =>
-      !node.labels?.includes("Table") && !node.labels?.includes("Sheet"),
-  ).length;
   return {
     formats: [...new Set(formats)],
     size,
     profiling,
-    fileCount,
-    tableCount,
   };
 }
 

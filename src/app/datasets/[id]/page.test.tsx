@@ -244,7 +244,7 @@ describe("dataset details page headline", () => {
       expect(
         screen.getByText("Short ocean measurements summary"),
       ).toBeInTheDocument();
-      expect(screen.getAllByText("No description")).toHaveLength(1);
+      expect(screen.queryByText("No description")).not.toBeInTheDocument();
     },
   );
 });

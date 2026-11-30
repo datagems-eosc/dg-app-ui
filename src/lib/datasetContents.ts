@@ -188,6 +188,10 @@ export function countContents({ items }: DatasetContents) {
   };
 }
 
+export function hasDatasetContents({ items, unlinked }: DatasetContents) {
+  return items.length > 0 || unlinked.length > 0;
+}
+
 /**
  * Files, Excel sheets and database tables from the profile graph. Sheets and
  * tables come only from `containedIn` relationships, never from names: a

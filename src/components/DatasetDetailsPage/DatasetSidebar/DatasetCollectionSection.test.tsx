@@ -5,6 +5,9 @@ import DatasetCollectionSection from "./DatasetCollectionSection";
 
 afterEach(() => vi.restoreAllMocks());
 
+const collections = (...names: string[]) =>
+  names.map((name, index) => ({ id: String(index), name }));
+
 describe("DatasetCollectionSection", () => {
   it.each(["Meteo", ""])(
     "keeps a working Add action with collection label %j",
@@ -12,7 +15,7 @@ describe("DatasetCollectionSection", () => {
       const onAddClick = vi.fn();
       render(
         <DatasetCollectionSection
-          collectionLabels={displayCollection ? [displayCollection] : []}
+          collections={collections(displayCollection)}
           onAddClick={onAddClick}
         />,
       );
@@ -29,9 +32,7 @@ describe("DatasetCollectionSection", () => {
   );
 
   it("titles the section without an icon", () => {
-    render(
-      <DatasetCollectionSection collectionLabels={[]} onAddClick={vi.fn()} />,
-    );
+    render(<DatasetCollectionSection collections={[]} onAddClick={vi.fn()} />);
     expect(
       screen.getByRole("heading", { name: "Collections" }).querySelector("svg"),
     ).toBeNull();
@@ -41,7 +42,7 @@ describe("DatasetCollectionSection", () => {
 it("lists all dataset memberships and says so when there are none", () => {
   const { rerender } = render(
     <DatasetCollectionSection
-      collectionLabels={["First", "Second"]}
+      collections={collections("First", "Second")}
       onAddClick={vi.fn()}
     />,
   );
@@ -50,9 +51,7 @@ it("lists all dataset memberships and says so when there are none", () => {
       .getAllByRole("listitem")
       .map((item) => item.textContent),
   ).toEqual(["First", "Second"]);
-  rerender(
-    <DatasetCollectionSection collectionLabels={[]} onAddClick={vi.fn()} />,
-  );
+  rerender(<DatasetCollectionSection collections={[]} onAddClick={vi.fn()} />);
   expect(screen.queryByRole("list")).not.toBeInTheDocument();
   expect(screen.getByText("Not in a collection")).toBeInTheDocument();
 });
@@ -61,7 +60,10 @@ it("folds many collections to two lines with +N more", () => {
   stubLayout({ width: 280 });
   const names = Array.from({ length: 30 }, (_, i) => `Collection ${i + 1}`);
   render(
-    <DatasetCollectionSection collectionLabels={names} onAddClick={vi.fn()} />,
+    <DatasetCollectionSection
+      collections={collections(...names)}
+      onAddClick={vi.fn()}
+    />,
   );
   const more = screen.getByRole("button", { name: /^\+\d+ more collections$/ });
   fireEvent.click(more);
@@ -81,9 +83,7 @@ describe("one row on a phone card", () => {
   it("puts the empty state between the title and Add when they fit", () => {
     // Collections 104 + 8 + "Not in a collection" 168 + 8 + Add 40 = 328
     stubLayout({ width: 358 });
-    render(
-      <DatasetCollectionSection collectionLabels={[]} onAddClick={vi.fn()} />,
-    );
+    render(<DatasetCollectionSection collections={[]} onAddClick={vi.fn()} />);
     expect(onTitleRow("Not in a collection")).toBe(true);
     expect(
       screen.getByRole("button", { name: "Add to collection" }),
@@ -92,9 +92,7 @@ describe("one row on a phone card", () => {
 
   it("stacks the empty state when the row is too narrow", () => {
     stubLayout({ width: 320 });
-    render(
-      <DatasetCollectionSection collectionLabels={[]} onAddClick={vi.fn()} />,
-    );
+    render(<DatasetCollectionSection collections={[]} onAddClick={vi.fn()} />);
     expect(onTitleRow("Not in a collection")).toBe(false);
     expect(screen.getByText("Not in a collection")).toBeInTheDocument();
   });
@@ -103,7 +101,7 @@ describe("one row on a phone card", () => {
     stubLayout({ width: 358 });
     render(
       <DatasetCollectionSection
-        collectionLabels={["Meteo"]}
+        collections={collections("Meteo")}
         onAddClick={vi.fn()}
       />,
     );
@@ -120,7 +118,7 @@ describe("one row on a phone card", () => {
     stubLayout({ width: 358 });
     render(
       <DatasetCollectionSection
-        collectionLabels={["Climate observations", "Marine archive"]}
+        collections={collections("Climate observations", "Marine archive")}
         onAddClick={vi.fn()}
       />,
     );
@@ -135,9 +133,7 @@ describe("one row on a phone card", () => {
 
   it("stacks on a wide card", () => {
     stubLayout({ width: 600 });
-    render(
-      <DatasetCollectionSection collectionLabels={[]} onAddClick={vi.fn()} />,
-    );
+    render(<DatasetCollectionSection collections={[]} onAddClick={vi.fn()} />);
     expect(onTitleRow("Not in a collection")).toBe(false);
   });
 });

@@ -64,7 +64,7 @@ const rail = () => screen.getByRole("navigation", { name: /^Dataset / });
 
 describe("Inside this dataset", () => {
   it("is a titled target for the facts bar's count", () => {
-    renderContents(null);
+    renderContents(profile([csv("a", "a.csv")]));
     const section = screen.getByRole("region", { name: "Inside this dataset" });
     expect(section).toHaveAttribute("id", "dataset-contents");
     expect(section).toHaveAttribute("tabindex", "-1");

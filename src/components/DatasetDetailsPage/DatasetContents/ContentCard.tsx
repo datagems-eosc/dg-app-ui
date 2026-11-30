@@ -97,6 +97,7 @@ function SummaryPanel({ item }: { item: DatasetContentItem }) {
       {summary && (
         <FoldedText
           text={summary}
+          markdown
           lines={6}
           about="summary"
           className="max-w-[75ch] text-base leading-6 text-gray-750"
@@ -254,13 +255,9 @@ export default function ContentCard({
         </StateMessage>
       );
     if (preview.data.type === "pdf")
-      return (
-        <PdfFilePreview data={preview.data} onDownload={startDownload} bare />
-      );
+      return <PdfFilePreview data={preview.data} onDownload={startDownload} />;
     if (preview.data.type === "json")
-      return (
-        <JsonFilePreview data={preview.data} onDownload={startDownload} bare />
-      );
+      return <JsonFilePreview data={preview.data} />;
     return null;
   })();
 

@@ -9,16 +9,15 @@ import {
   Table2,
 } from "lucide-react";
 import type { DatasetPlus } from "@/data/dataset";
-import {
-  type DatasetProfileMetadata,
-  deriveProfileMetadata,
-} from "@/lib/datasetProfileMetadata";
+import type { countContents } from "@/lib/datasetContents";
+import type { DatasetProfileMetadata } from "@/lib/datasetProfileMetadata";
 import { formatDate, formatFileSize } from "@/lib/utils";
 import { DATASET_CONTENTS_ID } from "../datasetContentsAnchor";
 
 interface DatasetMetadataBarProps {
   dataset: DatasetPlus;
-  metadata?: DatasetProfileMetadata;
+  metadata: DatasetProfileMetadata;
+  counts: ReturnType<typeof countContents>;
 }
 
 interface Fact {
@@ -55,7 +54,8 @@ function countFact(
 /** Added, Size, Format and the number of files or tables; absent facts are left out. */
 export default function DatasetMetadataBar({
   dataset,
-  metadata = deriveProfileMetadata(dataset.profileRaw),
+  metadata,
+  counts,
 }: DatasetMetadataBarProps) {
   const added = formatDate(dataset.datePublished);
   const facts: Fact[] = [
@@ -79,8 +79,8 @@ export default function DatasetMetadataBar({
     },
   ].filter((fact) => fact.value !== undefined);
   facts.push(
-    ...countFact(Files, metadata.fileCount, "file", "files"),
-    ...countFact(Table2, metadata.tableCount, "table", "tables"),
+    ...countFact(Files, counts.files, "file", "files"),
+    ...countFact(Table2, counts.tables, "table", "tables"),
   );
 
   if (!facts.length) return null;

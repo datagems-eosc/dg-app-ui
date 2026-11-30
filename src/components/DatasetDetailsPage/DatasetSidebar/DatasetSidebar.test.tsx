@@ -1,5 +1,6 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { stubLayout } from "@/components/ui/__testing__/layout";
 import type { DatasetPlus } from "@/data/dataset";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
@@ -29,10 +30,15 @@ const dataset: DatasetPlus = {
   collections: [{ id: "c1", name: "Math", code: "math" }],
 };
 
-const renderSidebar = (permissions: string[] | undefined) =>
+afterEach(() => vi.restoreAllMocks());
+
+const renderSidebar = (
+  permissions: string[] | undefined,
+  collections = dataset.collections,
+) =>
   render(
     <DatasetSidebar
-      dataset={dataset}
+      dataset={{ ...dataset, collections }}
       sharing="unknown"
       permissions={permissions}
       hasBrowsePermission
@@ -67,4 +73,29 @@ it("opens Add to collection", () => {
   expect(
     screen.getByRole("dialog", { name: "Add to collection" }),
   ).toBeInTheDocument();
+});
+
+it("shows same-named memberships separately and counts them when folding", () => {
+  stubLayout({ width: 280 });
+  const names = [
+    "My Collection 1",
+    "My Collection 1",
+    "Collection 2",
+    "Collection 3",
+    "Collection 4",
+  ];
+  renderSidebar(
+    ["Browse"],
+    names.map((name, index) => ({ id: `c${index}`, name, code: `c${index}` })),
+  );
+
+  const list = within(screen.getByRole("list", { name: "Collections" }));
+  expect(list.getAllByText("My Collection 1")).toHaveLength(2);
+  fireEvent.click(list.getByRole("button", { name: "+2 more collections" }));
+  expect(
+    list
+      .getAllByRole("listitem")
+      .slice(0, -1)
+      .map((item) => item.textContent),
+  ).toEqual(names);
 });

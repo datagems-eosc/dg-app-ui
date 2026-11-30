@@ -2,15 +2,16 @@
 
 import { Button } from "@ui/Button";
 import { Plus } from "lucide-react";
+import type { Collection } from "@/data/dataset";
 import DatasetSidebarSection from "./DatasetSidebarSection";
 
 interface DatasetCollectionSectionProps {
-  collectionLabels: string[];
+  collections: readonly Pick<Collection, "id" | "name">[];
   onAddClick: () => void;
 }
 
 export default function DatasetCollectionSection({
-  collectionLabels,
+  collections,
   onAddClick,
 }: DatasetCollectionSectionProps) {
   return (
@@ -28,7 +29,9 @@ export default function DatasetCollectionSection({
           Add
         </Button>
       }
-      items={collectionLabels}
+      items={collections
+        .map(({ id, name }) => ({ id, label: name.trim() }))
+        .filter(({ label }) => label.length > 0)}
       empty="Not in a collection"
     />
   );

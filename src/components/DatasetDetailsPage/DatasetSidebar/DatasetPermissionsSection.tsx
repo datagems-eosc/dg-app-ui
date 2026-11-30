@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { APP_ROUTES } from "@/config/appUrls";
 import { useFeatureFlag } from "@/contexts/FeatureFlagsContext";
+import { presentValues } from "@/lib/datasetOverview";
 import { getNavigationUrl } from "@/lib/utils";
 import DatasetSidebarSection from "./DatasetSidebarSection";
 
@@ -103,7 +104,9 @@ export default function DatasetPermissionsSection({
     <DatasetSidebarSection
       title="Your permissions"
       action={action}
-      items={displayPermissions.map((key) => PERMISSION_LABELS[key] ?? key)}
+      items={presentValues(
+        displayPermissions.map((key) => PERMISSION_LABELS[key] ?? key),
+      ).map((label) => ({ id: label, label }))}
       empty={
         permissions === undefined
           ? "Permissions unavailable"

@@ -105,6 +105,28 @@ describe("DatasetOverview", () => {
     expect(screen.queryAllByRole("term")).toEqual([]);
   });
 
+  it.each(["", "  \n "])(
+    "starts the card with Classification when the description is %j",
+    (description) => {
+      renderOverview({ ...full, description });
+      const region = within(screen.getByRole("region", { name: "Overview" }));
+      expect(region.queryByText("No description")).not.toBeInTheDocument();
+      expect(region.getAllByRole("heading", { level: 3 })[0]).toHaveTextContent(
+        "Classification",
+      );
+    },
+  );
+
+  it("shows only the operations column when the description and metadata are empty", () => {
+    renderOverview({ ...base, description: "" });
+    const aside = screen.getByRole("complementary", {
+      name: "Permissions and collections",
+    });
+    const precedingBlock = aside.parentElement?.previousElementSibling;
+    if (precedingBlock) expect(precedingBlock).not.toBeVisible();
+    expect(aside).toBeVisible();
+  });
+
   it("skips malformed list entries and unknown codes instead of showing them", () => {
     renderOverview({
       ...base,
@@ -247,11 +269,6 @@ describe("DatasetOverview", () => {
     },
   );
 
-  it("says so when the dataset has no description", () => {
-    renderOverview({ ...base, description: "  " });
-    expect(screen.getByText("No description")).toBeInTheDocument();
-  });
-
   describe("citation", () => {
     it("copies the citation and confirms it, then returns to Copy", async () => {
       vi.useFakeTimers();
@@ -302,9 +319,7 @@ it("lets the right column use one row only on a phone-width card", async () => {
     },
   );
   renderOverview(base, {
-    aside: (
-      <DatasetCollectionSection collectionLabels={[]} onAddClick={vi.fn()} />
-    ),
+    aside: <DatasetCollectionSection collections={[]} onAddClick={vi.fn()} />,
   });
   expect(
     screen

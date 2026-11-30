@@ -1,9 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import type { DatasetContents as Contents } from "@/lib/datasetContents";
+import {
+  type DatasetContents as Contents,
+  hasDatasetContents,
+} from "@/lib/datasetContents";
 import { cn } from "@/lib/utils";
-import { DATASET_CONTENTS_ID } from "../datasetContentsAnchor";
+import {
+  DATASET_CONTENTS_HEADING_ID,
+  DATASET_CONTENTS_ID,
+} from "../datasetContentsAnchor";
 import type { ContentTab } from "../FilePreview/FilePreviewTabs";
 import ContentCard from "./ContentCard";
 import { ContentPicker, ContentRail } from "./ContentNavigation";
@@ -48,32 +54,35 @@ export default function DatasetContents({
     selectedId: selected.id,
     onSelect: setSelectedId,
   };
+  const noFiles = !selected && (
+    <div className="rounded-2xl border border-slate-200 bg-white">
+      <p role="status" className="px-4 py-8 text-sm text-gray-650 sm:px-5">
+        {contents.unreadable
+          ? "The file profile could not be loaded"
+          : "No files in this dataset"}
+      </p>
+    </div>
+  );
+
+  if (!hasDatasetContents(contents)) return noFiles;
 
   return (
     <section
       id={DATASET_CONTENTS_ID}
       tabIndex={-1}
-      aria-labelledby={`${DATASET_CONTENTS_ID}-title`}
+      aria-labelledby={DATASET_CONTENTS_HEADING_ID}
       className="@container/contents flex scroll-mt-20 flex-col gap-3 outline-none"
     >
       <h2
-        id={`${DATASET_CONTENTS_ID}-title`}
-        className="text-xl leading-snug font-semibold text-gray-750 lg:text-2xl"
+        id={DATASET_CONTENTS_HEADING_ID}
+        tabIndex={-1}
+        className="scroll-mt-20 text-xl leading-snug font-semibold text-gray-750 focus:outline-none lg:text-2xl"
       >
         Inside this dataset
       </h2>
       {!selected || !navigation ? (
         <div className="flex flex-col gap-6">
-          <div className="rounded-2xl border border-slate-200 bg-white">
-            <p
-              role="status"
-              className="px-4 py-8 text-sm text-gray-650 sm:px-5"
-            >
-              {contents.unreadable
-                ? "The file profile could not be loaded"
-                : "No files in this dataset"}
-            </p>
-          </div>
+          {noFiles}
           <OtherSummaries summaries={contents.unlinked} />
         </div>
       ) : (

@@ -5,10 +5,10 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const sidebarProps = vi.fn();
-const metadataBarProps = vi.fn();
 const download = vi.hoisted(() => vi.fn());
 const getSessionPrincipalId = vi.hoisted(() => vi.fn<() => string | null>());
 
@@ -32,12 +32,6 @@ beforeEach(() => {
 
 vi.mock("./DatasetHeader/DatasetHeader", () => ({
   default: () => null,
-}));
-vi.mock("./DatasetMetadataBar/DatasetMetadataBar", () => ({
-  default: (props: Record<string, unknown>) => {
-    metadataBarProps(props);
-    return null;
-  },
 }));
 vi.mock(
   "./DatasetRecommendationsSection/DatasetRecommendationsSection",
@@ -197,10 +191,25 @@ describe("DatasetDetailsPageContent – publication and permission forwarding", 
     expect(props.hasManagePermission).toBe(false);
   });
 });
-it("shows one no-files state instead of an empty preview", () => {
-  render(<DatasetDetailsPageContent dataset={mockDataset} />);
-  expect(screen.getByText("No files in this dataset")).toBeInTheDocument();
-});
+it.each([
+  [null, "No files in this dataset"],
+  [{ nodes: [], edges: [] }, "No files in this dataset"],
+  ["not json", "The file profile could not be loaded"],
+])(
+  "omits the contents section and skip link when no contents are available (%j)",
+  (profileRaw, message) => {
+    render(
+      <DatasetDetailsPageContent dataset={{ ...mockDataset, profileRaw }} />,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(message);
+    expect(
+      screen.queryByRole("heading", { name: "Inside this dataset" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: "Skip to dataset contents" }),
+    ).not.toBeInTheDocument();
+  },
+);
 
 const downloadableDataset = {
   ...mockDataset,
@@ -219,6 +228,49 @@ const downloadableDataset = {
     edges: [],
   },
 } as DatasetPlus;
+
+it("makes the contents skip link the first tab stop and focuses the section heading", async () => {
+  const user = userEvent.setup();
+  render(<DatasetDetailsPageContent dataset={downloadableDataset} />);
+
+  await user.tab();
+  expect(
+    screen.getByRole("link", { name: "Skip to dataset contents" }),
+  ).toHaveFocus();
+  await user.keyboard("{Enter}");
+  expect(
+    screen.getByRole("heading", { name: "Inside this dataset", level: 2 }),
+  ).toHaveFocus();
+  await user.tab();
+  expect(screen.getByRole("button", { name: "Download file" })).toHaveFocus();
+});
+
+it("keeps the skip link when the contents section has only unlinked summaries", () => {
+  render(
+    <DatasetDetailsPageContent
+      dataset={{
+        ...mockDataset,
+        profileRaw: {
+          nodes: [
+            {
+              id: "summary",
+              labels: ["cr:RecordSet"],
+              properties: { summary: "Dataset summary" },
+            },
+          ],
+          edges: [],
+        },
+      }}
+    />,
+  );
+
+  expect(
+    screen.getByRole("link", { name: "Skip to dataset contents" }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole("region", { name: "Inside this dataset" }),
+  ).toHaveTextContent("Other summaries");
+});
 
 it("offers a real download even when the selected file has no preview", async () => {
   download.mockRejectedValueOnce(new Error("offline"));
@@ -337,10 +389,8 @@ it("counts each table once in the facts bar when a database is connected twice",
       }
     />,
   );
-  expect(metadataBarProps).toHaveBeenLastCalledWith(
-    expect.objectContaining({
-      metadata: expect.objectContaining({ tableCount: 1 }),
-    }),
+  expect(screen.getByRole("button", { name: /^1 table,/ })).toHaveTextContent(
+    "1",
   );
 });
 
@@ -362,11 +412,10 @@ it("reads the profile metadata once for the facts bar and the contents", () => {
     />,
   );
   expect(deriveProfileMetadata).toHaveBeenCalledTimes(1);
-  expect(metadataBarProps).toHaveBeenLastCalledWith(
-    expect.objectContaining({
-      metadata: expect.objectContaining({ fileCount: 1, tableCount: 0 }),
-    }),
-  );
+  expect(screen.getByRole("button", { name: /^1 file,/ })).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: /tables?, go to Inside/ }),
+  ).not.toBeInTheDocument();
 });
 
 it("counts a workbook and its listed sheet as one file in the facts bar", () => {
@@ -396,11 +445,7 @@ it("counts a workbook and its listed sheet as one file in the facts bar", () => 
       }
     />,
   );
-  expect(metadataBarProps).toHaveBeenLastCalledWith(
-    expect.objectContaining({
-      metadata: expect.objectContaining({ fileCount: 1, tableCount: 0 }),
-    }),
-  );
+  expect(screen.getByRole("button", { name: /^1 file,/ })).toBeInTheDocument();
 });
 
 it.each([[undefined], [[]], [["Browse"]], [["Manage"]]])(
@@ -461,7 +506,7 @@ it("disables Download and announces its pending state", async () => {
 });
 
 it("shows the Overview card with the permissions column, and a target for the file count", () => {
-  render(<DatasetDetailsPageContent dataset={mockDataset} />);
+  render(<DatasetDetailsPageContent dataset={downloadableDataset} />);
   const overview = screen.getByRole("region", { name: "Overview" });
   expect(overview).toHaveTextContent("Test");
   expect(sidebarProps).toHaveBeenCalled();

@@ -4,51 +4,6 @@
   @include flex-column;
   gap: 0;
 
-  &__header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: $spacing-lg;
-    flex-wrap: wrap;
-    padding: $spacing-xl $spacing-lg;
-    background: $color-background;
-    border-bottom: 1px solid $color-border;
-  }
-
-  &__filename {
-    @include text-xl;
-    @include font-semibold;
-    @include text-primary;
-    margin: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  &__headerInfo {
-    display: flex;
-    gap: $spacing-xs;
-    align-items: baseline;
-    flex-wrap: wrap;
-  }
-
-  &__filesize {
-    @include text-xs;
-    @include font-medium;
-    @include text-secondary;
-  }
-
-  &__downloadBtn {
-    display: inline-flex;
-    align-items: center;
-    gap: $spacing-xs;
-  }
-
-  &__downloadIcon {
-    width: 16px;
-    height: 16px;
-  }
-
   &__codeWrapper {
     padding: $spacing-lg;
     background: $color-background-secondary;

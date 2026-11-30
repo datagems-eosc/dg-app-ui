@@ -15,6 +15,7 @@ import {
   webUrl,
   withoutUserInfo,
 } from "@/lib/datasetOverview";
+import { cn } from "@/lib/utils";
 
 /** Shared with the right column so every heading in the card looks the same. */
 export const overviewHeadingClass =
@@ -24,7 +25,7 @@ export const OVERVIEW_CARD_ATTRIBUTE = "data-overview-card";
 /** Horizontal padding of every part of the card. */
 export const overviewGutterClass = "px-4 @xl/overview:px-5";
 
-const sectionClass = `${overviewGutterClass} border-t border-slate-200 py-5`;
+const sectionClass = `${overviewGutterClass} border-slate-200 py-5`;
 /** On phones the description folds sooner, so the dataset's content stays near. */
 const PHONE_DESCRIPTION_FOLD = { below: 480, lines: 6 };
 
@@ -150,6 +151,9 @@ export default function DatasetOverview({
   const hasClassification = fields.length + keywords.length > 0;
   const hasCharacteristics = languages.length + countries.length > 0;
   const hasOrigin = !!source || !!license;
+  const hasDetails =
+    hasClassification || hasCharacteristics || hasOrigin || !!citation;
+  const hasMetadata = !!description || hasDetails;
 
   return (
     <section
@@ -166,11 +170,20 @@ export default function DatasetOverview({
         {...{ [OVERVIEW_CARD_ATTRIBUTE]: "" }}
         className="@container/overview rounded-2xl border border-slate-200 bg-white"
       >
-        <div className="grid grid-cols-[minmax(0,1fr)] @4xl/overview:grid-cols-[minmax(0,1fr)_19.5rem] @4xl/overview:grid-rows-[auto_1fr] [grid-template-areas:'about'_'details'_'aside'] @4xl/overview:[grid-template-areas:'about_aside'_'details_aside']">
-          <div
-            className={`${overviewGutterClass} min-w-0 py-5 [grid-area:about]`}
-          >
-            {description ? (
+        <div
+          className={cn(
+            hasMetadata &&
+              "grid grid-cols-[minmax(0,1fr)] @4xl/overview:grid-cols-[minmax(0,1fr)_19.5rem]",
+            description
+              ? "[grid-template-areas:'about'_'details'_'aside'] @4xl/overview:grid-rows-[auto_1fr] @4xl/overview:[grid-template-areas:'about_aside'_'details_aside']"
+              : hasDetails &&
+                  "[grid-template-areas:'details'_'aside'] @4xl/overview:[grid-template-areas:'details_aside']",
+          )}
+        >
+          {description && (
+            <div
+              className={`${overviewGutterClass} min-w-0 py-5 [grid-area:about]`}
+            >
               <FoldedText
                 text={description}
                 markdown
@@ -179,12 +192,16 @@ export default function DatasetOverview({
                 about="description"
                 className="max-w-[75ch] text-base leading-6 text-gray-750"
               />
-            ) : (
-              <p className="text-base text-gray-650">No description</p>
-            )}
-          </div>
+            </div>
+          )}
 
-          <div className="@container/details min-w-0 [grid-area:details]">
+          <div
+            hidden={!hasDetails}
+            className={cn(
+              "@container/details min-w-0 [grid-area:details]",
+              description ? "[&>*]:border-t" : "[&>*+*]:border-t",
+            )}
+          >
             {hasClassification && (
               <div className={sectionClass}>
                 <Group title="Classification">
@@ -275,7 +292,13 @@ export default function DatasetOverview({
             )}
           </div>
 
-          <div className="min-w-0 border-slate-200 [grid-area:aside] @max-4xl/overview:border-t @4xl/overview:border-l">
+          <div
+            className={cn(
+              "min-w-0 [grid-area:aside]",
+              hasMetadata &&
+                "border-slate-200 @max-4xl/overview:border-t @4xl/overview:border-l",
+            )}
+          >
             {aside}
           </div>
         </div>
