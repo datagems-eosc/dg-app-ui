@@ -13,12 +13,11 @@ import type { DatasetRecommendationsResult } from "@/lib/datasetRecommendations"
 const mocks = vi.hoisted(() => {
   const getDatasetRecommendations = vi.fn();
   const getDatasetFeatures = vi.fn();
-  // What useApi hands out now; a new session token gives a new function.
   return {
     getDatasetRecommendations,
     getDatasetFeatures,
-    current: getDatasetRecommendations,
     hasToken: true,
+    token: "first",
   };
 });
 const { getDatasetRecommendations, getDatasetFeatures } = mocks;
@@ -26,9 +25,10 @@ const mockPush = vi.fn();
 
 vi.mock("@/hooks/useApi", () => ({
   useApi: () => ({
-    getDatasetRecommendations: mocks.current,
+    getDatasetRecommendations,
     getDatasetFeatures: mocks.getDatasetFeatures,
     hasToken: mocks.hasToken,
+    token: mocks.token,
   }),
 }));
 vi.mock("next/navigation", () => ({
@@ -60,31 +60,41 @@ const withSignal = { signal: expect.any(AbortSignal) };
 const announced = () =>
   screen.getAllByRole("status").map((element) => element.textContent);
 
+const expectSkeletonHidden = () => {
+  for (const placeholder of screen.getAllByTestId(
+    "recommendation-placeholder",
+  )) {
+    expect(placeholder).not.toBeVisible();
+  }
+};
+
 beforeEach(() => {
   getDatasetRecommendations.mockReset();
   // Feature status unknown unless a test says otherwise: ask as before.
   getDatasetFeatures.mockReset().mockResolvedValue(null);
-  mocks.current = getDatasetRecommendations;
   mocks.hasToken = true;
+  mocks.token = "first";
   mockPush.mockReset();
 });
 
 describe("DatasetRecommendationsSection — loading", () => {
-  it("shows six placeholder cards and the working status while the request runs", () => {
+  it("shows one row of placeholder cards and the working status while the request runs", () => {
     getDatasetRecommendations.mockReturnValue(pending().promise);
 
     render(<DatasetRecommendationsSection datasetId="d1" />);
 
     expect(screen.getByText("Recommended datasets")).toBeInTheDocument();
-    expect(screen.getAllByTestId("recommendation-placeholder")).toHaveLength(6);
+    expect(screen.getAllByTestId("recommendation-placeholder")).toHaveLength(3);
     expect(announced()).toContain("Finding similar datasets");
   });
 
-  it("replaces the placeholders with the recommended datasets", async () => {
+  it("keeps the placeholder footprint hidden beneath the recommended datasets", async () => {
     const request = pending();
     getDatasetRecommendations.mockReturnValue(request.promise);
 
     render(<DatasetRecommendationsSection datasetId="d1" />);
+    const placeholder = screen.getAllByTestId("recommendation-placeholder")[0];
+    expect(placeholder).toBeVisible();
     request.resolve(
       datasets({ id: "r1", name: "Alpha Dataset", description: "desc" }),
     );
@@ -92,7 +102,8 @@ describe("DatasetRecommendationsSection — loading", () => {
     await waitFor(() =>
       expect(screen.getByText("Alpha Dataset")).toBeInTheDocument(),
     );
-    expect(screen.queryByTestId("recommendation-placeholder")).toBeNull();
+    expect(placeholder).toBeInTheDocument();
+    expect(placeholder).not.toBeVisible();
     expect(announced()).toEqual([""]);
     expect(getDatasetRecommendations).toHaveBeenCalledWith("d1", withSignal);
   });
@@ -120,7 +131,7 @@ describe("DatasetRecommendationsSection — notes", () => {
         screen.getByRole("heading", { name: "Recommended datasets" }),
       ).toBeInTheDocument();
       expect(screen.queryByRole("button")).toBeNull();
-      expect(screen.queryByTestId("recommendation-placeholder")).toBeNull();
+      expectSkeletonHidden();
       expect(announced()).toEqual([note]);
     },
   );
@@ -141,7 +152,7 @@ describe("DatasetRecommendationsSection — feature status", () => {
     expect(
       screen.getByRole("heading", { name: "Recommended datasets" }),
     ).toBeInTheDocument();
-    expect(screen.queryByTestId("recommendation-placeholder")).toBeNull();
+    expectSkeletonHidden();
     expect(announced()).toEqual([notKnownNote]);
   });
 
@@ -168,7 +179,7 @@ describe("DatasetRecommendationsSection — feature status", () => {
     render(<DatasetRecommendationsSection datasetId="d1" />);
     await act(async () => {});
 
-    expect(screen.getAllByTestId("recommendation-placeholder")).toHaveLength(6);
+    expect(screen.getAllByTestId("recommendation-placeholder")).toHaveLength(3);
     expect(announced()).toContain("Finding similar datasets");
     expect(screen.queryByText(notKnownNote)).toBeNull();
     expect(getDatasetRecommendations).not.toHaveBeenCalled();
@@ -228,7 +239,7 @@ describe("DatasetRecommendationsSection — rejected request", () => {
         "Recommendations are not available for this dataset right now.",
       ),
     ).toBeInTheDocument();
-    expect(screen.queryByTestId("recommendation-placeholder")).toBeNull();
+    expectSkeletonHidden();
   });
 });
 
@@ -276,7 +287,7 @@ describe("DatasetRecommendationsSection — dataset change", () => {
     });
 
     expect(screen.queryByText("Old Answer")).toBeNull();
-    expect(screen.getAllByTestId("recommendation-placeholder")).toHaveLength(6);
+    expect(screen.getAllByTestId("recommendation-placeholder")).toHaveLength(3);
 
     second.resolve(datasets({ id: "new", name: "New Answer" }));
     expect(await screen.findByText("New Answer")).toBeInTheDocument();
@@ -299,7 +310,7 @@ describe("DatasetRecommendationsSection — dataset change", () => {
     rerender(<DatasetRecommendationsSection datasetId="d2" />);
 
     expect(screen.queryByText("Old Answer")).toBeNull();
-    expect(screen.getAllByTestId("recommendation-placeholder")).toHaveLength(6);
+    expect(screen.getAllByTestId("recommendation-placeholder")).toHaveLength(3);
   });
 });
 
@@ -387,7 +398,7 @@ describe("DatasetRecommendationsSection — cancellation", () => {
         "Recommendations are not available for this dataset right now.",
       ),
     ).toBeNull();
-    expect(screen.getAllByTestId("recommendation-placeholder")).toHaveLength(6);
+    expect(screen.getAllByTestId("recommendation-placeholder")).toHaveLength(3);
   });
 });
 
@@ -401,17 +412,20 @@ describe("DatasetRecommendationsSection — session token refresh", () => {
     );
     await screen.findByText("Alpha Dataset");
 
-    const refreshed = vi.fn().mockResolvedValue({ status: "failed" });
-    mocks.current = refreshed;
+    getDatasetRecommendations.mockResolvedValue({ status: "failed" });
+    mocks.token = "second";
     rerender(<DatasetRecommendationsSection datasetId="d1" />);
     await act(async () => {});
 
-    expect(refreshed).not.toHaveBeenCalled();
+    expect(getDatasetRecommendations).toHaveBeenCalledTimes(1);
     expect(screen.getByText("Alpha Dataset")).toBeInTheDocument();
 
     rerender(<DatasetRecommendationsSection datasetId="d2" />);
     await waitFor(() =>
-      expect(refreshed).toHaveBeenCalledWith("d2", withSignal),
+      expect(getDatasetRecommendations).toHaveBeenLastCalledWith(
+        "d2",
+        withSignal,
+      ),
     );
   });
 
@@ -426,7 +440,7 @@ describe("DatasetRecommendationsSection — session token refresh", () => {
     await act(async () => {});
 
     expect(getDatasetRecommendations).not.toHaveBeenCalled();
-    expect(screen.getAllByTestId("recommendation-placeholder")).toHaveLength(6);
+    expect(screen.getAllByTestId("recommendation-placeholder")).toHaveLength(3);
 
     mocks.hasToken = true;
     rerender(<DatasetRecommendationsSection datasetId="d1" />);
@@ -445,15 +459,18 @@ describe("DatasetRecommendationsSection — session token refresh", () => {
       "Recommendations are shown only for datasets you have access to.",
     );
 
-    const refreshed = vi
-      .fn()
-      .mockResolvedValue(datasets({ id: "r1", name: "Alpha Dataset" }));
-    mocks.current = refreshed;
+    getDatasetRecommendations.mockResolvedValue(
+      datasets({ id: "r1", name: "Alpha Dataset" }),
+    );
+    mocks.token = "second";
     rerender(<DatasetRecommendationsSection datasetId="d1" />);
 
     expect(await screen.findByText("Alpha Dataset")).toBeInTheDocument();
-    expect(refreshed).toHaveBeenCalledTimes(1);
-    expect(refreshed).toHaveBeenCalledWith("d1", withSignal);
+    expect(getDatasetRecommendations).toHaveBeenCalledTimes(2);
+    expect(getDatasetRecommendations).toHaveBeenLastCalledWith(
+      "d1",
+      withSignal,
+    );
   });
 
   // The token rotates every few minutes; a refused page must not flash the
@@ -467,26 +484,31 @@ describe("DatasetRecommendationsSection — session token refresh", () => {
     );
     await screen.findByText(note);
 
-    const refreshed = vi.fn().mockReturnValue(pending().promise);
-    mocks.current = refreshed;
+    getDatasetRecommendations.mockReturnValue(pending().promise);
+    mocks.token = "second";
     rerender(<DatasetRecommendationsSection datasetId="d1" />);
-    await waitFor(() => expect(refreshed).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(getDatasetRecommendations).toHaveBeenCalledTimes(2),
+    );
 
     expect(announced()).toEqual([note]);
-    expect(screen.queryByTestId("recommendation-placeholder")).toBeNull();
+    expectSkeletonHidden();
   });
 
   it("asks once more when the token refreshes while a refused request is out", async () => {
     const first = pending();
-    getDatasetRecommendations.mockReturnValue(first.promise);
+    getDatasetRecommendations.mockReturnValueOnce(first.promise);
     const { rerender } = render(
       <DatasetRecommendationsSection datasetId="d1" />,
     );
+    await waitFor(() =>
+      expect(getDatasetRecommendations).toHaveBeenCalledTimes(1),
+    );
 
-    const refreshed = vi
-      .fn()
-      .mockResolvedValue(datasets({ id: "r1", name: "Alpha Dataset" }));
-    mocks.current = refreshed;
+    getDatasetRecommendations.mockResolvedValue(
+      datasets({ id: "r1", name: "Alpha Dataset" }),
+    );
+    mocks.token = "second";
     rerender(<DatasetRecommendationsSection datasetId="d1" />);
     await act(async () => {
       first.resolve({ status: "noAccess" });
@@ -494,31 +516,37 @@ describe("DatasetRecommendationsSection — session token refresh", () => {
     });
 
     expect(await screen.findByText("Alpha Dataset")).toBeInTheDocument();
-    expect(refreshed).toHaveBeenCalledTimes(1);
-    expect(refreshed).toHaveBeenCalledWith("d1", withSignal);
+    expect(getDatasetRecommendations).toHaveBeenCalledTimes(2);
+    expect(getDatasetRecommendations).toHaveBeenLastCalledWith(
+      "d1",
+      withSignal,
+    );
   });
 
   it("tries the newest token when another refresh comes during the retry", async () => {
     const first = pending();
-    getDatasetRecommendations.mockReturnValue(first.promise);
+    getDatasetRecommendations.mockReturnValueOnce(first.promise);
     const { rerender } = render(
       <DatasetRecommendationsSection datasetId="d1" />,
     );
+    await waitFor(() =>
+      expect(getDatasetRecommendations).toHaveBeenCalledTimes(1),
+    );
 
     const retry = pending();
-    const second = vi.fn().mockReturnValue(retry.promise);
-    mocks.current = second;
+    getDatasetRecommendations.mockReturnValueOnce(retry.promise);
+    mocks.token = "second";
     rerender(<DatasetRecommendationsSection datasetId="d1" />);
     await act(async () => {
       first.resolve({ status: "noAccess" });
       await first.promise;
     });
-    expect(second).toHaveBeenCalledTimes(1);
+    expect(getDatasetRecommendations).toHaveBeenCalledTimes(2);
 
-    const third = vi
-      .fn()
-      .mockResolvedValue(datasets({ id: "r1", name: "Alpha Dataset" }));
-    mocks.current = third;
+    getDatasetRecommendations.mockResolvedValue(
+      datasets({ id: "r1", name: "Alpha Dataset" }),
+    );
+    mocks.token = "third";
     rerender(<DatasetRecommendationsSection datasetId="d1" />);
     await act(async () => {
       retry.resolve({ status: "noAccess" });
@@ -526,7 +554,7 @@ describe("DatasetRecommendationsSection — session token refresh", () => {
     });
 
     expect(await screen.findByText("Alpha Dataset")).toBeInTheDocument();
-    expect(third).toHaveBeenCalledTimes(1);
+    expect(getDatasetRecommendations).toHaveBeenCalledTimes(3);
   });
 
   it("keeps the no-access note when the refreshed token is refused too", async () => {
@@ -538,15 +566,13 @@ describe("DatasetRecommendationsSection — session token refresh", () => {
     );
     await screen.findByText(note);
 
-    const refreshed = vi.fn().mockResolvedValue({ status: "noAccess" });
-    mocks.current = refreshed;
+    mocks.token = "second";
     rerender(<DatasetRecommendationsSection datasetId="d1" />);
     await act(async () => {});
     rerender(<DatasetRecommendationsSection datasetId="d1" />);
     await act(async () => {});
 
-    expect(refreshed).toHaveBeenCalledTimes(1);
-    expect(getDatasetRecommendations).toHaveBeenCalledTimes(1);
+    expect(getDatasetRecommendations).toHaveBeenCalledTimes(2);
     expect(announced()).toEqual([note]);
   });
 });

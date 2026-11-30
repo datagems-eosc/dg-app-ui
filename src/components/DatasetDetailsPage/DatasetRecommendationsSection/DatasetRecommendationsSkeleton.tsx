@@ -1,13 +1,12 @@
 "use client";
 
-import { RECOMMENDATION_COUNT } from "@/lib/datasetRecommendations";
 import styles from "./DatasetRecommendationsSection.module.scss";
 
-/** Six placeholder cards in the final grid, as tall as real cards. */
+/** A single responsive row, as tall as the first row of real cards. */
 export default function DatasetRecommendationsSkeleton() {
   return (
     <div className={styles.datasetRecommendationsSection__grid}>
-      {Array.from({ length: RECOMMENDATION_COUNT }).map((_, index) => (
+      {Array.from({ length: 3 }).map((_, index) => (
         <div
           key={index}
           data-testid="recommendation-placeholder"

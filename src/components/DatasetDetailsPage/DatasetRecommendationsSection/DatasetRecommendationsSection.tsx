@@ -64,20 +64,26 @@ export default function DatasetRecommendationsSection({
           <WorkingStatus messages={["Finding similar datasets"]} />
         </div>
       </div>
-      {/* One block, so the section's gap adds no space around the empty
-          live region. */}
-      <div>
-        {loading && <DatasetRecommendationsSkeleton />}
-        {datasets && (
-          <RecommendationGrid
-            recommendations={datasets}
-            onOpen={handleCardClick}
-          />
-        )}
-        {/* On the page from the start: screen readers skip a live region
-            that appears with its text already in it. */}
-        <div role="status">
-          {note && <Notice tone="neutral" title={note} />}
+      <div className={styles.datasetRecommendationsSection__body}>
+        {/* One row keeps the scroll position reachable after a short answer.
+            More rows can grow below it without leaving a large blank area. */}
+        <div
+          aria-hidden="true"
+          style={{ visibility: loading ? undefined : "hidden" }}
+        >
+          <DatasetRecommendationsSkeleton />
+        </div>
+        <div>
+          {datasets && (
+            <RecommendationGrid
+              recommendations={datasets}
+              onOpen={handleCardClick}
+            />
+          )}
+          {/* Mount the live region before its announcement. */}
+          <div role="status">
+            {note && <Notice tone="neutral" title={note} />}
+          </div>
         </div>
       </div>
     </div>
