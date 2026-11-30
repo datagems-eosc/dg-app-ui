@@ -113,6 +113,53 @@ describe("DashboardLayout", () => {
       expect(navigation()).toHaveAttribute("aria-expanded", String(open));
     });
 
+    it("places the fixed skip link in the header only with wide, open navigation", () => {
+      setWidth(1024);
+      render(<DashboardLayout>page</DashboardLayout>);
+      const link = screen.getByRole("link", { name: "Skip to main content" });
+      expect(link).toHaveClass(
+        "focus-visible:fixed",
+        "focus-visible:top-20",
+        "focus-visible:left-1/2",
+      );
+
+      for (const width of [1024, 1279, 900]) {
+        resizeTo(width);
+        expect(link).toHaveClass(
+          "focus-visible:top-20",
+          "focus-visible:left-1/2",
+        );
+
+        fireEvent.click(navigation());
+        expect(link).toHaveClass(
+          "focus-visible:top-20",
+          "md:focus-visible:left-[calc(var(--sidebar-offset)+1.5rem)]",
+        );
+        fireEvent.click(navigation());
+      }
+
+      resizeTo(1280);
+      expect(link).toHaveClass(
+        "xl:focus-visible:top-4",
+        "md:focus-visible:left-[calc(var(--sidebar-offset)+1.5rem)]",
+      );
+
+      fireEvent.click(navigation());
+      expect(link).toHaveClass(
+        "focus-visible:top-20",
+        "focus-visible:left-1/2",
+      );
+      expect(link).not.toHaveClass("xl:focus-visible:top-4");
+
+      resizeTo(390);
+      fireEvent.click(navigation());
+      expect(link).toHaveClass(
+        "focus-visible:top-20",
+        "focus-visible:left-1/2",
+      );
+      expect(link).not.toHaveClass("xl:focus-visible:top-4");
+    });
+
     it("offers the skip link as the first Tab stop before the open navigation", async () => {
       setWidth(1440);
       const user = userEvent.setup();

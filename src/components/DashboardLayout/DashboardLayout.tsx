@@ -235,7 +235,11 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
           // Let the fragment jump use main's sticky-header scroll margin.
           mainRef.current?.focus({ preventScroll: true });
         }}
-        className="sr-only rounded-full border border-slate-200 bg-white text-sm font-medium text-gray-750 shadow-s3 focus-visible:not-sr-only focus-visible:fixed focus-visible:top-3 focus-visible:left-3 focus-visible:z-[10001] focus-visible:px-3 focus-visible:py-1.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-850"
+        className={`sr-only rounded-full border border-slate-350 bg-white text-sm font-medium text-gray-750 shadow-s3 focus-visible:not-sr-only focus-visible:fixed focus-visible:z-[60] focus-visible:inline-flex focus-visible:h-10 focus-visible:w-auto focus-visible:items-center focus-visible:px-4 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-blue-850 focus-visible:top-20 ${
+          isSidebarOpen && !isMobile
+            ? "xl:focus-visible:top-4 focus-visible:left-[calc(var(--sidebar-offset)+1rem)] md:focus-visible:left-[calc(var(--sidebar-offset)+1.5rem)]"
+            : "focus-visible:left-1/2 focus-visible:-translate-x-1/2"
+        }`}
       >
         Skip to main content
       </a>
