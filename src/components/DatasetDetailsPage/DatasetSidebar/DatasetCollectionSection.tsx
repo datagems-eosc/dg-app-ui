@@ -1,11 +1,8 @@
 "use client";
 
 import { Button } from "@ui/Button";
-import { FoldedChipList } from "@ui/FoldedChipList";
 import { Plus } from "lucide-react";
-import DatasetSidebarSection, {
-  sidebarNoteClass,
-} from "./DatasetSidebarSection";
+import DatasetSidebarSection from "./DatasetSidebarSection";
 
 interface DatasetCollectionSectionProps {
   collectionLabels: string[];
@@ -31,12 +28,8 @@ export default function DatasetCollectionSection({
           Add
         </Button>
       }
-    >
-      {collectionLabels.some((label) => label.trim()) ? (
-        <FoldedChipList items={collectionLabels} label="Collections" />
-      ) : (
-        <p className={sidebarNoteClass}>Not in a collection</p>
-      )}
-    </DatasetSidebarSection>
+      items={collectionLabels}
+      empty="Not in a collection"
+    />
   );
 }

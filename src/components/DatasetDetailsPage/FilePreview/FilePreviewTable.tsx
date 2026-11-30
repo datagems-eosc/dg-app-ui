@@ -20,6 +20,49 @@ interface FilePreviewTableProps {
 
 type SortDirection = "asc" | "desc" | null;
 
+function toBound(value: number | string): number {
+  return typeof value === "number" ? value : Number.parseFloat(String(value));
+}
+
+/**
+ * The compact line under a column name: a histogram for a numeric column
+ * with a distribution, otherwise the unique count. A missing statistic
+ * shows nothing rather than a placeholder.
+ */
+function ColumnSummary({
+  column,
+  stats,
+}: {
+  column: FileColumn;
+  stats?: ColumnStatistics;
+}) {
+  const isNumeric = column.type === "numeric" || column.type === "number";
+  if (
+    isNumeric &&
+    stats?.distribution?.length &&
+    stats.min !== undefined &&
+    stats.max !== undefined
+  ) {
+    return (
+      <div className={styles.filePreviewTable__histogramContainer}>
+        <MiniHistogram
+          values={stats.distribution}
+          min={toBound(stats.min)}
+          max={toBound(stats.max)}
+          minLabel={`${stats.min}`}
+          maxLabel={`${stats.max}`}
+        />
+      </div>
+    );
+  }
+  if (stats?.uniqueValues === undefined) return null;
+  return (
+    <div className={styles.filePreviewTable__description}>
+      {stats.uniqueValues.toLocaleString("en-US")} unique
+    </div>
+  );
+}
+
 export default function FilePreviewTable({
   columns,
   rows,
@@ -97,11 +140,11 @@ export default function FilePreviewTable({
       <div className={styles.filePreviewTable__wrapper}>
         <table className={styles.filePreviewTable__table}>
           <thead className={styles.filePreviewTable__thead}>
-            {/* Row 1: Column names with sort icons + descriptions */}
             <tr className={styles.filePreviewTable__headerRow}>
               {visibleColumns.map((column) => (
                 <th
                   key={column.id}
+                  scope="col"
                   className={styles.filePreviewTable__th}
                   aria-sort={
                     sortColumn === column.id
@@ -112,7 +155,6 @@ export default function FilePreviewTable({
                   }
                 >
                   <div className={styles.filePreviewTable__thContent}>
-                    {/* Line 1: Column name + sort icon */}
                     <button
                       type="button"
                       onClick={() => handleSort(column.id)}
@@ -133,68 +175,18 @@ export default function FilePreviewTable({
                         </div>
                       )}
                     </button>
-                    {/* Line 2: Column description */}
-                    <div className={styles.filePreviewTable__colDescription}>
-                      {column.description || ""}
-                    </div>
+                    {column.description ? (
+                      <div className={styles.filePreviewTable__colDescription}>
+                        {column.description}
+                      </div>
+                    ) : null}
+                    <ColumnSummary
+                      column={column}
+                      stats={statistics.find((s) => s.columnId === column.id)}
+                    />
                   </div>
                 </th>
               ))}
-            </tr>
-            {/* Row 2: Histograms and statistics */}
-            <tr className={styles.filePreviewTable__statsRow}>
-              {visibleColumns.map((column, index) => {
-                const stats = statistics.find((s) => s.columnId === column.id);
-                const isNumeric =
-                  column.type === "numeric" || column.type === "number";
-                const isCategorical = column.type === "categorical";
-
-                const cellClass = `${styles.filePreviewTable__statsCell} ${
-                  isNumeric
-                    ? styles["filePreviewTable__statsCell--numeric"]
-                    : styles["filePreviewTable__statsCell--categorical"]
-                }`;
-
-                return (
-                  <th key={`stats-${column.id}`} className={cellClass}>
-                    {isCategorical && stats ? (
-                      <div
-                        className={styles.filePreviewTable__firstColumnStats}
-                      >
-                        <div className={styles.filePreviewTable__largeNumber}>
-                          {stats.uniqueValues ?? "Not available"}
-                        </div>
-                        <div className={styles.filePreviewTable__description}>
-                          Unique values
-                        </div>
-                      </div>
-                    ) : isNumeric &&
-                      stats?.distribution &&
-                      stats.min !== undefined &&
-                      stats.max !== undefined ? (
-                      <div
-                        className={styles.filePreviewTable__histogramContainer}
-                      >
-                        <MiniHistogram
-                          values={stats.distribution}
-                          min={
-                            typeof stats.min === "number"
-                              ? stats.min
-                              : Number.parseFloat(String(stats.min))
-                          }
-                          max={
-                            typeof stats.max === "number"
-                              ? stats.max
-                              : Number.parseFloat(String(stats.max))
-                          }
-                          minLabel={`${stats.min}`}
-                          maxLabel={`${stats.max}`}
-                        />
-                      </div>
-                    ) : null}
-                  </th>
-                );
-              })}
             </tr>
           </thead>
           <tbody className={styles.filePreviewTable__tbody}>

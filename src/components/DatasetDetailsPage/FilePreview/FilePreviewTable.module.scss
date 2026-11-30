@@ -61,14 +61,12 @@
   &__th {
     padding: $spacing-sm $spacing-lg; // 8px 16px as per Figma
     text-align: left;
-    border: 1px solid $color-border; // Border on all sides
-    border-bottom: none; // Will be handled by statsCell
+    border: 1px solid $color-border;
     background: $color-background-secondary;
     cursor: pointer;
     user-select: none;
     @include transition-base;
     vertical-align: top;
-    height: 56px; // 56px as per Figma
 
     &:hover {
       background: $color-background-tertiary;
@@ -84,6 +82,7 @@
     display: flex;
     align-items: center;
     gap: $spacing-sm;
+    text-align: left;
   }
 
   &__thContent {
@@ -105,47 +104,9 @@
     color: $color-icon; // #566B88 as per Figma
   }
 
-  &__statsRow {
-    background: $color-background-secondary;
-  }
-
-  &__statsCell {
-    padding: $spacing-sm $spacing-lg $spacing-md $spacing-lg; // 8px 16px 12px 16px as per Figma
-    text-align: left;
-    border: 1px solid $color-border; // Border on all sides
-    border-top: none; // Connects to header row
-    vertical-align: bottom; // Align to bottom for histogram
-    height: 88px; // 88px as per Figma (second row with histogram)
-
-    // Categorical columns (with numbers) - keep secondary background
-    &--categorical {
-      background: $color-background-secondary;
-    }
-
-    // Numeric columns (with histogram) - white background
-    &--numeric {
-      background: $color-background; // WHITE background for histogram!
-    }
-  }
-
-  &__firstColumnStats {
-    @include flex-column;
-    gap: $spacing-xs;
-    align-items: flex-start;
-  }
-
-  &__largeNumber {
-    font-size: $font-size-md; // 16px as per Figma (not 24px!)
-    font-weight: $font-weight-semibold;
-    color: $color-primary-text;
-    line-height: 1.5; // 24px line-height
-  }
-
   &__histogramContainer {
     display: flex;
-    align-items: flex-start;
-    justify-content: flex-start;
-    min-height: 80px;
+    min-width: 6rem;
   }
 
   &__colDescription {
@@ -164,9 +125,6 @@
     line-height: 1.5;
     letter-spacing: $letter-spacing-wide; // 0.12px as per Figma
     font-weight: $font-weight-normal; // font-normal as per Figma
-  }
-
-  &__tbody {
   }
 
   &__tr {

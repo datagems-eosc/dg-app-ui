@@ -1,7 +1,6 @@
 "use client";
 
 import { Button } from "@ui/Button";
-import { FoldedChipList } from "@ui/FoldedChipList";
 import { DatasetPermissionsModal } from "@ui/user/DatasetPermissionsModal";
 import { Settings2 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -9,9 +8,7 @@ import { useState } from "react";
 import { APP_ROUTES } from "@/config/appUrls";
 import { useFeatureFlag } from "@/contexts/FeatureFlagsContext";
 import { getNavigationUrl } from "@/lib/utils";
-import DatasetSidebarSection, {
-  sidebarNoteClass,
-} from "./DatasetSidebarSection";
+import DatasetSidebarSection from "./DatasetSidebarSection";
 
 const PERMISSION_LABELS: Record<string, string> = {
   Browse: "Browse",
@@ -66,19 +63,6 @@ export default function DatasetPermissionsSection({
       ]
     : [];
 
-  const permissionsContent =
-    permissions === undefined ? (
-      <p className={sidebarNoteClass}>Permissions unavailable</p>
-    ) : displayPermissions.length === 0 ? (
-      <p className={sidebarNoteClass}>No permissions shown</p>
-    ) : (
-      <FoldedChipList
-        items={displayPermissions.map((key) => PERMISSION_LABELS[key] ?? key)}
-        label="Your permissions"
-        about="permissions"
-      />
-    );
-
   const buttonClass = "shrink-0 gap-1.5 max-lg:h-11";
   const action = groupAccessEnabled
     ? hasManagePermission && (
@@ -116,9 +100,17 @@ export default function DatasetPermissionsSection({
       );
 
   return (
-    <DatasetSidebarSection title="Your permissions" action={action}>
-      {permissionsContent}
-
+    <DatasetSidebarSection
+      title="Your permissions"
+      action={action}
+      items={displayPermissions.map((key) => PERMISSION_LABELS[key] ?? key)}
+      empty={
+        permissions === undefined
+          ? "Permissions unavailable"
+          : "No permissions shown"
+      }
+      about="permissions"
+    >
       {/*
         The same destination the settings roles table opens, so there is one
         component and one set of promises rather than a second dataset-sharing

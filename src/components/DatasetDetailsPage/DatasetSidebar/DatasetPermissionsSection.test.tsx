@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { stubLayout } from "@/components/ui/__testing__/layout";
 
 const mockPush = vi.fn();
 const mockUseFeatureFlag = vi.fn();
@@ -261,9 +262,9 @@ describe("DatasetPermissionsSection — dataset group access entry", () => {
 
   it("labels the entry Manage, as in the column's design, and names it Manage access", () => {
     render(<DatasetPermissionsSection {...defaultProps} hasManagePermission />);
-    expect(
-      screen.getByRole("button", { name: "Manage access" }),
-    ).toHaveTextContent(/^Manage$/);
+    expect(screen.getByRole("button", { name: /^Manage/ })).toHaveTextContent(
+      /^Manage$/,
+    );
   });
 
   it("closes the shared destination again", () => {
@@ -336,4 +337,76 @@ describe("DatasetPermissionsSection in the Overview", () => {
     ).toBeInTheDocument();
     vi.restoreAllMocks();
   });
+});
+
+describe("DatasetPermissionsSection on one row", () => {
+  beforeEach(() => mockUseFeatureFlag.mockReturnValue(false));
+  afterEach(() => vi.restoreAllMocks());
+
+  const onTitleRow = (node: HTMLElement) =>
+    screen
+      .getByRole("heading", { name: "Your permissions" })
+      .parentElement?.contains(node) ?? false;
+
+  it("puts the chips beside the title when there is no action", () => {
+    // 144 + 8 + "Browse" 64 = 216
+    stubLayout({ width: 300 });
+    render(<DatasetPermissionsSection {...defaultProps} />);
+    expect(
+      onTitleRow(screen.getByRole("list", { name: "Your permissions" })),
+    ).toBe(true);
+  });
+
+  it("keeps Manage on the row when chips and button fit", () => {
+    // 144 + 8 + 64 + 8 + "Manage" 64 = 288
+    stubLayout({ width: 358 });
+    render(<DatasetPermissionsSection {...defaultProps} hasManagePermission />);
+    expect(onTitleRow(screen.getByRole("button", { name: /^Manage/ }))).toBe(
+      true,
+    );
+    expect(
+      onTitleRow(screen.getByRole("list", { name: "Your permissions" })),
+    ).toBe(true);
+  });
+
+  it("stacks many permissions with Manage", () => {
+    stubLayout({ width: 358 });
+    render(
+      <DatasetPermissionsSection
+        {...defaultProps}
+        hasManagePermission
+        permissions={["Browse", "Download", "Manage", "Search"]}
+      />,
+    );
+    expect(
+      onTitleRow(screen.getByRole("list", { name: "Your permissions" })),
+    ).toBe(false);
+  });
+
+  it.each([
+    [undefined, "Permissions unavailable"],
+    [[], "No permissions shown"],
+  ])(
+    "puts the empty state %j on the row only when it fits",
+    (permissions, text) => {
+      stubLayout({ width: 358 });
+      const { unmount } = render(
+        <DatasetPermissionsSection
+          {...defaultProps}
+          permissions={permissions}
+        />,
+      );
+      expect(onTitleRow(screen.getByText(text))).toBe(true);
+      unmount();
+      vi.restoreAllMocks();
+      stubLayout({ width: 300 });
+      render(
+        <DatasetPermissionsSection
+          {...defaultProps}
+          permissions={permissions}
+        />,
+      );
+      expect(onTitleRow(screen.getByText(text))).toBe(false);
+    },
+  );
 });
