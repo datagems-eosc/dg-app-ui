@@ -13,15 +13,20 @@ import {
   presentValues,
   sameAddress,
   webUrl,
+  withoutUserInfo,
 } from "@/lib/datasetOverview";
 
 /** Shared with the right column so every heading in the card looks the same. */
 export const overviewHeadingClass =
   "text-base leading-6 font-semibold text-gray-750";
+/** Marks the card, whose width decides the right column's phone layout. */
+export const OVERVIEW_CARD_ATTRIBUTE = "data-overview-card";
 /** Horizontal padding of every part of the card. */
 export const overviewGutterClass = "px-4 @xl/overview:px-5";
 
 const sectionClass = `${overviewGutterClass} border-t border-slate-200 py-5`;
+/** On phones the description folds sooner, so the dataset's content stays near. */
+const PHONE_DESCRIPTION_FOLD = { below: 480, lines: 6 };
 
 /** A muted label 6 px above its value. */
 function Field({ label, children }: { label: string; children: ReactNode }) {
@@ -43,13 +48,17 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-/** A source or licence: a link for a web address, wrapping text otherwise. */
+/**
+ * A source or licence: a link for a web address, wrapping text otherwise.
+ * An address with a user name or password is not linked, and shows without
+ * them.
+ */
 function Address({ value }: { value: string }) {
   const url = webUrl(value);
   return url ? (
     <ShortenedLink href={url} />
   ) : (
-    <p className="[overflow-wrap:anywhere]">{value}</p>
+    <p className="[overflow-wrap:anywhere]">{withoutUserInfo(value)}</p>
   );
 }
 
@@ -153,7 +162,10 @@ export default function DatasetOverview({
       >
         Overview
       </h2>
-      <div className="@container/overview rounded-2xl border border-slate-200 bg-white">
+      <div
+        {...{ [OVERVIEW_CARD_ATTRIBUTE]: "" }}
+        className="@container/overview rounded-2xl border border-slate-200 bg-white"
+      >
         <div className="grid grid-cols-[minmax(0,1fr)] @4xl/overview:grid-cols-[minmax(0,1fr)_19.5rem] @4xl/overview:grid-rows-[auto_1fr] [grid-template-areas:'about'_'details'_'aside'] @4xl/overview:[grid-template-areas:'about_aside'_'details_aside']">
           <div
             className={`${overviewGutterClass} min-w-0 py-5 [grid-area:about]`}
@@ -163,6 +175,7 @@ export default function DatasetOverview({
                 text={description}
                 markdown
                 lines={10}
+                narrow={PHONE_DESCRIPTION_FOLD}
                 about="description"
                 className="max-w-[75ch] text-base leading-6 text-gray-750"
               />

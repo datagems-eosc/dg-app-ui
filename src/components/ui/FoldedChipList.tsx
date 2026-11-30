@@ -7,24 +7,23 @@ import { chipsThatFit, presentValues } from "@/lib/datasetOverview";
 import { cn } from "@/lib/utils";
 import { foldToggleClass, useResize } from "./folding";
 
-/** One line, never a broken pill; a cut chip shows its whole text on hover. */
+/**
+ * One line, never a broken pill; a cut chip shows its whole text on hover.
+ * The tooltip wrapper stays mounted either way, so the measured text node,
+ * and the observer watching it, survive the chip being cut or uncut.
+ */
 function LineChip({ text }: { text: string }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [cut, setCut] = useState(false);
   useResize(ref, (node) => setCut(node.scrollWidth > node.clientWidth), [text]);
-  const chip = (
-    <Chip color="grey" size="xs" className="max-w-full min-w-0">
-      <span ref={ref} className="truncate">
-        {text}
-      </span>
-    </Chip>
-  );
-  return cut ? (
-    <Tooltip content={text} className="flex max-w-full min-w-0">
-      {chip}
+  return (
+    <Tooltip content={cut ? text : ""} className="flex max-w-full min-w-0">
+      <Chip color="grey" size="xs" className="max-w-full min-w-0">
+        <span ref={ref} className="truncate">
+          {text}
+        </span>
+      </Chip>
     </Tooltip>
-  ) : (
-    chip
   );
 }
 
@@ -52,6 +51,7 @@ export function FoldedChipList({
 }: FoldedChipListProps) {
   const values = presentValues(items);
   const measure = useRef<HTMLDivElement>(null);
+  const toggle = useRef<HTMLSpanElement>(null);
   const [count, setCount] = useState(values.length);
   const [expanded, setExpanded] = useState(false);
   const key = values.join("\n");
@@ -59,15 +59,20 @@ export function FoldedChipList({
   useResize(
     measure,
     (node) => {
-      const width = node.clientWidth;
+      // Unrounded, like the chip widths it is compared with.
+      const width = node.getBoundingClientRect().width;
       if (width <= 0) return;
+      const chips = [...node.children].filter(
+        (child) => child !== toggle.current,
+      );
       setCount(
         chipsThatFit(
-          [...node.children].map((chip) =>
+          chips.map((chip) =>
             Math.min(chip.getBoundingClientRect().width, width),
           ),
           width,
           lines,
+          toggle.current?.getBoundingClientRect().width,
         ),
       );
     },
@@ -104,6 +109,16 @@ export function FoldedChipList({
             </Chip>
           </span>
         ))}
+        {/* The widest "+N more" this list can show. */}
+        <span
+          ref={toggle}
+          className="inline-flex h-6 shrink-0 items-center rounded-full border px-2 text-xs font-medium whitespace-nowrap"
+        >
+          <span
+            data-measure-text={`+${values.length} more`}
+            className="after:content-[attr(data-measure-text)]"
+          />
+        </span>
       </div>
       <ul aria-label={label} className="flex flex-wrap gap-1.5 leading-none">
         {shown.map((item) => (

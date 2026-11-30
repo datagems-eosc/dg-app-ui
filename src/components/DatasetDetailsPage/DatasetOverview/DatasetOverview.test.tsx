@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { stubLayout } from "@/components/ui/__testing__/layout";
 import type { DatasetPlus } from "@/data/dataset";
 import DatasetOverview from "./DatasetOverview";
 
@@ -204,6 +205,19 @@ describe("DatasetOverview", () => {
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["https://user:secret@example.org/data", "example.org/data"],
+    ["https://user@example.org", "example.org"],
+    ["ftp://admin:hunter2@files.example.org/pub", "files.example.org/pub"],
+  ])("never shows the user info of %s, and does not link it", (url, shown) => {
+    renderOverview({ ...base, url });
+    const value = fieldValue("Source");
+    expect(value).toHaveTextContent(shown);
+    for (const secret of ["user", "secret", "admin", "hunter2"])
+      expect(value.textContent).not.toContain(secret);
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  });
+
   it("shows placeholders while the fields-of-science names load", () => {
     renderOverview(
       { ...base, fieldOfScience: ["1.1", "1.2"] },
@@ -216,6 +230,22 @@ describe("DatasetOverview", () => {
     ).toBeInTheDocument();
     expect(screen.queryByText("1.1")).not.toBeInTheDocument();
   });
+
+  it.each([
+    [400, "144px"],
+    [600, "240px"],
+  ])(
+    "folds a long description to six lines on a phone and ten wider (%i px)",
+    (width, maxHeight) => {
+      stubLayout({ width });
+      renderOverview({ ...base, description: "word ".repeat(600) });
+      const toggle = screen.getByRole("button", {
+        name: "Show more of the description",
+      });
+      const body = toggle.parentElement?.querySelector("[data-folded]");
+      expect((body as HTMLElement).style.maxHeight).toBe(maxHeight);
+    },
+  );
 
   it("says so when the dataset has no description", () => {
     renderOverview({ ...base, description: "  " });
@@ -258,4 +288,27 @@ describe("DatasetOverview", () => {
       ).not.toBeInTheDocument();
     });
   });
+});
+
+it("lets the right column use one row only on a phone-width card", async () => {
+  const { default: DatasetCollectionSection } = await import(
+    "../DatasetSidebar/DatasetCollectionSection"
+  );
+  stubLayout({ width: 358 });
+  // A tablet card: the section column is phone-narrow, the card is not.
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(
+    function (this: HTMLElement) {
+      return this.hasAttribute("data-overview-card") ? 700 : 358;
+    },
+  );
+  renderOverview(base, {
+    aside: (
+      <DatasetCollectionSection collectionLabels={[]} onAddClick={vi.fn()} />
+    ),
+  });
+  expect(
+    screen
+      .getByRole("heading", { name: "Collections" })
+      .parentElement?.contains(screen.getByText("Not in a collection")),
+  ).toBe(false);
 });

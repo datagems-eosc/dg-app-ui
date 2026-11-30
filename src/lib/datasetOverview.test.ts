@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   chipsThatFit,
+  cutAddress,
   cutMiddle,
   displayNames,
+  fitsOnOneRow,
   presentValues,
   sameAddress,
   shortUrl,
@@ -74,6 +76,9 @@ describe("webUrl", () => {
     "www.example.org",
     "https://",
     "https:// not a url",
+    "https://user:secret@example.org/data",
+    "https://user@example.org",
+    "https://:secret@example.org",
   ])("does not link %j", (value) => {
     expect(webUrl(value)).toBeUndefined();
   });
@@ -99,6 +104,49 @@ describe("shortUrl", () => {
     expect(shortUrl("https://www.github.com/google-deepmind/AQuA/")).toBe(
       "github.com/google-deepmind/AQuA",
     );
+  });
+});
+
+describe("cutAddress", () => {
+  const fitsChars = (max: number) => (value: string) => value.length <= max;
+  const address =
+    "archive.ics.uci.edu/dataset/544/estimation+of+obesity+levels";
+
+  it("returns an address that fits unchanged", () => {
+    expect(cutAddress("example.org/a", fitsChars(40))).toBe("example.org/a");
+  });
+
+  it("keeps the whole host and cuts the path in the middle", () => {
+    const cut = cutAddress(address, fitsChars(40));
+    expect(cut.length).toBeLessThanOrEqual(40);
+    expect(cut).toMatch(/^archive\.ics\.uci\.edu\/[^…]*…[^…]*levels$/);
+  });
+
+  it("keeps the host when no part of the path fits", () => {
+    expect(cutAddress(address, fitsChars(21))).toBe("archive.ics.uci.edu/…");
+    expect(cutAddress(address, fitsChars(20))).toBe("archive.ics.uci.edu…");
+  });
+
+  it.each([
+    "data.example.org?dataset=obesity-levels-estimation-2019",
+    "data.example.org#section-obesity-levels-estimation",
+    "data.example.org:8080?dataset=obesity-levels-estimation",
+  ])(
+    "keeps the whole host of %s when only a query or fragment follows",
+    (text) => {
+      const host = text.match(/^[^/?#]+/)?.[0] ?? "";
+      for (const max of [host.length + 1, host.length + 12]) {
+        const cut = cutAddress(text, fitsChars(max));
+        expect(cut.length).toBeLessThanOrEqual(max);
+        expect(cut.startsWith(host)).toBe(true);
+      }
+    },
+  );
+
+  it("cuts a host that alone does not fit, keeping its start and end", () => {
+    const cut = cutAddress(address, fitsChars(12));
+    expect(cut.length).toBeLessThanOrEqual(12);
+    expect(cut).toContain("…");
   });
 });
 
@@ -136,9 +184,19 @@ describe("chipsThatFit", () => {
     expect(chipsThatFit(chips(7), 320, 2)).toBe(5);
   });
 
-  it("keeps at least one chip on the last shown line", () => {
+  it("puts +N more alone on line two when no chip there leaves room for it", () => {
     const wide = [300, 300, 300];
-    expect(chipsThatFit(wide, 320, 2)).toBe(2);
+    expect(chipsThatFit(wide, 320, 2)).toBe(1);
+  });
+
+  it("still fills two lines when the last chip leaves room for +N more", () => {
+    // One chip a line; 200 + 6 + 84 = 290 fits in 320 beside the second.
+    expect(chipsThatFit([200, 200, 200], 320, 2)).toBe(2);
+  });
+
+  it("makes room for the measured toggle width", () => {
+    // Two chips on line two (206 px) leave 114 px, not enough for 120 + 6.
+    expect(chipsThatFit(chips(7), 320, 2, 120)).toBe(4);
   });
 
   it("shows one chip even when it is wider than the row", () => {
@@ -147,5 +205,32 @@ describe("chipsThatFit", () => {
 
   it("handles an empty list", () => {
     expect(chipsThatFit([], 320, 2)).toBe(0);
+  });
+});
+
+describe("fitsOnOneRow", () => {
+  const row = { card: 358, row: 326, title: 120, state: 130 };
+
+  it("puts title, state and action on one row on a phone card when they fit", () => {
+    // 120 + 8 + 130 + 8 + 60 = 326
+    expect(fitsOnOneRow({ ...row, action: 60 })).toBe(true);
+  });
+
+  it("stacks when one more pixel is needed", () => {
+    expect(fitsOnOneRow({ ...row, action: 61 })).toBe(false);
+  });
+
+  it("counts one gap only when there is no action", () => {
+    expect(fitsOnOneRow({ ...row, state: 198 })).toBe(true);
+    expect(fitsOnOneRow({ ...row, state: 199 })).toBe(false);
+  });
+
+  it("stacks on a card from 576 px, where the sections sit side by side", () => {
+    expect(fitsOnOneRow({ ...row, card: 575, action: 0 })).toBe(true);
+    expect(fitsOnOneRow({ ...row, card: 576, action: 0 })).toBe(false);
+  });
+
+  it("stacks before layout exists", () => {
+    expect(fitsOnOneRow({ card: 0, row: 0, title: 0, state: 0 })).toBe(false);
   });
 });

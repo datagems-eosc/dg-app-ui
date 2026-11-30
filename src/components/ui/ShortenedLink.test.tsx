@@ -40,7 +40,8 @@ describe("ShortenedLink", () => {
       name: `${href} (opens in a new tab)`,
     });
     const shown = visible(link) ?? "";
-    expect(shown).toMatch(/^archive\.[^…]*…[^…]*condition$/);
+    // The host stays whole; the path loses its middle or goes.
+    expect(shown).toMatch(/^archive\.ics\.uci\.edu\/?…/);
     expect(shown.length * 8).toBeLessThanOrEqual(200);
 
     fireEvent.mouseEnter(link.parentElement as HTMLElement);
@@ -56,5 +57,11 @@ describe("ShortenedLink", () => {
     const shown = visible(screen.getByRole("link")) ?? "";
     expect(shown).toContain("…");
     expect(shown.length * 8).toBeLessThanOrEqual(160);
+  });
+
+  it("shows a new address at once, never the previous one", () => {
+    const { rerender } = render(<ShortenedLink href="https://first.org/a" />);
+    rerender(<ShortenedLink href="https://second.org/b" />);
+    expect(visible(screen.getByRole("link"))).toBe("second.org/b");
   });
 });

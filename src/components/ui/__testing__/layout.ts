@@ -3,7 +3,8 @@ import { vi } from "vitest";
 /**
  * A deterministic stand-in for browser layout in jsdom: every character is
  * `char` px wide, chips add `chipPadding`, a line is `line` px tall and every
- * container is `width` px wide. Text wraps by width alone.
+ * container (and every box stretched with `inset-x-0`) is `width` px wide.
+ * Text wraps by width alone.
  */
 export function stubLayout({
   width = 300,
@@ -36,7 +37,10 @@ export function stubLayout({
   );
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
     function (this: HTMLElement) {
-      const w = textWidth(this) + chipPadding;
+      // A box stretched across its container is as wide as the container.
+      const w = this.classList.contains("inset-x-0")
+        ? width
+        : textWidth(this) + chipPadding;
       return {
         width: w,
         height: line,

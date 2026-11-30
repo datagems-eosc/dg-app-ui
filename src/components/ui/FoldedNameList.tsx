@@ -7,6 +7,11 @@ import { foldToggleClass, useResize } from "./folding";
 
 /** Used when the computed line height is not a number (jsdom, `normal`). */
 const FALLBACK_LINE = 24;
+/** The toggle as it is drawn: medium weight, never broken across lines. */
+const toggleClass = cn(
+  "inline-block rounded-sm font-medium underline underline-offset-4 hover:opacity-80",
+  foldToggleClass,
+);
 
 interface FoldedNameListProps {
   items: readonly string[];
@@ -43,10 +48,17 @@ export function FoldedNameList({
     (node) => {
       const line =
         Number.parseFloat(getComputedStyle(node).lineHeight) || FALLBACK_LINE;
+      // The ruler holds what the list would show: the names as plain text,
+      // then a space and the toggle in its own style, so it breaks lines
+      // where the list does.
+      const toggle = document.createElement("span");
+      toggle.className = toggleClass;
       const fits = (shown: number) => {
         node.textContent = values.slice(0, shown).join(", ");
-        if (shown < values.length)
-          node.textContent += ` +${values.length - shown} more`;
+        if (shown < values.length) {
+          toggle.textContent = `+${values.length - shown} more`;
+          node.append(" ", toggle);
+        }
         return node.scrollHeight <= line * lines + 1;
       };
       let shown = values.length;
@@ -65,7 +77,7 @@ export function FoldedNameList({
       <p
         ref={measure}
         aria-hidden="true"
-        className="invisible absolute inset-x-0 top-0 font-medium [overflow-wrap:anywhere]"
+        className="invisible absolute inset-x-0 top-0 [overflow-wrap:anywhere]"
       />
       <p className="[overflow-wrap:anywhere]">
         {(expanded ? values : values.slice(0, count)).join(", ")}
@@ -81,10 +93,7 @@ export function FoldedNameList({
                   : `+${values.length - count} more ${about}`
               }
               onClick={() => setExpanded(!expanded)}
-              className={cn(
-                "rounded-sm font-medium underline underline-offset-4 hover:opacity-80",
-                foldToggleClass,
-              )}
+              className={toggleClass}
             >
               {expanded ? "Show less" : `+${values.length - count} more`}
             </button>
