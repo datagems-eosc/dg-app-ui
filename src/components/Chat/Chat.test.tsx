@@ -87,7 +87,7 @@ vi.mock("@ui/chat/ChatMessages", () => ({
       id: string;
       content: string;
       recommendations?: string[];
-      datasetProposal?: unknown[];
+      datasetProposal?: { id: string; title: string }[];
     }[];
     pendingStep?: string;
     onDatasetProposalConfirm?: (id: string) => void;
@@ -100,6 +100,9 @@ vi.mock("@ui/chat/ChatMessages", () => ({
             <span key={r}>Suggestion: {r}</span>
           ))}
           {m.recommendations ? <span>Suggestions settled</span> : null}
+          {m.datasetProposal?.map((d) => (
+            <span key={d.id}>Proposed: {d.title}</span>
+          ))}
           {m.datasetProposal ? (
             <button
               type="button"
@@ -158,7 +161,16 @@ import { handoffStore } from "@/lib/intentRouting/handoffStore";
 import Chat from "./Chat";
 
 const crossDatasetResult = {
-  result: [{ dataset: { id: "ds-1", code: "c", name: "Basel weather" } }],
+  result: [
+    {
+      dataset: {
+        id: "ds-1",
+        code: "c",
+        name: "Basel weather",
+        permissions: ["searchdataset"],
+      },
+    },
+  ],
 };
 
 const renderChat = (props: Partial<React.ComponentProps<typeof Chat>> = {}) =>
@@ -212,6 +224,81 @@ describe("Chat – first question without datasets", () => {
         "This dataset looks relevant to your question. Use it to answer?",
       ),
     ).toBeInTheDocument();
+  });
+
+  const ask = async (text = "average rainfall in Basel") => {
+    fireEvent.change(screen.getByLabelText("Message"), {
+      target: { value: text },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    });
+  };
+
+  it("asks discovery for the caller's search grant on each proposed dataset", async () => {
+    renderChat();
+    await ask();
+
+    await waitFor(() => expect(api.searchCrossDataset).toHaveBeenCalled());
+    const fields: string[] =
+      api.searchCrossDataset.mock.calls[0][0].project.fields;
+    expect(fields).toContain("dataset.permissions.searchDataset");
+    expect(fields.filter((f) => f.includes("permissions"))).toEqual([
+      "dataset.permissions.searchDataset",
+    ]);
+  });
+
+  it("proposes and selects only the datasets the user may search", async () => {
+    const onSelectedDatasetsChange = vi.fn();
+    api.searchCrossDataset.mockResolvedValue({
+      result: [
+        {
+          dataset: {
+            id: "ds-browse",
+            name: "Browse only",
+            permissions: ["browsedataset"],
+          },
+        },
+        {
+          dataset: {
+            id: "ds-1",
+            name: "Basel weather",
+            permissions: ["searchdataset"],
+          },
+        },
+        { dataset: { id: "ds-none", name: "No grant data" } },
+      ],
+    });
+    renderChat({ onSelectedDatasetsChange });
+    await ask();
+
+    expect(await screen.findByText("Proposed: Basel weather")).toBeVisible();
+    expect(screen.queryByText("Proposed: Browse only")).toBeNull();
+    expect(screen.queryByText("Proposed: No grant data")).toBeNull();
+    expect(onSelectedDatasetsChange).toHaveBeenLastCalledWith(["ds-1"]);
+  });
+
+  it("says no datasets were found when none of them may be searched", async () => {
+    api.searchCrossDataset.mockResolvedValue({
+      result: [
+        {
+          dataset: {
+            id: "ds-browse",
+            name: "Browse only",
+            permissions: ["browsedataset"],
+          },
+        },
+      ],
+    });
+    renderChat();
+    await ask();
+
+    expect(
+      await screen.findByText("No datasets found for your query."),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Use these datasets" }),
+    ).toBeNull();
   });
 });
 

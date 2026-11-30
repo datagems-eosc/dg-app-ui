@@ -19,6 +19,7 @@ import { useCollections } from "@/contexts/CollectionsContext";
 import { useApi } from "@/hooks/useApi";
 import { useDatasetDetails } from "@/hooks/useDatasetDetails";
 import { ApiErrorMessage } from "@/lib/apiErrors";
+import { canChatWithDataset } from "@/lib/chatSelection/permission";
 import { handoffStore } from "@/lib/intentRouting/handoffStore";
 import { logError } from "@/lib/logger";
 import { detectNewAIMessages, mergeMessages } from "@/lib/messageMergeUtils";
@@ -51,10 +52,12 @@ interface ChatProps {
 
 // Add type for cross-dataset search result
 interface CrossDatasetSearchResult {
-  dataset: {
+  dataset?: {
     id: string;
-    code: string;
+    code?: string;
     name: string;
+    /** The caller's own grants, e.g. `searchdataset`. */
+    permissions?: string[];
   };
 }
 
@@ -696,6 +699,9 @@ export default function Chat({
               "dataset.id",
               "dataset.code",
               "dataset.name",
+              // The caller's own search grant: only searchable datasets are
+              // proposed for chat.
+              "dataset.permissions.searchDataset",
               "sourceId",
               "chunkId",
               "language",
@@ -706,8 +712,16 @@ export default function Chat({
           resultCount: 100,
         };
         const data = await api.searchCrossDataset(payload);
-        if (Array.isArray(data.result)) {
-          const results = data.result as CrossDatasetSearchResult[];
+        // Discovery filters by browse only; chat needs search, so keep the
+        // datasets whose own grant allows it (fail closed, as Select does).
+        const results = (
+          Array.isArray(data.result)
+            ? (data.result as CrossDatasetSearchResult[])
+            : []
+        ).filter((item) =>
+          canChatWithDataset({ permissions: item.dataset?.permissions }),
+        );
+        if (results.length > 0) {
           newSelectedDatasets = results
             .map((item) => item.dataset?.id)
             .filter((id: string | undefined) => typeof id === "string");
