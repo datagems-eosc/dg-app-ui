@@ -5,9 +5,10 @@
  * list, refuse the caller (401, the user cannot browse the seed dataset; 403,
  * the user may not read the requested dataset fields) or
  * fail (424 from the Task Orchestrator, any other status, a network error).
- * One more outcome comes from not asking at all: the dataset's feature status
- * says the recommender does not know it. The page explains each one
- * differently, so they stay apart here.
+ * Two outcomes also come from not asking at all, decided by the dataset's
+ * feature status: not known (the recommender does not know the dataset) and
+ * failed (the status has no recommendation flag or cannot be read). The page
+ * explains each one differently, so they stay apart here.
  */
 
 import {

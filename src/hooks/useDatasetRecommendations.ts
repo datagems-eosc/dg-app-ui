@@ -6,18 +6,26 @@ import type { DatasetRecommendationsResult } from "@/lib/datasetRecommendations"
 
 type Api = ReturnType<typeof useApi>;
 type Request = Api["getDatasetRecommendations"];
+/** What one round of requests ends with. */
+type Outcome = {
+  result: DatasetRecommendationsResult;
+  // Set when an expired session token may have caused the result.
+  retryOnNewToken: boolean;
+};
 
 /**
  * The recommendations for a dataset, or null while they load (including
  * while the session has no token yet).
  *
- * The dataset's feature status is read first: when it says the recommender
- * does not know the dataset, the recommender is not asked. Any other status,
- * or none (refused, failed, missing), leads to the request as before.
+ * The dataset's feature status is read first, and the recommender is asked
+ * only when it says the recommender knows the dataset. A status that says it
+ * does not ends as not known; one that has no recommendation flag or cannot be
+ * read (refused, failed) ends as failed. Neither sends a recommend request.
  *
  * A refreshed session token is no reason to ask again, with one exception: an
  * expired token is refused like a dataset the user cannot open, so after a
- * no-access answer each newer token gets one try.
+ * no-access answer, or a feature status that could not be read, each newer
+ * token gets one try.
  */
 export function useDatasetRecommendations(
   datasetId: string,
@@ -32,19 +40,19 @@ export function useDatasetRecommendations(
     featuresRef.current = getDatasetFeatures;
   });
   // Kept with the dataset it answers, so an answer never shows on another
-  // dataset's page, and with the adapter (token) that got it.
-  const [answer, setAnswer] = useState<{
-    datasetId: string;
-    result: DatasetRecommendationsResult;
-    via: Request;
-  } | null>(null);
+  // dataset's page, and with the recommend adapter in use when it was asked,
+  // which stands in for the session token.
+  const [answer, setAnswer] = useState<
+    (Outcome & { datasetId: string; askedWith: Request }) | null
+  >(null);
 
   const current = answer?.datasetId === datasetId ? answer : null;
-  // A no-access answer is final only when the token in use now got it.
+  // An answer that an expired token may have caused is final only when the
+  // token in use now got it.
   const needsRequest =
     current === null ||
-    (current.result.status === "noAccess" &&
-      current.via !== getDatasetRecommendations);
+    (current.retryOnNewToken &&
+      current.askedWith !== getDatasetRecommendations);
 
   // `current` is a dependency so that every new answer is checked again.
   useEffect(() => {
@@ -60,20 +68,30 @@ export function useDatasetRecommendations(
     let settled = false;
     // Backstop only: the adapters never reject. If one did, the section must
     // not stay loading.
-    const ask = async (): Promise<DatasetRecommendationsResult | null> => {
+    const ask = async (): Promise<Outcome | null> => {
       const features = await readFeatures(datasetId, { signal }).catch(
         () => null,
       );
       if (signal.aborted) return null;
-      if (features?.recommendation === false) return { status: "notKnown" };
-      return send(datasetId, { signal }).catch(
+      // Ask only on a confirmed `true`; retry only a status that could not be
+      // read.
+      if (features?.recommendation !== true) {
+        return {
+          result: {
+            status: features?.recommendation === false ? "notKnown" : "failed",
+          },
+          retryOnNewToken: features === null,
+        };
+      }
+      const result = await send(datasetId, { signal }).catch(
         () => ({ status: "failed" }) as const,
       );
+      return { result, retryOnNewToken: result.status === "noAccess" };
     };
-    ask().then((result) => {
+    ask().then((outcome) => {
       settled = true;
-      if (result && !signal.aborted) {
-        setAnswer({ datasetId, result, via: send });
+      if (outcome && !signal.aborted) {
+        setAnswer({ datasetId, ...outcome, askedWith: send });
       }
     });
     return () => {
