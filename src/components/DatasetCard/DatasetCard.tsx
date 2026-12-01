@@ -345,8 +345,12 @@ export default function DatasetCard({
               (selectDisabledReason && !isMultiSelected ? (
                 // A disabled button gets no pointer events, so the tooltip
                 // wraps it; the reason is also its accessible description.
+                // A tap on it must not reach the card and open the dataset.
                 <Tooltip content={selectDisabledReason} position="top">
-                  <span data-testid="select-disabled-reason">
+                  <span
+                    data-testid="select-disabled-reason"
+                    onClick={(e) => e.stopPropagation()}
+                  >
                     <Button
                       variant="outline"
                       size="sm"

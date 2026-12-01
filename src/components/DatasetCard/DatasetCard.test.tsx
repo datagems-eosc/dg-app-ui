@@ -127,6 +127,24 @@ describe("DatasetCard", () => {
       ).toBeVisible();
     });
 
+    it("does not open the dataset when the disabled Select is tapped", async () => {
+      const user = userEvent.setup();
+      const onClick = vi.fn();
+      render(
+        <DatasetCard
+          {...defaultProps}
+          onClick={onClick}
+          showSelectButton
+          onSelect={vi.fn()}
+          selectDisabledReason={reason}
+        />,
+      );
+
+      await user.click(screen.getByTestId("select-disabled-reason"));
+
+      expect(onClick).not.toHaveBeenCalled();
+    });
+
     it("keeps Deselect available for a dataset that is already selected", async () => {
       const user = userEvent.setup();
       const onSelect = vi.fn();
