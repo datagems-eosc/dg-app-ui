@@ -4,6 +4,16 @@ import { useEffect, useRef, useState } from "react";
 import { useApi } from "@/hooks/useApi";
 import type { DatasetRecommendationsResult } from "@/lib/datasetRecommendations";
 
+/** What one round of requests ends with. */
+type Answer = {
+  datasetId: string;
+  result: DatasetRecommendationsResult;
+  // Set when an expired session token may have caused the result.
+  retryOnNewToken: boolean;
+  // The token the deciding request was sent with.
+  token: string | undefined;
+};
+
 /**
  * The recommendations for a dataset, or null while they load (including
  * while the session has no token yet).
@@ -15,7 +25,8 @@ import type { DatasetRecommendationsResult } from "@/lib/datasetRecommendations"
  *
  * A refreshed session token is no reason to ask again, with one exception: an
  * expired token is refused like a dataset the user cannot open, so after a
- * no-access answer each newer token gets one try.
+ * no-access answer, or a feature status that could not be read, each newer
+ * token gets one try.
  */
 export function useDatasetRecommendations(
   datasetId: string,
@@ -34,18 +45,16 @@ export function useDatasetRecommendations(
       token,
     };
   });
-  // Keep the credential that actually sent the request. The callback now stays
-  // stable across refreshes, including when a refusal arrives after a refresh.
-  const [answer, setAnswer] = useState<{
-    datasetId: string;
-    result: DatasetRecommendationsResult;
-    token: string | undefined;
-  } | null>(null);
+  // Kept with the dataset it answers, so an answer never shows on another
+  // dataset's page. The adapters stay stable across token refreshes, so the
+  // answer keeps the token that actually sent the deciding request.
+  const [answer, setAnswer] = useState<Answer | null>(null);
 
   const current = answer?.datasetId === datasetId ? answer : null;
+  // An answer that an expired token may have caused is final only when the
+  // token in use now got it.
   const needsRequest =
-    current === null ||
-    (current.result.status === "noAccess" && current.token !== token);
+    current === null || (current.retryOnNewToken && current.token !== token);
 
   // `current` is a dependency so that every new answer is checked again.
   useEffect(() => {
@@ -63,27 +72,39 @@ export function useDatasetRecommendations(
     let settled = false;
     // Backstop only: the adapters never reject. If one did, the section must
     // not stay loading.
-    const ask = async (): Promise<typeof answer> => {
+    const ask = async (): Promise<Answer | null> => {
+      const featuresToken = requestRef.current.token;
       const features = await readFeatures(datasetId, { signal }).catch(
         () => null,
       );
       if (signal.aborted) return null;
-      const { token } = requestRef.current;
-      // Ask only on a confirmed `true`.
+      // Ask only on a confirmed `true`; retry only a status that could not be
+      // read.
       if (features?.recommendation !== true) {
-        const status =
-          features?.recommendation === false ? "notKnown" : "failed";
-        return { datasetId, result: { status }, token };
+        return {
+          datasetId,
+          result: {
+            status: features?.recommendation === false ? "notKnown" : "failed",
+          },
+          retryOnNewToken: features === null,
+          token: featuresToken,
+        };
       }
+      const { token: sendToken } = requestRef.current;
       const result = await send(datasetId, { signal }).catch(
         () => ({ status: "failed" }) as const,
       );
-      return { datasetId, result, token };
+      return {
+        datasetId,
+        result,
+        retryOnNewToken: result.status === "noAccess",
+        token: sendToken,
+      };
     };
-    ask().then((result) => {
+    ask().then((outcome) => {
       settled = true;
-      if (result && !signal.aborted) {
-        setAnswer(result);
+      if (outcome && !signal.aborted) {
+        setAnswer(outcome);
       }
     });
     return () => {
