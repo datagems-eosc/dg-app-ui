@@ -14,6 +14,7 @@ import {
   type HandoverDataset,
   resolveHandover,
 } from "@/lib/chatSelection/permission";
+import { GatewayError, withReference } from "@/lib/gatewayError";
 import { handoffStore } from "@/lib/intentRouting/handoffStore";
 import { logError, logWarn } from "@/lib/logger";
 
@@ -150,13 +151,18 @@ export function ChatPageContent({
             : undefined,
         );
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         if (cancelled) return;
         logWarn("Handed-over datasets could not be loaded", {
           count: ids.length,
         });
         setSelectedDatasets([]);
-        setSelectionNotice(HANDOVER_FAILED_NOTICE);
+        setSelectionNotice(
+          withReference(
+            HANDOVER_FAILED_NOTICE,
+            err instanceof GatewayError ? err.correlationId : null,
+          ),
+        );
       });
     return () => {
       cancelled = true;

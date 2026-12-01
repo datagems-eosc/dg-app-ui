@@ -27,8 +27,9 @@ export function droppedDatasetsNotice(count: number): string {
     : `${count} datasets were removed because you cannot search them or they no longer exist.`;
 }
 
+/** Says what to do next; Chat appends the Gateway support reference. */
 export const HANDOVER_FAILED_NOTICE =
-  "The selected datasets could not be loaded.";
+  "We couldn't load the datasets you selected. Reload the page to try again, or select them again from Datasets.";
 
 /** Fields Chat requests to resolve a hand-over: only what it uses. */
 export const HANDOVER_DATASET_FIELDS = [

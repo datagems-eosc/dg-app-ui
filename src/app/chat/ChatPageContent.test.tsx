@@ -1,6 +1,7 @@
 import { act, render, waitFor } from "@testing-library/react";
 import type React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { GatewayError, GatewayErrorKind } from "@/lib/gatewayError";
 
 let params: Record<string, string> = {};
 let searchParams = new URLSearchParams();
@@ -275,7 +276,29 @@ describe("ChatPageContent – dataset hand-over", () => {
 
     await waitFor(() =>
       expect(lastChatProps().selectionNotice).toBe(
-        "The selected datasets could not be loaded.",
+        "We couldn't load the datasets you selected. Reload the page to try again, or select them again from Datasets.",
+      ),
+    );
+    expect(lastChatProps().selectedDatasets).toEqual([]);
+  });
+
+  it("adds the support reference when the Gateway gives one", async () => {
+    api.queryDatasets.mockRejectedValue(
+      new GatewayError("Something went wrong. Please try again.", {
+        kind: GatewayErrorKind.Generic,
+        status: 500,
+        code: null,
+        source: null,
+        upstreamStatus: null,
+        correlationId: "1f8ceb2a-5599-4583-ae69-4bd497afbe0c",
+      }),
+    );
+    searchParams = new URLSearchParams({ datasets: SEARCHABLE_A });
+    render(<ChatPageContent />);
+
+    await waitFor(() =>
+      expect(lastChatProps().selectionNotice).toBe(
+        "We couldn't load the datasets you selected. Reload the page to try again, or select them again from Datasets. Reference: 1f8ceb2a",
       ),
     );
     expect(lastChatProps().selectedDatasets).toEqual([]);
