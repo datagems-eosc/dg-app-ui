@@ -1,0 +1,69 @@
+/**
+ * The selection of a reopened conversation (D8): its own datasets plus the
+ * stored discovery results the user may still search.
+ */
+
+import { queryDatasetsByIds } from "@/lib/datasetLookup";
+import { logWarn } from "@/lib/logger";
+import {
+  HANDOVER_DATASET_FIELDS,
+  type HandoverDataset,
+  resolveHandover,
+} from "./resolve";
+
+interface StoredMessage {
+  data?: { payload?: unknown };
+}
+
+type DatasetQueryApi = Parameters<typeof queryDatasetsByIds>[0];
+
+const storedDatasetId = (item: unknown): string | undefined => {
+  const id = (item as { dataset?: { id?: unknown } } | null)?.dataset?.id;
+  return typeof id === "string" && id !== "" ? id : undefined;
+};
+
+/** Each stored result's dataset once, leaving out `known`. */
+function storedResultIds(
+  known: readonly string[],
+  messages: readonly StoredMessage[],
+): string[] {
+  const ids: string[] = [];
+  for (const message of messages) {
+    const payload = message?.data?.payload;
+    if (!Array.isArray(payload)) continue;
+    for (const item of payload) {
+      const id = storedDatasetId(item);
+      if (id && !known.includes(id) && !ids.includes(id)) ids.push(id);
+    }
+  }
+  return ids;
+}
+
+/**
+ * `known` first, then the stored results the Gateway says the user may search
+ * now, in stored order. A stored result does not say this reliably: the
+ * Gateway leaves `permissions` out both for results stored before Chat asked
+ * for it and for users without dataset grants. When the lookup fails, only
+ * `known` is kept.
+ */
+export async function reopenedSelectionIds(
+  api: DatasetQueryApi,
+  known: readonly string[],
+  messages: readonly StoredMessage[],
+): Promise<string[]> {
+  const candidates = storedResultIds(known, messages);
+  if (candidates.length === 0) return [...known];
+  try {
+    const items = await queryDatasetsByIds<HandoverDataset>(
+      api,
+      candidates,
+      HANDOVER_DATASET_FIELDS,
+    );
+    return [...known, ...resolveHandover(candidates, items).ids];
+  } catch {
+    logWarn("Stored discovery results could not be checked", {
+      count: candidates.length,
+    });
+    return [...known];
+  }
+}

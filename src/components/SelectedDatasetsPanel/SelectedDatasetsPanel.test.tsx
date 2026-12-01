@@ -17,13 +17,14 @@ describe("SelectedDatasetsPanel – notice", () => {
       name: "Selected Datasets (0)",
     });
     const notice = screen.getByText("2 datasets were removed");
+    expect(screen.getByRole("status")).toContainElement(notice);
     expect(
       heading.compareDocumentPosition(notice) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   });
 
-  it("renders no notice area without a notice", () => {
+  it("keeps an empty status region without a notice, so a later notice is announced", () => {
     render(
       <SelectedDatasetsPanel
         selectedDatasetIds={[]}
@@ -32,6 +33,6 @@ describe("SelectedDatasetsPanel – notice", () => {
       />,
     );
 
-    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
   });
 });

@@ -117,11 +117,10 @@ export default function SelectedDatasetsPanel({
             )}
           </div>
         </div>
-        {notice == null ? null : (
-          <div role="status" className="mt-3">
-            {notice}
-          </div>
-        )}
+        {/* Mounted empty, so screen readers announce a notice added later. */}
+        <div role="status" className={notice == null ? undefined : "mt-3"}>
+          {notice}
+        </div>
       </div>
 
       {/* Selected Datasets List (scrollable area) */}

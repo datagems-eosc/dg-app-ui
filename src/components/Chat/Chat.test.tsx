@@ -6,7 +6,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import type React from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const push = vi.fn();
 const router = { push, replace: vi.fn() };
@@ -138,7 +138,9 @@ vi.mock("../SelectedDatasetsPanel", () => ({
     notice?: React.ReactNode;
   }) => (
     <>
-      {notice}
+      {/* The notice in a status region, as in the real panel; the mock
+          leaves the region out without a notice, so tests can tell. */}
+      {notice == null ? null : <div role="status">{notice}</div>}
       <ul aria-label="Selected datasets panel">
         {selectedDatasetIds.map((id) => {
           const found = datasets.find((d) => d.id === id);
@@ -750,15 +752,47 @@ describe("Chat – handed-over selection", () => {
       selectionNotice: "The selected datasets could not be loaded.",
     });
 
-    expect(
-      screen.getByText("The selected datasets could not be loaded."),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "The selected datasets could not be loaded.",
+    );
   });
 
   it("shows no notice without one", () => {
     renderChat();
 
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  describe("on a screen where the panel starts closed", () => {
+    const width = window.innerWidth;
+    beforeEach(() => {
+      window.innerWidth = 800;
+    });
+    afterEach(() => {
+      window.innerWidth = width;
+    });
+
+    it("opens the panel to show the hand-over notice", () => {
+      renderChat({ selectionNotice: "2 datasets were removed." });
+
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "2 datasets were removed.",
+      );
+    });
+
+    it("keeps the panel closed without a notice", () => {
+      renderChat({ selectedDatasets: ["ds-a"] });
+
+      expect(
+        screen.queryByRole("list", { name: "Selected datasets panel" }),
+      ).not.toBeInTheDocument();
+    });
+  });
+
+  it("locks the input while the handed-over selection loads", () => {
+    renderChat({ isSelectionLoading: true });
+
+    expect(screen.getByText("Input locked")).toBeInTheDocument();
   });
 
   it.each([

@@ -19,6 +19,13 @@ const CHAT_PATH = "/chat";
 /** About 1.9 kB of GUIDs; longer lists go through the tab-local store. */
 export const MAX_URL_DATASETS = 50;
 
+/**
+ * Most datasets read from a `?datasets=` address. Far above what the app puts
+ * there ({@link MAX_URL_DATASETS}); it stops a crafted address from sending
+ * one oversized lookup to the Gateway.
+ */
+export const MAX_HANDOVER_DATASETS = 500;
+
 /** Stored long lists older than this read as empty and are pruned on write. */
 export const SELECTION_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -46,11 +53,15 @@ interface ChatSelectionOptions {
   randomId?: () => string;
 }
 
-/** Valid IDs only, each once, first occurrence wins. */
-function normalizeIds(ids: readonly unknown[]): string[] {
+/** Valid IDs only, each once, first occurrence wins, at most `max`. */
+function normalizeIds(
+  ids: readonly unknown[],
+  max = Number.POSITIVE_INFINITY,
+): string[] {
   const seen = new Set<string>();
   const result: string[] = [];
   for (const raw of ids) {
+    if (result.length >= max) break;
     const id = typeof raw === "string" ? raw.trim() : "";
     const key = id.toLowerCase();
     if (!GUID.test(id) || seen.has(key)) continue;
@@ -167,7 +178,8 @@ export function createChatSelection({
       if (ref) return resolve(ref);
       const raw = searchParams?.get("datasets");
       if (!raw) return [];
-      return normalizeIds(raw.split(","));
+      // Only an address can be hand-edited; the app's own lists stay whole.
+      return normalizeIds(raw.split(","), MAX_HANDOVER_DATASETS);
     },
   };
 }

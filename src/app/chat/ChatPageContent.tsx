@@ -6,17 +6,10 @@ import Chat from "@/components/Chat";
 import DashboardLayout from "@/components/DashboardLayout";
 import ProtectedPage from "@/components/ProtectedPage";
 import { useApi } from "@/hooks/useApi";
-import { readChatSelection } from "@/lib/chatSelection/handover";
-import {
-  droppedDatasetsNotice,
-  HANDOVER_DATASET_FIELDS,
-  HANDOVER_FAILED_NOTICE,
-  type HandoverDataset,
-  resolveHandover,
-} from "@/lib/chatSelection/permission";
-import { GatewayError, withReference } from "@/lib/gatewayError";
+import { useHandedOverSelection } from "@/hooks/useHandedOverSelection";
+import { reopenedSelectionIds } from "@/lib/chatSelection/stored";
 import { handoffStore } from "@/lib/intentRouting/handoffStore";
-import { logError, logWarn } from "@/lib/logger";
+import { logError } from "@/lib/logger";
 
 interface ConversationDataset {
   dataset: {
@@ -48,7 +41,13 @@ export interface ConversationMessage {
             };
           }>;
         }
-      | Array<{ dataset?: { id?: string; code?: string; name?: string } }>;
+      | Array<{
+          dataset?: {
+            id?: string;
+            code?: string;
+            name?: string;
+          };
+        }>;
     version: string;
   };
   createdAt: string;
@@ -74,15 +73,7 @@ export function ChatPageContent({
   const [selectedDatasets, setSelectedDatasets] = useState<string[]>(
     forcedDatasetIds ?? [],
   );
-  const [handoverNames, setHandoverNames] = useState<Record<string, string>>(
-    {},
-  );
-  const [selectionNotice, setSelectionNotice] = useState<string>();
   const api = useApi();
-  // useApi returns a new object on every render; keep the latest without
-  // making it an effect dependency.
-  const apiRef = useRef(api);
-  apiRef.current = api;
   const [isMounted, setIsMounted] = useState(false);
   const [chatInitialMessages, setChatInitialMessages] = useState<
     ConversationMessage[] | undefined
@@ -104,70 +95,10 @@ export function ChatPageContent({
       : undefined;
   });
 
-  // A selection handed over from a dataset list (`?datasets=` / `?selection=`)
-  // applies only to a new chat without pinned datasets. It is selected only
-  // after the Gateway confirms which of the datasets the user may search, so
-  // IDs never flash in the panel and then disappear.
-  const handoverKey =
-    forcedDatasetIds || params?.conversationId
-      ? ""
-      : readChatSelection(searchParams).join(",");
-
-  // Going from a hand-over address to plain `/chat` (sidebar "new chat") may
-  // reuse this mounted component, so the hand-over is undone, not kept.
-  const hadHandoverRef = useRef(false);
-
-  useEffect(() => {
-    if (!handoverKey) {
-      if (hadHandoverRef.current) {
-        hadHandoverRef.current = false;
-        setSelectedDatasets([]);
-        setHandoverNames({});
-        setSelectionNotice(undefined);
-      }
-      return;
-    }
-    if (!api.hasToken) return;
-    hadHandoverRef.current = true;
-    const ids = handoverKey.split(",");
-    let cancelled = false;
-    apiRef.current
-      .queryDatasets({
-        project: { fields: [...HANDOVER_DATASET_FIELDS] },
-        ids,
-        page: { Offset: 0, Size: ids.length },
-        // The Gateway refuses paging without ordering; resolveHandover keeps
-        // the handed-over order regardless.
-        Order: { Items: ["+code"] },
-      })
-      .then((data: { items?: HandoverDataset[] }) => {
-        if (cancelled) return;
-        const resolved = resolveHandover(ids, data.items ?? []);
-        setHandoverNames(resolved.names);
-        setSelectedDatasets(resolved.ids);
-        setSelectionNotice(
-          resolved.dropped > 0
-            ? droppedDatasetsNotice(resolved.dropped)
-            : undefined,
-        );
-      })
-      .catch((err: unknown) => {
-        if (cancelled) return;
-        logWarn("Handed-over datasets could not be loaded", {
-          count: ids.length,
-        });
-        setSelectedDatasets([]);
-        setSelectionNotice(
-          withReference(
-            HANDOVER_FAILED_NOTICE,
-            err instanceof GatewayError ? err.correlationId : null,
-          ),
-        );
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [handoverKey, api.hasToken]);
+  const handover = useHandedOverSelection(searchParams, {
+    enabled: !forcedDatasetIds && !params?.conversationId,
+    onSelect: setSelectedDatasets,
+  });
 
   useEffect(() => {
     setIsMounted(true);
@@ -209,28 +140,14 @@ export function ChatPageContent({
             .filter((id: string | undefined) => typeof id === "string");
         }
 
-        if (Array.isArray(data.messages)) {
-          (data.messages as ConversationMessage[]).forEach((msg) => {
-            if (msg.data && Array.isArray(msg.data.payload)) {
-              (msg.data.payload as unknown[]).forEach((item) => {
-                if (
-                  typeof item === "object" &&
-                  item !== null &&
-                  "dataset" in item &&
-                  (item as { dataset?: { id?: string } }).dataset?.id &&
-                  !datasetIds.includes(
-                    (item as { dataset: { id: string } }).dataset.id,
-                  )
-                ) {
-                  datasetIds.push(
-                    (item as { dataset: { id: string } }).dataset.id,
-                  );
-                }
-              });
-            }
-          });
-        }
-        setSelectedDatasets(forcedDatasetIds ?? datasetIds);
+        setSelectedDatasets(
+          forcedDatasetIds ??
+            (await reopenedSelectionIds(
+              api,
+              datasetIds,
+              Array.isArray(data.messages) ? data.messages : [],
+            )),
+        );
       };
       fetchHistory();
     } else if (!id && conversationId !== null) {
@@ -292,8 +209,9 @@ export function ChatPageContent({
   const chat = (
     <Chat
       selectedDatasets={selectedDatasets}
-      selectedDatasetNames={handoverNames}
-      selectionNotice={selectionNotice}
+      selectedDatasetNames={handover.names}
+      selectionNotice={handover.notice}
+      isSelectionLoading={handover.isLoading}
       onSelectedDatasetsChange={(datasets) => {
         setSelectedDatasets(forcedDatasetIds ?? datasets);
       }}

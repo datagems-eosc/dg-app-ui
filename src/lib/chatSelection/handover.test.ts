@@ -6,6 +6,7 @@ import {
 import {
   chatUrlForDatasets,
   createChatSelection,
+  MAX_HANDOVER_DATASETS,
   MAX_URL_DATASETS,
   readChatSelection,
   SELECTION_TTL_MS,
@@ -135,6 +136,12 @@ describe("long hand-over lists", () => {
     expect(selection.readChatSelection(queryOf(url))).toEqual(list);
   });
 
+  it("keeps a selection longer than the address limit whole", () => {
+    const list = ids(MAX_HANDOVER_DATASETS + 5);
+    const url = selection.chatUrlForDatasets(list);
+    expect(selection.readChatSelection(queryOf(url))).toEqual(list);
+  });
+
   it("still resolves the reference just before it expires", () => {
     const list = ids(60);
     const url = selection.chatUrlForDatasets(list);
@@ -208,5 +215,16 @@ describe("long hand-over lists", () => {
       `/chat?datasets=${list.join(",")}`,
     );
     expect(blocked.readChatSelection(params("selection=ref-1"))).toEqual([]);
+  });
+});
+
+describe("hand-over size limit", () => {
+  it("reads at most the limit from a hand-edited address, keeping the first", () => {
+    const all = ids(MAX_HANDOVER_DATASETS + 5);
+    const read = readChatSelection(
+      new URLSearchParams({ datasets: all.join(",") }),
+    );
+
+    expect(read).toEqual(all.slice(0, MAX_HANDOVER_DATASETS));
   });
 });

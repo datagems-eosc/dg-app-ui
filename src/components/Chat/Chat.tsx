@@ -40,6 +40,8 @@ interface ChatProps {
   selectedDatasetNames?: Record<string, string>;
   /** What happened to a handed-over selection, shown under the panel header. */
   selectionNotice?: string;
+  /** A handed-over selection is still being looked up: asking waits for it. */
+  isSelectionLoading?: boolean;
   onSelectedDatasetsChange: (selected: string[]) => void;
   conversationId?: string | null;
   initialMessages?: ConversationMessage[]; // undefined while loading, [] when loaded and empty
@@ -74,6 +76,7 @@ export default function Chat({
   selectedDatasets,
   selectedDatasetNames,
   selectionNotice,
+  isSelectionLoading = false,
   onSelectedDatasetsChange,
   conversationId,
   initialMessages,
@@ -271,6 +274,12 @@ export default function Chat({
       }
     }
   }, []);
+
+  // The hand-over notice lives in the panel, which starts closed below
+  // 1024 px; open it so the notice is seen.
+  useEffect(() => {
+    if (selectionNotice) setShowSelectedPanel(true);
+  }, [selectionNotice]);
 
   // Keep isTablet updated on resize
   useEffect(() => {
@@ -1185,7 +1194,8 @@ export default function Chat({
   };
 
   // Helper: Only disable input when loading or generating AI response
-  const isInputDisabled = isLoading || isGeneratingAIResponse;
+  const isInputDisabled =
+    isLoading || isGeneratingAIResponse || isSelectionLoading;
   // The working status is the waiting indicator; the input only shows its own while none is up
   const isInputSending = isLoading && !isGeneratingAIResponse;
 

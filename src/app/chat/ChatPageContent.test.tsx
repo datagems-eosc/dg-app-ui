@@ -184,6 +184,42 @@ describe("ChatPageContent – dataset hand-over", () => {
     expect(lastChatProps().selectedDatasets).toEqual([]);
   });
 
+  it("tells Chat the selection is still loading until the lookup answers", async () => {
+    searchParams = new URLSearchParams({ datasets: SEARCHABLE_A });
+    render(<ChatPageContent />);
+    expect(lastChatProps().isSelectionLoading).toBe(true);
+
+    await waitFor(() =>
+      expect(lastChatProps().selectedDatasets).toEqual([SEARCHABLE_A]),
+    );
+    expect(lastChatProps().isSelectionLoading).toBe(false);
+  });
+
+  it("is loading again when going back to an earlier hand-over before the next one answered", async () => {
+    searchParams = new URLSearchParams({ datasets: SEARCHABLE_A });
+    const { rerender } = render(<ChatPageContent />);
+    await waitFor(() => expect(lastChatProps().isSelectionLoading).toBe(false));
+
+    api.queryDatasets.mockReturnValue(new Promise(() => {}));
+    searchParams = new URLSearchParams({ datasets: SEARCHABLE_B });
+    rerender(<ChatPageContent />);
+    searchParams = new URLSearchParams({ datasets: SEARCHABLE_A });
+    rerender(<ChatPageContent />);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(lastChatProps().selectedDatasets).toEqual([]);
+    expect(lastChatProps().isSelectionLoading).toBe(true);
+  });
+
+  it("stops loading when the lookup fails", async () => {
+    api.queryDatasets.mockRejectedValue(new Error("502"));
+    searchParams = new URLSearchParams({ datasets: SEARCHABLE_A });
+    render(<ChatPageContent />);
+
+    await waitFor(() => expect(lastChatProps().selectionNotice).toBeDefined());
+    expect(lastChatProps().isSelectionLoading).toBe(false);
+  });
+
   it("keeps only datasets returned with the search permission, in order, and names them", async () => {
     api.queryDatasets.mockResolvedValue({
       items: [
@@ -337,14 +373,51 @@ describe("ChatPageContent – dataset hand-over", () => {
     expect(api.queryDatasets).toHaveBeenCalledTimes(2);
   });
 
+  it("drops the previous hand-over while the next one is looked up", async () => {
+    searchParams = new URLSearchParams({ datasets: SEARCHABLE_A });
+    const { rerender } = render(<ChatPageContent />);
+    await waitFor(() =>
+      expect(lastChatProps().selectedDatasets).toEqual([SEARCHABLE_A]),
+    );
+
+    api.queryDatasets.mockReturnValueOnce(new Promise(() => {}));
+    searchParams = new URLSearchParams({ datasets: SEARCHABLE_B });
+    rerender(<ChatPageContent />);
+
+    await waitFor(() => expect(lastChatProps().selectedDatasets).toEqual([]));
+    expect(lastChatProps().selectedDatasetNames).toEqual({});
+  });
+
+  it("does not look the same hand-over up again when the session token returns", async () => {
+    searchParams = new URLSearchParams({ datasets: SEARCHABLE_A });
+    const { rerender } = render(<ChatPageContent />);
+    await waitFor(() =>
+      expect(lastChatProps().selectedDatasets).toEqual([SEARCHABLE_A]),
+    );
+    const onChange = lastChatProps().onSelectedDatasetsChange as (
+      ids: string[],
+    ) => void;
+    act(() => onChange([]));
+
+    api.hasToken = false;
+    rerender(<ChatPageContent />);
+    api.hasToken = true;
+    rerender(<ChatPageContent />);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(api.queryDatasets).toHaveBeenCalledTimes(1);
+    expect(lastChatProps().selectedDatasets).toEqual([]);
+  });
+
   it("keeps a selection made in Chat while the address does not change", async () => {
-    render(<ChatPageContent />);
+    const { rerender } = render(<ChatPageContent />);
     const onChange = lastChatProps().onSelectedDatasetsChange as (
       ids: string[],
     ) => void;
     act(() => onChange([SEARCHABLE_A]));
 
     searchParams = new URLSearchParams();
+    rerender(<ChatPageContent />);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(lastChatProps().selectedDatasets).toEqual([SEARCHABLE_A]);
   });
@@ -371,6 +444,46 @@ describe("ChatPageContent – dataset hand-over", () => {
       expect(lastChatProps().selectedDatasets).toEqual([SEARCHABLE_B]),
     );
     expect(api.queryDatasets).not.toHaveBeenCalled();
+  });
+
+  it("reselects only the stored discovery results the Gateway says the user may search", async () => {
+    api.getConversation.mockResolvedValue({
+      datasets: [{ dataset: { id: SEARCHABLE_B } }],
+      messages: [
+        {
+          kind: 1,
+          data: {
+            payload: [
+              { dataset: { id: SEARCHABLE_A } },
+              { dataset: { id: BROWSE_ONLY } },
+              { dataset: { id: NO_PERMISSIONS } },
+            ],
+          },
+        },
+      ],
+    });
+    api.queryDatasets.mockResolvedValue({
+      items: [
+        { id: SEARCHABLE_A, permissions: ["searchdataset"] },
+        { id: BROWSE_ONLY, permissions: ["browsedataset"] },
+        // No dataset grants: the Gateway leaves the key out.
+        { id: NO_PERMISSIONS },
+      ],
+    });
+    params = { conversationId: "conv-2" };
+    render(<ChatPageContent />);
+
+    await waitFor(() =>
+      expect(lastChatProps().selectedDatasets).toEqual([
+        SEARCHABLE_B,
+        SEARCHABLE_A,
+      ]),
+    );
+    expect(api.queryDatasets.mock.calls[0][0].ids).toEqual([
+      SEARCHABLE_A,
+      BROWSE_ONLY,
+      NO_PERMISSIONS,
+    ]);
   });
 
   it("passes ?collection= on as before and sends no lookup", async () => {
@@ -404,5 +517,6 @@ describe("ChatPageContent – dataset hand-over", () => {
     expect(api.queryDatasets).not.toHaveBeenCalled();
     expect(lastChatProps().selectedDatasets).toEqual([]);
     expect(lastChatProps().selectionNotice).toBeUndefined();
+    expect(lastChatProps().isSelectionLoading).toBe(false);
   });
 });
