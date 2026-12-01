@@ -5,7 +5,8 @@ import "react-pdf/dist/Page/AnnotationLayer.css";
 import "react-pdf/dist/Page/TextLayer.css";
 import { Button } from "@ui/Button";
 import { Download } from "lucide-react";
-import { useCallback, useState } from "react";
+import { useRef, useState } from "react";
+import { useResize } from "@/components/ui/folding";
 import type { PdfFilePreviewData } from "@/types/filePreview";
 import FilePreviewMetadata from "./FilePreviewMetadata";
 import styles from "./PdfFilePreview.module.scss";
@@ -24,6 +25,7 @@ export default function PdfFilePreview({
   onDownload,
 }: PdfFilePreviewProps) {
   const [containerWidth, setContainerWidth] = useState<number>(600);
+  const containerRef = useRef<HTMLDivElement>(null);
 
   const { description, keywords, fileUrl, totalPages } = data;
   // profileRaw has no page count, so prefer the count from the loaded document.
@@ -32,12 +34,18 @@ export default function PdfFilePreview({
   const effectivePages = numPages || totalPages;
   const remainingPages = Math.max(0, effectivePages - PREVIEW_PAGE_LIMIT);
 
-  const containerRef = useCallback((node: HTMLDivElement | null) => {
-    if (node) {
-      const width = node.getBoundingClientRect().width;
-      setContainerWidth(width);
-    }
-  }, []);
+  useResize(
+    containerRef,
+    (node) => {
+      const { paddingLeft, paddingRight } = getComputedStyle(node);
+      const width =
+        node.clientWidth -
+        (Number.parseFloat(paddingLeft) || 0) -
+        (Number.parseFloat(paddingRight) || 0);
+      if (width > 0) setContainerWidth(width);
+    },
+    [],
+  );
 
   return (
     <div className={styles.pdfFilePreview}>

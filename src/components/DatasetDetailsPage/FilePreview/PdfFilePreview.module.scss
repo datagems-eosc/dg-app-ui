@@ -10,6 +10,8 @@
     padding: $spacing-lg;
     background: $color-background-secondary;
     overflow-y: auto;
+    // Keep the measured width steady when a vertical scrollbar appears.
+    scrollbar-gutter: stable;
     max-height: 600px;
   }
 

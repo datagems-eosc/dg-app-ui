@@ -306,7 +306,7 @@ export default function ContentCard({
               size="sm"
               aria-label={downloading ? "Downloading file" : "Download file"}
               disabled={downloading}
-              className="gap-1.5"
+              className="gap-1.5 max-lg:h-11 max-sm:w-11 max-sm:px-0"
               onClick={startDownload}
             >
               <Download aria-hidden="true" className="size-4" />
@@ -320,6 +320,7 @@ export default function ContentCard({
               variant="outline"
               size="icon"
               aria-label="Expand preview"
+              className="max-lg:size-11"
               onClick={() => setExtended(true)}
             >
               <Maximize2 aria-hidden="true" className="size-4" />
