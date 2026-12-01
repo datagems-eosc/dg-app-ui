@@ -89,7 +89,6 @@ export default function RcaiChat({
   const completedAssistantMessageIdsRef = useRef<Set<string>>(new Set());
   const isGeneratingRef = useRef(false);
   const hasAssistantOutputStartedRef = useRef(false);
-  const wsUrlRef = useRef<string | null>(null);
   const activeWsIdRef = useRef(0);
   const latestSessionIdRef = useRef(rcaiSessionId);
   const subscribedSessionIdRef = useRef<string | null>(null);
@@ -225,6 +224,7 @@ export default function RcaiChat({
   }, [isGeneratingAIResponse]);
 
   useEffect(() => {
+    // Read the latest token without reloading history on same-account refreshes.
     const token = tokenRef.current;
     const { rcaiSessionId, principalId } = historyScope;
     if (!token || !rcaiSessionId) return;
@@ -348,15 +348,12 @@ export default function RcaiChat({
   }, [historyScope]);
 
   useEffect(() => {
-    const token = tokenRef.current;
-    if (!token || !hasLoadedHistory) return;
+    if (!rcaiToken || !hasLoadedHistory) return;
 
-    const wsUrl = buildRcaiWebSocketUrl(token);
     const existing = rcaiWsRef.current;
 
     if (
       existing &&
-      wsUrlRef.current === wsUrl &&
       (existing.readyState === WebSocket.OPEN ||
         existing.readyState === WebSocket.CONNECTING)
     ) {
@@ -372,7 +369,7 @@ export default function RcaiChat({
       rcaiWsRef.current = null;
     }
 
-    wsUrlRef.current = wsUrl;
+    const wsUrl = buildRcaiWebSocketUrl(rcaiToken);
     activeWsIdRef.current += 1;
     const wsId = activeWsIdRef.current;
 
@@ -656,25 +653,30 @@ export default function RcaiChat({
           logError("RCAI: failed to parse WS message", e);
         }
       };
-
-      return () => {
-        try {
-          ws.onopen = null;
-          ws.onerror = null;
-          ws.onclose = null;
-          ws.onmessage = null;
-          ws.close();
-        } catch {
-          // ignore
-        }
-        if (rcaiWsRef.current === ws) {
-          rcaiWsRef.current = null;
-        }
-      };
     } catch (e) {
       logError("RCAI: WS connect error", e);
       setError("Failed to connect");
     }
+  }, [hasLoadedHistory, rcaiToken]);
+
+  useEffect(() => {
+    if (!hasLoadedHistory) return;
+
+    // The conversation owns the socket across token refreshes.
+    return () => {
+      const ws = rcaiWsRef.current;
+      if (!ws) return;
+      rcaiWsRef.current = null;
+      try {
+        ws.onopen = null;
+        ws.onerror = null;
+        ws.onclose = null;
+        ws.onmessage = null;
+        ws.close();
+      } catch {
+        // ignore
+      }
+    };
   }, [hasLoadedHistory]);
 
   useEffect(() => {
