@@ -62,8 +62,8 @@ const announced = () =>
 
 beforeEach(() => {
   getDatasetRecommendations.mockReset();
-  // Feature status unknown unless a test says otherwise: ask as before.
-  getDatasetFeatures.mockReset().mockResolvedValue(null);
+  // The recommender knows the dataset unless a test says otherwise.
+  getDatasetFeatures.mockReset().mockResolvedValue({ recommendation: true });
   mocks.current = getDatasetRecommendations;
   mocks.hasToken = true;
   mockPush.mockReset();
@@ -129,28 +129,40 @@ describe("DatasetRecommendationsSection — notes", () => {
 describe("DatasetRecommendationsSection — feature status", () => {
   const notKnownNote =
     "Recommendations are not available for this dataset yet.";
+  const failedNote =
+    "Recommendations are not available for this dataset right now.";
 
-  it("does not ask the recommender about a dataset it does not know", async () => {
-    getDatasetFeatures.mockResolvedValue({ recommendation: false });
+  it.each<[string, unknown, string]>([
+    [
+      "says the recommender does not know it",
+      { recommendation: false },
+      notKnownNote,
+    ],
+    [
+      "has no recommendation flag",
+      { profiled: true, packaged: false },
+      failedNote,
+    ],
+    ["cannot be read (refused, failed, no session)", null, failedNote],
+  ])(
+    "does not ask the recommender when the feature status %s",
+    async (_, features, note) => {
+      getDatasetFeatures.mockResolvedValue(features);
 
-    render(<DatasetRecommendationsSection datasetId="d1" />);
+      render(<DatasetRecommendationsSection datasetId="d1" />);
 
-    expect(await screen.findByText(notKnownNote)).toBeInTheDocument();
-    expect(getDatasetFeatures).toHaveBeenCalledWith("d1", withSignal);
-    expect(getDatasetRecommendations).not.toHaveBeenCalled();
-    expect(
-      screen.getByRole("heading", { name: "Recommended datasets" }),
-    ).toBeInTheDocument();
-    expect(screen.queryByTestId("recommendation-placeholder")).toBeNull();
-    expect(announced()).toEqual([notKnownNote]);
-  });
+      expect(await screen.findByText(note)).toBeInTheDocument();
+      expect(getDatasetFeatures).toHaveBeenCalledWith("d1", withSignal);
+      expect(getDatasetRecommendations).not.toHaveBeenCalled();
+      expect(
+        screen.getByRole("heading", { name: "Recommended datasets" }),
+      ).toBeInTheDocument();
+      expect(screen.queryByTestId("recommendation-placeholder")).toBeNull();
+      expect(announced()).toEqual([note]);
+    },
+  );
 
-  it.each<[string, unknown]>([
-    ["says the recommender knows it", { recommendation: true }],
-    ["has no recommendation flag", { profiled: true, packaged: false }],
-    ["cannot be read (refused, failed, no session)", null],
-  ])("asks the recommender when the feature status %s", async (_, features) => {
-    getDatasetFeatures.mockResolvedValue(features);
+  it("asks the recommender when the feature status says it knows the dataset", async () => {
     getDatasetRecommendations.mockResolvedValue(
       datasets({ id: "r1", name: "Alpha Dataset" }),
     );
@@ -206,16 +218,17 @@ describe("DatasetRecommendationsSection — feature status", () => {
 });
 
 describe("DatasetRecommendationsSection — rejected request", () => {
-  it("asks the recommender when the feature status request rejects", async () => {
+  it("does not ask the recommender when the feature status request rejects", async () => {
     getDatasetFeatures.mockRejectedValue(new Error("boom"));
-    getDatasetRecommendations.mockResolvedValue(
-      datasets({ id: "r1", name: "Alpha Dataset" }),
-    );
 
     render(<DatasetRecommendationsSection datasetId="d1" />);
 
-    expect(await screen.findByText("Alpha Dataset")).toBeInTheDocument();
-    expect(getDatasetRecommendations).toHaveBeenCalledWith("d1", withSignal);
+    expect(
+      await screen.findByText(
+        "Recommendations are not available for this dataset right now.",
+      ),
+    ).toBeInTheDocument();
+    expect(getDatasetRecommendations).not.toHaveBeenCalled();
   });
 
   it("shows the not-available note when the recommendations request rejects", async () => {
@@ -350,7 +363,7 @@ describe("DatasetRecommendationsSection — cancellation", () => {
   it("cancels the previous dataset's feature status read on a dataset change", async () => {
     getDatasetFeatures
       .mockReturnValueOnce(new Promise(() => {}))
-      .mockResolvedValueOnce(null);
+      .mockResolvedValueOnce({ recommendation: true });
     getDatasetRecommendations.mockReturnValue(pending().promise);
 
     const { rerender } = render(

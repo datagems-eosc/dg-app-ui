@@ -11,9 +11,10 @@ type Request = Api["getDatasetRecommendations"];
  * The recommendations for a dataset, or null while they load (including
  * while the session has no token yet).
  *
- * The dataset's feature status is read first: when it says the recommender
- * does not know the dataset, the recommender is not asked. Any other status,
- * or none (refused, failed, missing), leads to the request as before.
+ * The dataset's feature status is read first, and the recommender is asked
+ * only when it says the recommender knows the dataset. A status that says it
+ * does not ends as not known; one that has no recommendation flag or cannot be
+ * read (refused, failed) ends as failed. Neither sends a recommend request.
  *
  * A refreshed session token is no reason to ask again, with one exception: an
  * expired token is refused like a dataset the user cannot open, so after a
@@ -66,6 +67,7 @@ export function useDatasetRecommendations(
       );
       if (signal.aborted) return null;
       if (features?.recommendation === false) return { status: "notKnown" };
+      if (features?.recommendation !== true) return { status: "failed" };
       return send(datasetId, { signal }).catch(
         () => ({ status: "failed" }) as const,
       );
