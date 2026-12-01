@@ -1,6 +1,7 @@
 "use client";
 
 import { Tooltip } from "@ui/Tooltip";
+import { useLayoutEffect } from "react";
 import { cutMiddle } from "@/lib/datasetOverview";
 import { cn } from "@/lib/utils";
 import { rulerClass, useShortenedText } from "./folding";
@@ -8,6 +9,7 @@ import { rulerClass, useShortenedText } from "./folding";
 interface ShortenedNameProps {
   name: string;
   className?: string;
+  onCutChange?: (cut: boolean) => void;
 }
 
 /**
@@ -15,10 +17,16 @@ interface ShortenedNameProps {
  * does not fit loses its middle, so its start and extension stay; the whole
  * name stays in the tooltip and is what assistive technology reads.
  */
-export function ShortenedName({ name, className }: ShortenedNameProps) {
+export function ShortenedName({
+  name,
+  className,
+  onCutChange,
+}: ShortenedNameProps) {
   const { box, ruler, shown } = useShortenedText(name, cutMiddle);
 
   const cut = shown !== name;
+  useLayoutEffect(() => onCutChange?.(cut), [cut, onCutChange]);
+
   return (
     <span ref={box} className={cn("relative block min-w-0", className)}>
       <span ref={ruler} aria-hidden="true" className={rulerClass} />

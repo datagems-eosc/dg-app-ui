@@ -247,8 +247,12 @@ export function ContentRail({
 /** Narrow screens: a picker above the card, with previous and next. */
 export function ContentPicker({
   className,
+  onNameCutChange,
   ...props
-}: NavigationProps & { className?: string }) {
+}: NavigationProps & {
+  className?: string;
+  onNameCutChange?: (cut: boolean) => void;
+}) {
   const { items, noun } = props.contents;
   const panelId = useId();
   const [open, setOpen] = useState(false);
@@ -315,7 +319,12 @@ export function ContentPicker({
             />
           )}
           <span className="min-w-0 flex-1">
-            {selected && <ShortenedName name={selected.name} />}
+            {selected && (
+              <ShortenedName
+                name={selected.name}
+                onCutChange={onNameCutChange}
+              />
+            )}
           </span>
           <span className="shrink-0 text-gray-650">
             {index + 1} of {items.length}

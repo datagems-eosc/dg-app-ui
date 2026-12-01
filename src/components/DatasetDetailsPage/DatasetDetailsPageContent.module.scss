@@ -51,6 +51,10 @@
   &__backButton {
     @include button-base;
 
+    @media (width < $breakpoint-lg) {
+      min-height: 44px;
+    }
+
     @media (max-width: $breakpoint-sm - 1px) {
       width: 100%;
       justify-content: center;

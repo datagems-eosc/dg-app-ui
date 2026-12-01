@@ -3,6 +3,7 @@
 import { Button } from "@ui/Button";
 import { FoldedChipList } from "@ui/FoldedChipList";
 import { FoldedText } from "@ui/FoldedText";
+import { foldToggleClass } from "@ui/folding";
 import { ShortenedName } from "@ui/ShortenedName";
 import { Download, Maximize2 } from "lucide-react";
 import dynamic from "next/dynamic";
@@ -49,6 +50,7 @@ interface ContentCardProps {
    * the card keeps the name for assistive technology only.
    */
   namedAbove?: boolean;
+  pickerNameCut?: boolean;
 }
 
 const count = (value: number, one: string) =>
@@ -126,8 +128,13 @@ export default function ContentCard({
   principalId,
   canDownload,
   namedAbove = false,
+  pickerNameCut = false,
 }: ContentCardProps) {
   const id = useId();
+  const [headingNameCut, setHeadingNameCut] = useState(false);
+  const [nameOpen, setNameOpen] = useState(false);
+  const nameCut = namedAbove ? pickerNameCut : headingNameCut;
+  const showFullName = nameCut && nameOpen;
   const tabular =
     item.entry?.data.type === "tabular" ? item.entry.data : undefined;
   // The Download button's evidence: an explicit grant and a known principal.
@@ -216,7 +223,12 @@ export default function ContentCard({
       return <StateMessage>{`No preview for this ${item.kind}`}</StateMessage>;
     if (item.previewLimit) {
       const action = startDownload && (
-        <Button variant="outline" size="sm" onClick={startDownload}>
+        <Button
+          variant="outline"
+          size="sm"
+          className="max-lg:h-11"
+          onClick={startDownload}
+        >
           Download
         </Button>
       );
@@ -246,7 +258,12 @@ export default function ContentCard({
       return (
         <StateMessage
           action={
-            <Button variant="outline" size="sm" onClick={preview.retry}>
+            <Button
+              variant="outline"
+              size="sm"
+              className="max-lg:h-11"
+              onClick={preview.retry}
+            >
               Try again
             </Button>
           }
@@ -277,10 +294,24 @@ export default function ContentCard({
             id={`${id}-name`}
             className={cn(
               "text-base leading-6 font-semibold text-gray-750",
-              namedAbove && "@max-4xl/contents:sr-only",
+              namedAbove && !showFullName && "@max-4xl/contents:sr-only",
             )}
           >
-            <ShortenedName name={item.name} />
+            <ShortenedName
+              name={item.name}
+              onCutChange={namedAbove ? undefined : setHeadingNameCut}
+              // Keep measuring the available width while the full name is open.
+              className={
+                showFullName
+                  ? "@max-4xl/contents:invisible @max-4xl/contents:h-0 @max-4xl/contents:overflow-hidden"
+                  : undefined
+              }
+            />
+            {showFullName && (
+              <span className="[overflow-wrap:anywhere] @4xl/contents:hidden">
+                {item.name}
+              </span>
+            )}
           </h3>
           {item.parentName && (
             <div className="flex min-w-0 gap-1 text-sm leading-5 text-gray-650">
@@ -288,10 +319,25 @@ export default function ContentCard({
               <ShortenedName name={item.parentName} className="flex-1" />
             </div>
           )}
-          {facts.length > 0 && (
-            <p className="text-sm leading-5 text-gray-650">
-              {facts.join(" · ")}
-            </p>
+          {(facts.length > 0 || nameCut) && (
+            <div className="flex flex-wrap items-center gap-x-3 text-sm leading-5 text-gray-650">
+              {facts.length > 0 && <p>{facts.join(" · ")}</p>}
+              {nameCut && (
+                <button
+                  type="button"
+                  aria-expanded={showFullName}
+                  aria-controls={`${id}-name`}
+                  onClick={() => setNameOpen(!nameOpen)}
+                  className={cn(
+                    foldToggleClass,
+                    // The touch area grows to 44 px without making the facts line taller.
+                    "rounded-sm font-medium underline underline-offset-4 hover:opacity-80 max-lg:after:-inset-y-3 @4xl/contents:hidden",
+                  )}
+                >
+                  {showFullName ? "Hide name" : "Full name"}
+                </button>
+              )}
+            </div>
           )}
           {original.status === "error" && (
             <p role="alert" className="mt-1 text-sm text-red-550">

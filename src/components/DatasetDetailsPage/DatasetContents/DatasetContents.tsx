@@ -46,6 +46,7 @@ export default function DatasetContents({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // The tab stays across selections; a selection without it shows its first.
   const [tab, setTab] = useState<ContentTab>("summary");
+  const [pickerNameCut, setPickerNameCut] = useState(false);
   const { items } = contents;
   const selected = items.find((item) => item.id === selectedId) ?? items[0];
   const several = items.length > 1;
@@ -94,7 +95,11 @@ export default function DatasetContents({
         >
           <div className="flex min-w-0 flex-col gap-3 @4xl/contents:gap-6">
             {several && (
-              <ContentPicker {...navigation} className="@4xl/contents:hidden" />
+              <ContentPicker
+                {...navigation}
+                className="@4xl/contents:hidden"
+                onNameCutChange={setPickerNameCut}
+              />
             )}
             <ContentCard
               key={selected.id}
@@ -107,6 +112,7 @@ export default function DatasetContents({
               principalId={principalId}
               canDownload={canDownload}
               namedAbove={several}
+              pickerNameCut={pickerNameCut}
             />
             <OtherSummaries summaries={contents.unlinked} />
           </div>
