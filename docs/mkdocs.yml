@@ -26,11 +26,11 @@ nav:
   - Setup & Monitoring:
       - Security: security.md
       #- Automations: automations.md
+      - Configuration: configuration.md
       - Deployment: deployment.md
       - Code Quality: code-quality.md
       - Quality Assurance:
         - Login in Tests: CypressLogin.md
-    #- Configuration: configuration.md
     #- Logging & Accounting: logging.md
   - License: 
     - License: licence.md
@@ -53,6 +53,7 @@ theme:
     - navigation.top
 
 extra_css:
+  - stylesheets/mkdocsoad.css
   - stylesheets/custom-footer.css
 
 plugins:
