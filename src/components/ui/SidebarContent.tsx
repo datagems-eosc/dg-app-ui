@@ -1,5 +1,6 @@
 "use client";
 import {
+  Activity,
   Bot,
   Calculator,
   CloudSun,
@@ -59,6 +60,12 @@ const menuItems = [
     label: "Favourites",
     href: APP_ROUTES.COLLECTIONS.FAVORITES,
     icon: Star,
+  },
+  {
+    id: "profiler",
+    label: "Profiler",
+    href: APP_ROUTES.PROFILER,
+    icon: Activity,
   },
 ];
 
@@ -139,6 +146,7 @@ export function SidebarContent({
     menuItems[1],
     askAQuestionItem,
     menuItems[2],
+    menuItems[3],
   ];
 
   return (
