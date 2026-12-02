@@ -1103,10 +1103,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#optional-integration-settings" class="md-nav__link">
+  <a href="#user-group-lookup" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Optional integration settings
+        User-group lookup
       
     </span>
   </a>
@@ -1514,10 +1514,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#optional-integration-settings" class="md-nav__link">
+  <a href="#user-group-lookup" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Optional integration settings
+        User-group lookup
       
     </span>
   </a>
@@ -1759,31 +1759,9 @@ does not clear a browser's saved choices.</p>
 <p>Flags control UI rollout, not authorization. Gateway permissions remain
 authoritative for access and operations. A dataset override does not grant access
 to that dataset.</p>
-<h2 id="optional-integration-settings">Optional integration settings<a class="headerlink" href="#optional-integration-settings" title="Permanent link">&para;</a></h2>
-<table>
-<thead>
-<tr>
-<th>Public variable</th>
-<th>Use and fallback</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>PUBLIC_USER_GROUPS_ENDPOINT</code></td>
-<td>User-group lookup path. Fallback: <code>/user/group/query</code>.</td>
-</tr>
-<tr>
-<td><code>PUBLIC_RCAI_BACKEND_URL</code></td>
-<td>HTTP address for flows using the RCAI client. Fallback: <code>http://localhost:8000</code>.</td>
-</tr>
-<tr>
-<td><code>PUBLIC_RCAI_BACKEND_WEBSOCKET_URL</code></td>
-<td>WebSocket address for flows using the RCAI client. Fallback: <code>ws://localhost:8000</code>.</td>
-</tr>
-</tbody>
-</table>
-<p>Set RCAI addresses only for deployments that use those flows. Localhost fallbacks
-do not establish that an RCAI service is available to a deployed browser.</p>
+<h2 id="user-group-lookup">User-group lookup<a class="headerlink" href="#user-group-lookup" title="Permanent link">&para;</a></h2>
+<p><code>PUBLIC_USER_GROUPS_ENDPOINT</code> sets the user-group lookup path. Its fallback is
+<code>/user/group/query</code>.</p>
 
 
 
