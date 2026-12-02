@@ -39,3 +39,23 @@ export const profiledDatasets: ProfiledDataset[] = [
 export function getProfiledDatasets(): ProfiledDataset[] {
   return profiledDatasets;
 }
+
+export interface ProfilerRegistryEntry {
+  /**
+   * When true, the view fetches this dataset's live profile from the Gateway
+   * and overlays the real coverage onto `fallback`. When false (e.g. a dataset
+   * that is not onboarded yet), only the static `fallback` is shown.
+   */
+  live: boolean;
+  fallback: ProfiledDataset;
+}
+
+/**
+ * The datasets the view tries to show, each with a static fallback used while
+ * the live profile loads or when it cannot be read. NOA is already onboarded
+ * and profiled, so it is fetched live; EMY is not onboarded yet.
+ */
+export const profilerRegistry: ProfilerRegistryEntry[] = [
+  { live: true, fallback: profiledDatasets[0] },
+  { live: false, fallback: profiledDatasets[1] },
+];
