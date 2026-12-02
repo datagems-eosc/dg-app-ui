@@ -117,13 +117,7 @@ Flags control UI rollout, not authorization. Gateway permissions remain
 authoritative for access and operations. A dataset override does not grant access
 to that dataset.
 
-## Optional integration settings
+## User-group lookup
 
-| Public variable | Use and fallback |
-| --- | --- |
-| `PUBLIC_USER_GROUPS_ENDPOINT` | User-group lookup path. Fallback: `/user/group/query`. |
-| `PUBLIC_RCAI_BACKEND_URL` | HTTP address for flows using the RCAI client. Fallback: `http://localhost:8000`. |
-| `PUBLIC_RCAI_BACKEND_WEBSOCKET_URL` | WebSocket address for flows using the RCAI client. Fallback: `ws://localhost:8000`. |
-
-Set RCAI addresses only for deployments that use those flows. Localhost fallbacks
-do not establish that an RCAI service is available to a deployed browser.
+`PUBLIC_USER_GROUPS_ENDPOINT` sets the user-group lookup path. Its fallback is
+`/user/group/query`.

@@ -55,8 +55,6 @@ the built base path or compiled feature-flag defaults requires a new image.
 - **DataGEMS AAI / Keycloak:** the configured realm and registered public client
   provide sign-in. The UI server needs access to the issuer's authentication
   endpoints, and the browser must be able to follow the sign-in redirects.
-- **RCAI services, when enabled:** flows using the RCAI client need their HTTP
-  and WebSocket addresses. They are separate from the Gateway configuration.
 
 Starting the UI container does not start these services. A successful UI health
 check does not verify their availability or a user's permissions.
