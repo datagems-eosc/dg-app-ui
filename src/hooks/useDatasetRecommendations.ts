@@ -4,29 +4,16 @@ import { useEffect, useRef, useState } from "react";
 import { useApi } from "@/hooks/useApi";
 import type { DatasetRecommendationsResult } from "@/lib/datasetRecommendations";
 
-/** What one round of requests ends with. */
 type Answer = {
   datasetId: string;
   result: DatasetRecommendationsResult;
-  // Set when an expired session token may have caused the result.
   retryOnNewToken: boolean;
-  // The token the deciding request was sent with.
   token: string | undefined;
 };
 
 /**
  * The recommendations for a dataset, or null while they load (including
  * while the session has no token yet).
- *
- * The dataset's feature status is read first, and the recommender is asked
- * only when it says the recommender knows the dataset. A status that says it
- * does not ends as not known; one that has no recommendation flag or cannot be
- * read (refused, failed) ends as failed. Neither sends a recommend request.
- *
- * A refreshed session token is no reason to ask again, with one exception: an
- * expired token is refused like a dataset the user cannot open, so after a
- * no-access answer, or a feature status that could not be read, each newer
- * token gets one try.
  */
 export function useDatasetRecommendations(
   datasetId: string,
@@ -45,14 +32,9 @@ export function useDatasetRecommendations(
       token,
     };
   });
-  // Kept with the dataset it answers, so an answer never shows on another
-  // dataset's page. The adapters stay stable across token refreshes, so the
-  // answer keeps the token that actually sent the deciding request.
   const [answer, setAnswer] = useState<Answer | null>(null);
 
   const current = answer?.datasetId === datasetId ? answer : null;
-  // An answer that an expired token may have caused is final only when the
-  // token in use now got it.
   const needsRequest =
     current === null || (current.retryOnNewToken && current.token !== token);
 
@@ -78,8 +60,6 @@ export function useDatasetRecommendations(
         () => null,
       );
       if (signal.aborted) return null;
-      // Ask only on a confirmed `true`; retry only a status that could not be
-      // read.
       if (features?.recommendation !== true) {
         return {
           datasetId,

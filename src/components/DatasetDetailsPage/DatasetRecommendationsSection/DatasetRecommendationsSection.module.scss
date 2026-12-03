@@ -18,8 +18,6 @@ $chip-sm-height: 32px;
     row-gap: $spacing-xs;
   }
 
-  // At the right end of the heading's row; when it wraps on narrow screens it
-  // stays right-aligned on its own line.
   &__status {
     min-width: 0;
     margin-left: auto;

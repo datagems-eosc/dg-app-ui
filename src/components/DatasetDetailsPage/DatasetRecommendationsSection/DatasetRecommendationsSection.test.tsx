@@ -75,7 +75,6 @@ const expectSkeletonHidden = () => {
 
 beforeEach(() => {
   getDatasetRecommendations.mockReset();
-  // The recommender knows the dataset unless a test says otherwise.
   getDatasetFeatures.mockReset().mockResolvedValue({ recommendation: true });
   mocks.hasToken = true;
   mocks.token = "first";
@@ -581,7 +580,6 @@ describe("DatasetRecommendationsSection — session token refresh", () => {
     expect(announced()).toEqual([note]);
   });
 
-  // An expired token also fails the feature status read, which runs first.
   it("reads the feature status once more with a refreshed token after it could not be read", async () => {
     getDatasetFeatures.mockResolvedValueOnce(null);
     getDatasetRecommendations.mockResolvedValue(
@@ -603,8 +601,6 @@ describe("DatasetRecommendationsSection — session token refresh", () => {
     rerender(<DatasetRecommendationsSection datasetId="d1" />);
     await act(async () => {});
 
-    // The note stays, without visible placeholders, while the newer token is
-    // tried.
     expect(getDatasetFeatures).toHaveBeenCalledTimes(2);
     expect(getDatasetFeatures).toHaveBeenLastCalledWith("d1", withSignal);
     expect(announced()).toEqual([FAILED_NOTE]);
@@ -679,7 +675,6 @@ describe("DatasetRecommendationsSection — session token refresh", () => {
     expect(getDatasetFeatures).toHaveBeenCalledTimes(1);
   });
 
-  // Only a status that could not be read may come from an expired token.
   it.each<[string, unknown, string]>([
     [
       "says the recommender does not know it",
