@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import SelectedDatasetsPanel from "./SelectedDatasetsPanel";
 
@@ -34,5 +35,29 @@ describe("SelectedDatasetsPanel – notice", () => {
     );
 
     expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  });
+});
+
+describe("SelectedDatasetsPanel – close button", () => {
+  it("is named for screen readers and shows no tooltip", async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(
+      <SelectedDatasetsPanel
+        selectedDatasetIds={[]}
+        datasets={[]}
+        onRemoveDataset={vi.fn()}
+        onClose={onClose}
+      />,
+    );
+
+    const close = screen.getByRole("button", { name: "Close panel" });
+    await user.hover(close);
+    // Longer than the tooltip delay the button used to have.
+    await new Promise((resolve) => setTimeout(resolve, 400));
+
+    expect(screen.queryByText("Close panel")).not.toBeInTheDocument();
+    await user.click(close);
+    expect(onClose).toHaveBeenCalledOnce();
   });
 });
