@@ -6,6 +6,8 @@ import Chat from "@/components/Chat";
 import DashboardLayout from "@/components/DashboardLayout";
 import ProtectedPage from "@/components/ProtectedPage";
 import { useApi } from "@/hooks/useApi";
+import { useHandedOverSelection } from "@/hooks/useHandedOverSelection";
+import { reopenedSelectionIds } from "@/lib/chatSelection/stored";
 import { handoffStore } from "@/lib/intentRouting/handoffStore";
 import { logError } from "@/lib/logger";
 
@@ -39,7 +41,13 @@ export interface ConversationMessage {
             };
           }>;
         }
-      | Array<{ dataset?: { id?: string; code?: string; name?: string } }>;
+      | Array<{
+          dataset?: {
+            id?: string;
+            code?: string;
+            name?: string;
+          };
+        }>;
     version: string;
   };
   createdAt: string;
@@ -60,6 +68,8 @@ export function ChatPageContent({
   forcedCollectionId,
   forcedDatasetIds,
 }: ChatPageContentProps) {
+  const params = useParams();
+  const searchParams = useSearchParams();
   const [selectedDatasets, setSelectedDatasets] = useState<string[]>(
     forcedDatasetIds ?? [],
   );
@@ -72,8 +82,6 @@ export function ChatPageContent({
   const [initialCollectionId, setInitialCollectionId] = useState<string | null>(
     null,
   );
-  const params = useParams();
-  const searchParams = useSearchParams();
   const isInitializedRef = useRef(false);
   const lastConversationIdRef = useRef<string | null>(null);
   // A Home question handoff (UI #352) applies only to a new general chat.
@@ -85,6 +93,11 @@ export function ChatPageContent({
     return handoff?.intent === "question"
       ? { id, originalQuery: handoff.originalQuery }
       : undefined;
+  });
+
+  const handover = useHandedOverSelection(searchParams, {
+    enabled: !forcedDatasetIds && !params?.conversationId,
+    onSelect: setSelectedDatasets,
   });
 
   useEffect(() => {
@@ -127,28 +140,14 @@ export function ChatPageContent({
             .filter((id: string | undefined) => typeof id === "string");
         }
 
-        if (Array.isArray(data.messages)) {
-          (data.messages as ConversationMessage[]).forEach((msg) => {
-            if (msg.data && Array.isArray(msg.data.payload)) {
-              (msg.data.payload as unknown[]).forEach((item) => {
-                if (
-                  typeof item === "object" &&
-                  item !== null &&
-                  "dataset" in item &&
-                  (item as { dataset?: { id?: string } }).dataset?.id &&
-                  !datasetIds.includes(
-                    (item as { dataset: { id: string } }).dataset.id,
-                  )
-                ) {
-                  datasetIds.push(
-                    (item as { dataset: { id: string } }).dataset.id,
-                  );
-                }
-              });
-            }
-          });
-        }
-        setSelectedDatasets(forcedDatasetIds ?? datasetIds);
+        setSelectedDatasets(
+          forcedDatasetIds ??
+            (await reopenedSelectionIds(
+              api,
+              datasetIds,
+              Array.isArray(data.messages) ? data.messages : [],
+            )),
+        );
       };
       fetchHistory();
     } else if (!id && conversationId !== null) {
@@ -210,6 +209,9 @@ export function ChatPageContent({
   const chat = (
     <Chat
       selectedDatasets={selectedDatasets}
+      selectedDatasetNames={handover.names}
+      selectionNotice={handover.notice}
+      isSelectionLoading={handover.isLoading}
       onSelectedDatasetsChange={(datasets) => {
         setSelectedDatasets(forcedDatasetIds ?? datasets);
       }}

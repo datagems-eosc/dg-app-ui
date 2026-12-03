@@ -8,6 +8,7 @@ import DashboardLayout from "@/components/DashboardLayout";
 import { useCollections } from "@/contexts/CollectionsContext";
 import { useDataset } from "@/contexts/DatasetContext";
 import { mockDatasets } from "@/data/dataset";
+import { chatUrlForDatasets } from "@/lib/chatSelection/handover";
 import { getNavigationUrl } from "@/lib/utils";
 
 export default function FavoritesPage() {
@@ -19,21 +20,12 @@ export default function FavoritesPage() {
     useState(false);
   const router = useRouter();
 
-  // On mount: clear any previous chat selection as this is not the chat page
   useEffect(() => {
-    localStorage.removeItem("chatSelectedDatasets");
     setIsLoaded(true); // Mark as loaded
   }, []);
 
-  // Do not persist selections by default on this page
-
   const handleChatWithData = () => {
-    // Persist only when user explicitly opts to chat
-    localStorage.setItem(
-      "chatSelectedDatasets",
-      JSON.stringify(selectedDatasets),
-    );
-    router.push(getNavigationUrl("/chat"));
+    router.push(getNavigationUrl(chatUrlForDatasets(selectedDatasets)));
   };
 
   const handleReopenSidebar = () => {

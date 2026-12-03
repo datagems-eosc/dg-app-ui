@@ -21,6 +21,11 @@ export interface Dataset {
   fieldOfScience?: string[];
   keywords?: string[];
   url?: string;
+  /**
+   * The caller's own grant names (e.g. `searchdataset`), for the caller's own
+   * controls such as Select for chat. Never a publication claim.
+   */
+  permissions?: string[];
 }
 
 /**

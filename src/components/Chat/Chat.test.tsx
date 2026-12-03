@@ -6,7 +6,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import type React from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const push = vi.fn();
 const router = { push, replace: vi.fn() };
@@ -87,7 +87,7 @@ vi.mock("@ui/chat/ChatMessages", () => ({
       id: string;
       content: string;
       recommendations?: string[];
-      datasetProposal?: unknown[];
+      datasetProposal?: { id: string; title: string }[];
     }[];
     pendingStep?: string;
     onDatasetProposalConfirm?: (id: string) => void;
@@ -100,6 +100,9 @@ vi.mock("@ui/chat/ChatMessages", () => ({
             <span key={r}>Suggestion: {r}</span>
           ))}
           {m.recommendations ? <span>Suggestions settled</span> : null}
+          {m.datasetProposal?.map((d) => (
+            <span key={d.id}>Proposed: {d.title}</span>
+          ))}
           {m.datasetProposal ? (
             <button
               type="button"
@@ -114,7 +117,10 @@ vi.mock("@ui/chat/ChatMessages", () => ({
     </ul>
   ),
 }));
-vi.mock("@ui/chat/ChatInitialView", () => ({ default: () => null }));
+vi.mock("@ui/chat/ChatInitialView", () => ({
+  default: ({ hasSelectedDatasets }: { hasSelectedDatasets?: boolean }) =>
+    hasSelectedDatasets ? <p>Empty view with datasets</p> : null,
+}));
 vi.mock("@ui/chat/ChatMessagesSkeleton", () => ({
   ChatMessagesSkeleton: () => null,
 }));
@@ -123,16 +129,32 @@ vi.mock("../SelectedDatasetsPanel", () => ({
   default: ({
     selectedDatasetIds,
     datasets,
+    selectedDatasetNamesMap = {},
+    notice,
   }: {
     selectedDatasetIds: string[];
     datasets: { id: string; name?: string; title?: string }[];
+    selectedDatasetNamesMap?: Record<string, string>;
+    notice?: React.ReactNode;
   }) => (
-    <ul aria-label="Selected datasets panel">
-      {selectedDatasetIds.map((id) => {
-        const found = datasets.find((d) => d.id === id);
-        return <li key={id}>{found ? `Details: ${id}` : `Missing: ${id}`}</li>;
-      })}
-    </ul>
+    <>
+      {/* The notice in a status region, as in the real panel; the mock
+          leaves the region out without a notice, so tests can tell. */}
+      {notice == null ? null : <div role="status">{notice}</div>}
+      <ul aria-label="Selected datasets panel">
+        {selectedDatasetIds.map((id) => {
+          const found = datasets.find((d) => d.id === id);
+          return (
+            <li key={id}>
+              {found ? `Details: ${id}` : `Missing: ${id}`}
+              {selectedDatasetNamesMap[id]
+                ? ` Named: ${selectedDatasetNamesMap[id]}`
+                : null}
+            </li>
+          );
+        })}
+      </ul>
+    </>
   ),
 }));
 vi.mock("../AddDatasetsModal", () => ({ default: () => null }));
@@ -141,7 +163,16 @@ import { handoffStore } from "@/lib/intentRouting/handoffStore";
 import Chat from "./Chat";
 
 const crossDatasetResult = {
-  result: [{ dataset: { id: "ds-1", code: "c", name: "Basel weather" } }],
+  result: [
+    {
+      dataset: {
+        id: "ds-1",
+        code: "c",
+        name: "Basel weather",
+        permissions: ["searchdataset"],
+      },
+    },
+  ],
 };
 
 const renderChat = (props: Partial<React.ComponentProps<typeof Chat>> = {}) =>
@@ -195,6 +226,81 @@ describe("Chat – first question without datasets", () => {
         "This dataset looks relevant to your question. Use it to answer?",
       ),
     ).toBeInTheDocument();
+  });
+
+  const ask = async (text = "average rainfall in Basel") => {
+    fireEvent.change(screen.getByLabelText("Message"), {
+      target: { value: text },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    });
+  };
+
+  it("asks discovery for the caller's search grant on each proposed dataset", async () => {
+    renderChat();
+    await ask();
+
+    await waitFor(() => expect(api.searchCrossDataset).toHaveBeenCalled());
+    const fields: string[] =
+      api.searchCrossDataset.mock.calls[0][0].project.fields;
+    expect(fields).toContain("dataset.permissions.searchDataset");
+    expect(fields.filter((f) => f.includes("permissions"))).toEqual([
+      "dataset.permissions.searchDataset",
+    ]);
+  });
+
+  it("proposes and selects only the datasets the user may search", async () => {
+    const onSelectedDatasetsChange = vi.fn();
+    api.searchCrossDataset.mockResolvedValue({
+      result: [
+        {
+          dataset: {
+            id: "ds-browse",
+            name: "Browse only",
+            permissions: ["browsedataset"],
+          },
+        },
+        {
+          dataset: {
+            id: "ds-1",
+            name: "Basel weather",
+            permissions: ["searchdataset"],
+          },
+        },
+        { dataset: { id: "ds-none", name: "No grant data" } },
+      ],
+    });
+    renderChat({ onSelectedDatasetsChange });
+    await ask();
+
+    expect(await screen.findByText("Proposed: Basel weather")).toBeVisible();
+    expect(screen.queryByText("Proposed: Browse only")).toBeNull();
+    expect(screen.queryByText("Proposed: No grant data")).toBeNull();
+    expect(onSelectedDatasetsChange).toHaveBeenLastCalledWith(["ds-1"]);
+  });
+
+  it("says no datasets were found when none of them may be searched", async () => {
+    api.searchCrossDataset.mockResolvedValue({
+      result: [
+        {
+          dataset: {
+            id: "ds-browse",
+            name: "Browse only",
+            permissions: ["browsedataset"],
+          },
+        },
+      ],
+    });
+    renderChat();
+    await ask();
+
+    expect(
+      await screen.findByText("No datasets found for your query."),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Use these datasets" }),
+    ).toBeNull();
   });
 });
 
@@ -617,4 +723,89 @@ describe("Chat – collection selection", () => {
       expect(onSelectedDatasetsChange).toHaveBeenCalledWith(["ds-a", "ds-b"]),
     );
   });
+});
+
+describe("Chat – handed-over selection", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.matchMedia = vi.fn().mockReturnValue({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+    api.queryDatasets = vi.fn().mockReturnValue(new Promise(() => {}));
+  });
+
+  it("names the handed-over datasets in the panel before their details load", () => {
+    renderChat({
+      selectedDatasets: ["ds-a"],
+      selectedDatasetNames: { "ds-a": "Air quality" },
+    });
+
+    expect(
+      screen.getByText("Missing: ds-a Named: Air quality"),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the hand-over notice in the panel", () => {
+    renderChat({
+      selectionNotice: "The selected datasets could not be loaded.",
+    });
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "The selected datasets could not be loaded.",
+    );
+  });
+
+  it("shows no notice without one", () => {
+    renderChat();
+
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  describe("on a screen where the panel starts closed", () => {
+    const width = window.innerWidth;
+    beforeEach(() => {
+      window.innerWidth = 800;
+    });
+    afterEach(() => {
+      window.innerWidth = width;
+    });
+
+    it("opens the panel to show the hand-over notice", () => {
+      renderChat({ selectionNotice: "2 datasets were removed." });
+
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "2 datasets were removed.",
+      );
+    });
+
+    it("keeps the panel closed without a notice", () => {
+      renderChat({ selectedDatasets: ["ds-a"] });
+
+      expect(
+        screen.queryByRole("list", { name: "Selected datasets panel" }),
+      ).not.toBeInTheDocument();
+    });
+  });
+
+  it("locks the input while the handed-over selection loads", () => {
+    renderChat({ isSelectionLoading: true });
+
+    expect(screen.getByText("Input locked")).toBeInTheDocument();
+  });
+
+  it.each([
+    [["ds-a"], true],
+    [[], false],
+  ])(
+    "with selection %j the empty view mentions datasets: %s",
+    (selectedDatasets, shown) => {
+      renderChat({ selectedDatasets });
+
+      expect(screen.queryByText("Empty view with datasets") !== null).toBe(
+        shown,
+      );
+    },
+  );
 });

@@ -75,4 +75,92 @@ describe("DatasetCard", () => {
     expect(screen.getByText("Math")).toBeInTheDocument();
     expect(screen.queryByText("Weather")).toBeNull();
   });
+
+  describe("Select for chat", () => {
+    const reason = "You can't search this dataset, so it can't be used in chat";
+
+    it("enables Select without a disabled reason", async () => {
+      const user = userEvent.setup();
+      const onSelect = vi.fn();
+      render(
+        <DatasetCard {...defaultProps} showSelectButton onSelect={onSelect} />,
+      );
+
+      await user.click(screen.getByRole("button", { name: "Select" }));
+
+      expect(onSelect).toHaveBeenCalledWith(true);
+    });
+
+    it("disables Select with the reason as its accessible description", async () => {
+      const user = userEvent.setup();
+      const onSelect = vi.fn();
+      render(
+        <DatasetCard
+          {...defaultProps}
+          showSelectButton
+          onSelect={onSelect}
+          selectDisabledReason={reason}
+        />,
+      );
+
+      const select = screen.getByRole("button", { name: "Select" });
+      expect(select).toBeDisabled();
+      expect(select).toHaveAccessibleDescription(reason);
+      await user.click(select);
+      expect(onSelect).not.toHaveBeenCalled();
+    });
+
+    it("shows the reason as a tooltip on hover", async () => {
+      const user = userEvent.setup();
+      render(
+        <DatasetCard
+          {...defaultProps}
+          showSelectButton
+          selectDisabledReason={reason}
+        />,
+      );
+
+      await user.hover(screen.getByTestId("select-disabled-reason"));
+
+      expect(
+        await screen.findByText(reason, { selector: "div" }),
+      ).toBeVisible();
+    });
+
+    it("does not open the dataset when the disabled Select is tapped", async () => {
+      const user = userEvent.setup();
+      const onClick = vi.fn();
+      render(
+        <DatasetCard
+          {...defaultProps}
+          onClick={onClick}
+          showSelectButton
+          onSelect={vi.fn()}
+          selectDisabledReason={reason}
+        />,
+      );
+
+      await user.click(screen.getByTestId("select-disabled-reason"));
+
+      expect(onClick).not.toHaveBeenCalled();
+    });
+
+    it("keeps Deselect available for a dataset that is already selected", async () => {
+      const user = userEvent.setup();
+      const onSelect = vi.fn();
+      render(
+        <DatasetCard
+          {...defaultProps}
+          showSelectButton
+          isMultiSelected
+          onSelect={onSelect}
+          selectDisabledReason={reason}
+        />,
+      );
+
+      await user.click(screen.getByRole("button", { name: "Deselect" }));
+
+      expect(onSelect).toHaveBeenCalledWith(false);
+    });
+  });
 });

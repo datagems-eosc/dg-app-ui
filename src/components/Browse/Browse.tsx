@@ -44,6 +44,10 @@ import { mockDatasets } from "@/data/dataset";
 import { filterPackagesBySearchTerm, mockPackages } from "@/data/package";
 import { useApi } from "@/hooks/useApi";
 import { useDatasetVocabularies } from "@/hooks/useDatasetVocabularies";
+import {
+  CHAT_SELECT_DISABLED_REASON,
+  canChatWithDataset,
+} from "@/lib/chatSelection/permission";
 import logger, { logApiError } from "@/lib/logger";
 import { getNavigationUrl } from "@/lib/utils";
 import {
@@ -635,8 +639,9 @@ export default function Browse({
     [filters],
   );
 
+  // Only datasets the user may search can be selected for chat (CS-02).
   const selectAll = () => {
-    const allIds = filteredDatasets.map((d) => d.id);
+    const allIds = filteredDatasets.filter(canChatWithDataset).map((d) => d.id);
     setCurrentSelectedDatasets(allIds);
   };
 
@@ -1279,6 +1284,11 @@ export default function Browse({
                       handleDatasetSelect(dataset.id, isSelected)
                     }
                     showSelectButton
+                    selectDisabledReason={
+                      canChatWithDataset(dataset)
+                        ? undefined
+                        : CHAT_SELECT_DISABLED_REASON
+                    }
                     isEditMode={isEditMode}
                     onRemove={
                       isEditMode && onRemoveDataset

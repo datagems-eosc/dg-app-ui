@@ -17,7 +17,7 @@ import {
   X,
 } from "lucide-react";
 import type React from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import {
   getDisplayCollectionName,
   getDisplayCollections,
@@ -93,6 +93,8 @@ interface DatasetCardProps {
   hasSidePanelOpen?: boolean; // NEW PROP to indicate if side panels are open
   isSmartSearchEnabled?: boolean; // NEW PROP for smart search functionality
   defaultExpanded?: boolean; // TEMP: opens card by default in smart test mode
+  /** When set, Select is disabled and this says why (CS-02). */
+  selectDisabledReason?: string;
 }
 
 export default function DatasetCard({
@@ -110,7 +112,9 @@ export default function DatasetCard({
   hasSidePanelOpen = false, // NEW PROP to indicate if side panels are open
   isSmartSearchEnabled = false, // NEW PROP for smart search functionality
   defaultExpanded = false,
+  selectDisabledReason,
 }: DatasetCardProps) {
+  const selectReasonId = useId();
   const { toggleFavorite, isFavorite } = useDataset();
   const isStarred = isFavorite(dataset.id);
   const isListMode = viewMode === "list";
@@ -336,11 +340,35 @@ export default function DatasetCard({
         {/* Action buttons */}
         {!isEditMode && (
           <div className="flex items-center gap-2">
-            {showSelectButton && onSelect && (
-              <Button variant="outline" size="sm" onClick={handleSelectClick}>
-                {isMultiSelected ? "Deselect" : "Select"}
-              </Button>
-            )}
+            {showSelectButton &&
+              onSelect &&
+              (selectDisabledReason && !isMultiSelected ? (
+                // A disabled button gets no pointer events, so the tooltip
+                // wraps it; the reason is also its accessible description.
+                // A tap on it must not reach the card and open the dataset.
+                <Tooltip content={selectDisabledReason} position="top">
+                  <span
+                    data-testid="select-disabled-reason"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled
+                      aria-describedby={selectReasonId}
+                    >
+                      Select
+                    </Button>
+                    <span id={selectReasonId} className="sr-only">
+                      {selectDisabledReason}
+                    </span>
+                  </span>
+                </Tooltip>
+              ) : (
+                <Button variant="outline" size="sm" onClick={handleSelectClick}>
+                  {isMultiSelected ? "Deselect" : "Select"}
+                </Button>
+              ))}
             {showAddButton && (
               <Button
                 variant="outline"

@@ -1,13 +1,14 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import Browse from "@/components/Browse";
 import CreateCollectionModal from "@/components/CreateCollectionModal";
 import DashboardLayout from "@/components/DashboardLayout";
 import { useCollections } from "@/contexts/CollectionsContext";
 import { useDatasetSearch } from "@/hooks/useDatasetSearch";
 import { ApiErrorMessage } from "@/lib/apiErrors";
+import { chatUrlForDatasets } from "@/lib/chatSelection/handover";
 import { getNavigationUrl } from "@/lib/utils";
 
 interface UseCasePageClientProps {
@@ -57,16 +58,8 @@ export default function UseCasePageClient({
   const [showCreateCollectionModal, setShowCreateCollectionModal] =
     useState(false);
 
-  useEffect(() => {
-    localStorage.removeItem("chatSelectedDatasets");
-  }, []);
-
   const handleChatWithData = useCallback(() => {
-    localStorage.setItem(
-      "chatSelectedDatasets",
-      JSON.stringify(selectedDatasets),
-    );
-    router.push(getNavigationUrl("/chat"));
+    router.push(getNavigationUrl(chatUrlForDatasets(selectedDatasets)));
   }, [router, selectedDatasets]);
 
   // Browse asks for a selection first.

@@ -1350,7 +1350,8 @@ export function useApi() {
         "dataset.datePublished",
         "dataset.license",
         "dataset.url",
-        "dataset.permissions",
+        // The caller's search grant, for Select for chat (CS-02).
+        "dataset.permissions.searchDataset",
         "dataset.collections.id",
         "dataset.collections.name",
         "dataset.collections.code",

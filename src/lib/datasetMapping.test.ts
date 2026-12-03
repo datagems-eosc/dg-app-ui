@@ -54,6 +54,27 @@ describe("publication is never inferred from the caller's permissions", () => {
   });
 });
 
+describe("the caller's own permissions are kept for the caller's own controls", () => {
+  // Chat's Select reads the caller's search grant (CS-02); it decodes the raw
+  // value itself, so the mapper passes it on untouched.
+  it.each([
+    ["a Gateway array", ["searchdataset"]],
+    ["an empty array", []],
+  ])("keeps %s as given", (_label, permissions) => {
+    expect(mapApiDatasetToDataset(payload({ permissions })).permissions).toBe(
+      permissions,
+    );
+  });
+
+  it.each([
+    ["no permissions", payload()],
+    ["a non-array value", payload({ permissions: { searchDataset: true } })],
+    ["unreadable input", null],
+  ])("leaves permissions absent for %s", (_label, input) => {
+    expect(mapApiDatasetToDataset(input).permissions).toBeUndefined();
+  });
+});
+
 describe("everything else the mapper is responsible for is unchanged", () => {
   it("keeps the identifying and descriptive fields", () => {
     const mapped = mapApiDatasetToDataset(
@@ -132,7 +153,7 @@ describe("mapDiscoveryResults", () => {
     const [mapped] = mapDiscoveryResults([result()]);
 
     expect(mapped).toMatchObject({
-      ...mapApiDatasetToDataset(payload()),
+      ...mapApiDatasetToDataset(result().dataset),
       maxSimilarity: 0.82,
       hits: [
         { number: 0, text: "first passage", similarity: 0.82 },
