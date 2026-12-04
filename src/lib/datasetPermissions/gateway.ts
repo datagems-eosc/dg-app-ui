@@ -58,7 +58,6 @@ import {
   ACCESS_ACTION_NAMES,
   type DatasetRoleOperation,
   type DatasetRoleOutcome,
-  type DecodedCallerPermissions,
   type GroupDiscoveryState,
   type PermissionSetEvidence,
   type RecipientGrantsState,
@@ -71,7 +70,7 @@ export type DatasetPermissionsTransport = (
   policy?: AuthRetryPolicy,
 ) => Promise<Response>;
 
-/** Why a read did not produce evidence. Diagnosis only; nothing branches on it. */
+/** Why a read did not produce evidence. A failed read grants no permission. */
 export type PermissionsReadFailure =
   | { readonly kind: "unauthorized"; readonly httpStatus: 401 }
   | { readonly kind: "forbidden"; readonly httpStatus: 403 }
@@ -99,7 +98,10 @@ export interface RecipientReadResult {
 
 export interface DatasetPermissionsGateway {
   /** The principal's own global permission names. Exhaustive within its scope. */
-  readGlobalPermissions(signal?: AbortSignal): Promise<PermissionsReadResult>;
+  readGlobalPermissions(
+    signal?: AbortSignal,
+    auth?: Pick<AuthRetryPolicy, "retryOn401">,
+  ): Promise<PermissionsReadResult>;
   /**
    * The grant and revoke permission names projected for this exact dataset.
    * The projected name set travels with the result, which is what keeps an
@@ -221,6 +223,7 @@ export const createDatasetPermissionsGateway = (
   const readJson = async (
     path: string,
     signal: AbortSignal | undefined,
+    policy = readPolicy,
   ): Promise<
     | { readonly ok: true; readonly body: unknown; readonly httpStatus: number }
     | { readonly ok: false; readonly failure: PermissionsReadFailure }
@@ -230,7 +233,7 @@ export const createDatasetPermissionsGateway = (
       response = await request(
         path,
         { method: "GET", ...(signal ? { signal } : {}) },
-        readPolicy,
+        policy,
       );
     } catch (error) {
       if (isAbortError(error)) {
@@ -352,10 +355,11 @@ export const createDatasetPermissionsGateway = (
   };
 
   return {
-    async readGlobalPermissions(signal) {
+    async readGlobalPermissions(signal, auth) {
       const result = await readJson(
         `/principal/me${buildFieldQuery(["permissions"])}`,
         signal,
+        auth?.retryOn401 === false ? { retryOn401: false } : readPolicy,
       );
       if (!result.ok) {
         return { evidence: PERMISSIONS_FAILED, failure: result.failure };
@@ -367,9 +371,10 @@ export const createDatasetPermissionsGateway = (
           ? (body as Record<string, unknown>).permissions
           : undefined;
 
-      const decoded: DecodedCallerPermissions =
-        decodeCallerPermissions(permissions);
-      if (decoded.kind !== "read") {
+      if (
+        !Array.isArray(permissions) ||
+        !permissions.every((permission) => typeof permission === "string")
+      ) {
         return {
           evidence: PERMISSIONS_FAILED,
           failure: { kind: "malformed", httpStatus: result.httpStatus },
@@ -378,7 +383,7 @@ export const createDatasetPermissionsGateway = (
 
       // `Account.permissions` is the principal's whole global set, so absence
       // inside it is a real negative. `deferredPermissions` is never read here.
-      return { evidence: exhaustivePermissionsRead(decoded.names) };
+      return { evidence: exhaustivePermissionsRead(permissions) };
     },
 
     async readDatasetActionPermissions(datasetId, signal) {

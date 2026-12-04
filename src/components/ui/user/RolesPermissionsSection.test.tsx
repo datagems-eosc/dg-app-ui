@@ -1,4 +1,9 @@
-import { render as rtlRender, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  render as rtlRender,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -10,7 +15,7 @@ const mockPush = vi.fn();
 const mockUseFeatureFlag = vi.fn((_id: string) => false);
 
 vi.mock("@/hooks/useApi", () => ({
-  useApi: () => mockUseApi(),
+  useApi: () => ({ datasetPermissions: { scope: null }, ...mockUseApi() }),
 }));
 
 // The embedded modal reads the `datasetGroupAccess` rollout flag. This file is
@@ -41,6 +46,117 @@ vi.mock("next/navigation", () => ({
 }));
 
 describe("RolesPermissionsSection", () => {
+  it("opens the pencil only for the dataset with confirmed edit permission", async () => {
+    mockPush.mockClear();
+    const grants = ["allowed", "denied", "unknown"].map((targetId) => ({
+      targetId,
+      targetType: 0,
+      principalId: "group-1",
+      principalType: 1,
+      role: "edit",
+    }));
+    const queryDatasets = vi.fn().mockResolvedValue({
+      items: [
+        { id: "allowed", name: "Allowed data", permissions: ["editdataset"] },
+        { id: "denied", name: "Denied data", permissions: [] },
+        { id: "unknown", name: "Unknown data" },
+      ],
+    });
+    mockUseApi.mockReturnValue({
+      hasToken: true,
+      datasetPermissions: {
+        scope: {
+          principalId: "account",
+          gatewayOrigin: "https://gateway.test",
+        },
+        gateway: {
+          readGlobalPermissions: vi
+            .fn()
+            .mockResolvedValue({ evidence: { kind: "failed" } }),
+        },
+      },
+      getCurrentUserContextGrants: vi.fn().mockResolvedValue(grants),
+      queryUserGroups: vi.fn().mockResolvedValue({ items: [] }),
+      queryCollections: vi.fn().mockResolvedValue({ items: [] }),
+      queryDatasets,
+    });
+    render(<RolesPermissionsSection />);
+    await screen.findByText("Denied data");
+    expect(
+      screen.getAllByRole("button", { name: "Edit dataset" }),
+    ).toHaveLength(1);
+    await userEvent.click(screen.getByRole("button", { name: "Edit dataset" }));
+    expect(mockPush).toHaveBeenCalledWith("/datasets/add?datasetId=allowed");
+    expect(queryDatasets).toHaveBeenCalledWith(
+      expect.objectContaining({
+        project: { fields: ["id", "name", "permissions.editDataset"] },
+      }),
+      expect.objectContaining({ principalId: "account" }),
+    );
+  });
+
+  it("renders rows before the global edit check finishes", async () => {
+    const global = {
+      evidence: {
+        kind: "read",
+        names: ["EditDataset"],
+        coverage: { kind: "exhaustive" },
+      },
+    };
+    let respondWithGlobalPermissions!: (response: typeof global) => void;
+    const globalPermissions = new Promise<typeof global>((resolve) => {
+      respondWithGlobalPermissions = resolve;
+    });
+    mockUseApi.mockReturnValue({
+      hasToken: true,
+      datasetPermissions: {
+        scope: {
+          principalId: "account",
+          gatewayOrigin: "https://gateway.test",
+        },
+        gateway: { readGlobalPermissions: () => globalPermissions },
+      },
+      getCurrentUserContextGrants: vi.fn().mockResolvedValue([
+        {
+          targetId: "dataset-1",
+          targetType: 0,
+          principalType: 0,
+          role: "browse",
+        },
+        {
+          targetId: "collection-1",
+          targetType: 1,
+          principalType: 0,
+          role: "browse",
+        },
+      ]),
+      queryUserGroups: vi.fn().mockResolvedValue({ items: [] }),
+      queryDatasets: vi.fn().mockResolvedValue({
+        items: [{ id: "dataset-1", name: "Dataset One", permissions: [] }],
+      }),
+      queryCollections: vi.fn().mockResolvedValue({
+        items: [{ id: "collection-1", name: "Collection One" }],
+      }),
+    });
+    render(<RolesPermissionsSection />);
+
+    expect(await screen.findByText("Dataset One")).toBeVisible();
+    await userEvent.click(
+      screen.getByRole("button", { name: /^Type\s*Datasets$/ }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Collections" }));
+    expect(screen.getByText("Collection One")).toBeVisible();
+    await userEvent.click(
+      screen.getByRole("button", { name: /^Type\s*Collections$/ }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Datasets" }));
+    expect(screen.queryByRole("button", { name: "Edit dataset" })).toBeNull();
+    await act(async () => respondWithGlobalPermissions(global));
+    expect(
+      await screen.findByRole("button", { name: "Edit dataset" }),
+    ).toBeVisible();
+  });
+
   it("renders rows from context grants", async () => {
     mockUseApi.mockReturnValue({
       hasToken: true,
@@ -81,6 +197,7 @@ describe("RolesPermissionsSection", () => {
     expect(screen.getAllByText("Permissions").length).toBeGreaterThan(0);
     expect(await screen.findByText("Dataset One")).toBeInTheDocument();
     expect(screen.queryByText("Collection One")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit dataset" })).toBeNull();
   });
 
   it("opens dataset permissions modal when row is clicked", async () => {

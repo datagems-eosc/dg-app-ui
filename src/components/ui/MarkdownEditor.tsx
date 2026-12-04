@@ -66,9 +66,9 @@ export function MarkdownEditor({
         rightIcon={Eye}
         value={mode}
         onChange={setMode}
+        label="Editor mode"
         leftLabel="Edit"
         rightLabel="Preview"
-        className="gap-2"
       />
     ),
   };

@@ -1,13 +1,18 @@
 import type React from "react";
+import { cn } from "@/lib/utils";
+
+type SwitchIcon = React.ComponentType<{ className?: string }>;
 
 interface SwitchProps {
-  leftIcon: React.ComponentType<{ className?: string }>;
-  rightIcon: React.ComponentType<{ className?: string }>;
+  leftIcon?: SwitchIcon;
+  rightIcon?: SwitchIcon;
   value: "left" | "right";
   onChange: (value: "left" | "right") => void;
-  leftLabel?: string;
-  rightLabel?: string;
-  className?: string;
+  label: string;
+  leftLabel: string;
+  rightLabel: string;
+  iconOnly?: boolean;
+  variant?: "outline" | "filled";
 }
 
 export default function Switch({
@@ -15,54 +20,64 @@ export default function Switch({
   rightIcon: RightIcon,
   value,
   onChange,
+  label,
   leftLabel,
   rightLabel,
-  className = "",
+  iconOnly = false,
+  variant = "outline",
 }: SwitchProps) {
+  const filled = variant === "filled";
+  const showLabels = !iconOnly || !LeftIcon || !RightIcon;
+  const options = [
+    { side: "left", Icon: LeftIcon, text: leftLabel },
+    { side: "right", Icon: RightIcon, text: rightLabel },
+  ] as const;
+
   return (
     <div
-      className={`flex items-center border border-slate-350 rounded-4xl shadow-s1 overflow-hidden ${className}`}
+      role="group"
+      aria-label={label}
+      className={cn(
+        "relative grid-cols-2 rounded-full",
+        filled
+          ? "grid w-full bg-slate-100 p-1"
+          : "inline-grid border border-slate-350 bg-white p-0.5 shadow-s1",
+      )}
     >
-      <button
-        type="button"
-        onClick={() => onChange("left")}
-        className="flex items-center justify-center pl-1 py-0.75 pr-0 transition-colors"
-        title={leftLabel}
-      >
-        <div
-          className={`p-2 rounded-full transition-colors cursor-pointer ${
-            value === "left"
-              ? "bg-slate-100 text-blue-800"
-              : "text-gray-600 hover:bg-slate-75"
-          }`}
-        >
-          <LeftIcon
-            className={`w-4 h-4 ${value === "left" ? "text-gray-750" : "text-slate-450"}`}
-          />
-        </div>
-        {leftLabel && <span className="text-body-14-medium">{leftLabel}</span>}
-      </button>
-      <button
-        type="button"
-        onClick={() => onChange("right")}
-        className="flex items-center justify-center pr-1 py-0.75 pl-0 transition-colors"
-        title={rightLabel}
-      >
-        <div
-          className={`p-2 rounded-full transition-colors cursor-pointer ${
-            value === "right"
-              ? "bg-slate-100 text-blue-800"
-              : "text-gray-600 hover:bg-slate-75"
-          }`}
-        >
-          <RightIcon
-            className={`w-4 h-4 ${value === "right" ? "text-gray-750" : "text-slate-450"}`}
-          />
-        </div>
-        {rightLabel && (
-          <span className="text-body-14-medium">{rightLabel}</span>
+      <span
+        aria-hidden="true"
+        className={cn(
+          "pointer-events-none absolute",
+          filled ? "inset-1" : "inset-0.5",
         )}
-      </button>
+      >
+        <span
+          className={cn(
+            "block h-full w-1/2 rounded-full transition-transform duration-200 ease-out motion-reduce:transition-none",
+            filled ? "bg-white" : "bg-slate-200",
+            value === "right" && "translate-x-full",
+          )}
+        />
+      </span>
+      {options.map(({ side, Icon, text }) => (
+        <button
+          key={side}
+          type="button"
+          aria-pressed={value === side}
+          aria-label={showLabels ? undefined : text}
+          title={text}
+          onClick={() => onChange(side)}
+          className={cn(
+            "relative flex cursor-pointer items-center justify-center gap-1.5 rounded-full py-1 text-gray-650 aria-pressed:text-slate-850 enabled:hover:text-slate-850 focus-visible:ring-2 focus-visible:ring-blue-850 focus-visible:ring-inset disabled:cursor-not-allowed",
+            filled
+              ? "min-h-11 px-2 text-body-16-regular"
+              : "min-h-9 whitespace-nowrap px-3 text-body-14-medium",
+          )}
+        >
+          {Icon && <Icon aria-hidden="true" className="size-4 shrink-0" />}
+          {showLabels && <span>{text}</span>}
+        </button>
+      ))}
     </div>
   );
 }
