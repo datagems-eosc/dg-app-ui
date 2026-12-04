@@ -3,43 +3,66 @@
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { Dataset } from "@/data/dataset";
+import type { useDatasetSearch } from "@/hooks/useDatasetSearch";
 import { logDebug } from "@/lib/logger";
 import Browse from "../Browse";
 
-interface AddDatasetsModalProps {
+type AddDatasetsModalProps = {
   isVisible: boolean;
   onClose: () => void;
-  datasets: Dataset[];
-  onSelectedDatasetsChange: (selectedDatasets: string[]) => void;
-}
+} & (
+  | {
+      datasets: Dataset[];
+      search?: never;
+      onSelectedDatasetsChange: (selectedDatasets: string[]) => void;
+    }
+  | {
+      search: ReturnType<typeof useDatasetSearch>;
+      onRecordsSelected: (selectedDatasets: Dataset[]) => void;
+    }
+);
 
-export default function AddDatasetsModal({
-  isVisible,
-  onClose,
-  datasets,
-  onSelectedDatasetsChange,
-}: AddDatasetsModalProps) {
-  const [modalSelectedDatasets, setModalSelectedDatasets] = useState<string[]>(
-    [],
+export default function AddDatasetsModal(props: AddDatasetsModalProps) {
+  const { isVisible, onClose, search } = props;
+  const datasets = props.search ? props.search.datasets : props.datasets;
+  const [selection, setSelection] = useState<Map<string, Dataset | undefined>>(
+    () => new Map(),
   );
 
   // Reset modal state when it opens
   useEffect(() => {
     if (isVisible) {
-      setModalSelectedDatasets([]);
+      setSelection(new Map());
     }
   }, [isVisible]);
 
+  const selectedIds = [...selection.keys()];
+  const selectedRecords = [...selection.values()].filter(
+    (dataset) => dataset !== undefined,
+  );
+  const selectedCount = search ? selectedRecords.length : selectedIds.length;
+
+  const handleSelectionChange = (ids: string[]) => {
+    const recordsById = new Map(
+      datasets.map((dataset) => [dataset.id, dataset]),
+    );
+    setSelection(
+      (previous) =>
+        new Map(ids.map((id) => [id, recordsById.get(id) ?? previous.get(id)])),
+    );
+  };
+
   const handleAddSelected = () => {
     logDebug("Datasets added from modal", {
-      count: modalSelectedDatasets.length,
+      count: selectedCount,
     });
-    onSelectedDatasetsChange(modalSelectedDatasets);
+    if (props.search) props.onRecordsSelected(selectedRecords);
+    else props.onSelectedDatasetsChange(selectedIds);
     onClose();
   };
 
   const handleClose = () => {
-    setModalSelectedDatasets([]);
+    setSelection(new Map());
     onClose();
   };
 
@@ -67,12 +90,13 @@ export default function AddDatasetsModal({
         {/* Modal Content */}
         <div className="flex-1 overflow-y-auto p-6">
           <Browse
+            {...search}
             datasets={datasets}
             title=""
             subtitle=""
             showSelectAll={true}
-            selectedDatasets={modalSelectedDatasets}
-            onSelectedDatasetsChange={setModalSelectedDatasets}
+            selectedDatasets={selectedIds}
+            onSelectedDatasetsChange={handleSelectionChange}
             isModal={true}
           />
         </div>
@@ -80,8 +104,7 @@ export default function AddDatasetsModal({
         {/* Modal Footer */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between p-6 border-t border-gray-200 gap-4">
           <div className="text-descriptions-12-regular text-gray-600">
-            {modalSelectedDatasets.length} dataset
-            {modalSelectedDatasets.length !== 1 ? "s" : ""} selected
+            {selectedCount} dataset{selectedCount !== 1 ? "s" : ""} selected
           </div>
 
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
@@ -93,10 +116,10 @@ export default function AddDatasetsModal({
             </button>
             <button
               onClick={handleAddSelected}
-              disabled={modalSelectedDatasets.length === 0}
+              disabled={selectedCount === 0 || search?.isLoading}
               className="px-4 py-2 bg-blue-500 text-white rounded-md hover:bg-blue-600 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors"
             >
-              Add Selected ({modalSelectedDatasets.length})
+              Add Selected ({selectedCount})
             </button>
           </div>
         </div>

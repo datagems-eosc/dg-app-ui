@@ -30,7 +30,7 @@ If the IdP loads auxiliary scripts that cause errors during tests (for example t
 The project provides a set of helpers to simplify login in E2E tests:
 
 - `cy.rewriteHeaders()` — rewrites response `Set-Cookie` headers (see above).
-- `cy.login(opts?)` — performs the full login flow (reads credentials from `cypress/fixtures/credentials.json` or environment variables). The command:
+- `cy.login(opts?)` reads `CYPRESS_USERNAME` and `CYPRESS_PASSWORD` from the process environment or CI secrets. The command:
   - calls `cy.rewriteHeaders()`
   - clears cookies and local storage
   - visits the app root and clicks the Sign in control
@@ -38,6 +38,8 @@ The project provides a set of helpers to simplify login in E2E tests:
   - waits for redirect back to `/browse` and asserts presence of a browse-specific UI element
 
 The `cy.login()` command is intended for tests that need to start in an authenticated state. There is also a global `beforeEach` in `cypress/support/e2e.ts` which calls `cy.login()` by default; this can be disabled by running Cypress with `AUTO_LOGIN=false`.
+
+Set `CYPRESS_BASE_URL` to the frontend under test and `CYPRESS_KEYCLOAK_ORIGIN` to the identity provider origin. The context-grant tests also use `CYPRESS_DATAGEMS_API_BASE_URL`. Set all of these for the same environment.
 
 ## Example pseudo-flow used by tests
 
@@ -67,7 +69,7 @@ cy.contains("Add Dataset").should("be.visible");
 
 - `cypress/support/commands.ts` — `cy.rewriteHeaders()` and `cy.login()` implementation.
 - `cypress/support/e2e.ts` — global `beforeEach` that calls `cy.login()` by default.
-- `cypress/e2e/dashboard.cy.ts` — full fixture-based login example using `cy.origin()`.
+- `cypress/e2e/dashboard.cy.ts` uses the shared login command through the global `beforeEach`.
 
 ---
 

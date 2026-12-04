@@ -132,6 +132,11 @@ export interface DatasetPermissionsBinding {
 const normalizeGatewayEnvironment = (baseUrl: string): string =>
   baseUrl.trim().replace(/\/+$/, "");
 
+const gatewayRequestUrl = (baseUrl: string, endpoint: string): string => {
+  if (!baseUrl) throw new Error("The Gateway URL is not configured.");
+  return `${baseUrl}/gw/api${endpoint}`;
+};
+
 const readablePrincipalId = (value: unknown): string | null =>
   typeof value === "string" && value.trim() !== "" ? value : null;
 
@@ -191,7 +196,7 @@ export function useApi() {
         throw new Error(ApiErrorMessage.NO_AUTH_TOKEN);
       }
 
-      const url = `${baseUrl}/gw/api${endpoint}`;
+      const url = gatewayRequestUrl(baseUrl, endpoint);
       const isFormData = options.body instanceof FormData;
       const headers: Record<string, string> = {
         "Cache-Control": "no-cache, no-store, must-revalidate",
@@ -475,7 +480,11 @@ export function useApi() {
   );
 
   const addDatasetToUserCollection = useCallback(
-    async (collectionId: string, datasetId: string): Promise<any> => {
+    async (
+      collectionId: string,
+      datasetId: string,
+      signal?: AbortSignal,
+    ): Promise<any> => {
       logApiRequest("addDatasetToCollection", {
         endpoint: `/collection/${collectionId}/dataset/${datasetId}`,
         collectionId,
@@ -486,10 +495,12 @@ export function useApi() {
         `/collection/${collectionId}/dataset/${datasetId}?f=id&f=name&f=datasets.id&f=datasets.name`,
         {
           method: "POST",
+          signal,
           headers: {
             "X-Request-Type": "addDatasetToCollection",
           },
         },
+        signal ? { retryOn401: false } : undefined,
       );
 
       if (!response.ok) {
@@ -1606,6 +1617,7 @@ export function useApi() {
       if (!hasToken || !token || principalId !== currentPrincipalId) {
         throw new Error(ApiErrorMessage.NO_AUTH_TOKEN);
       }
+      const url = gatewayRequestUrl(baseUrl, "/storage/upload/dataset");
       logApiRequest("uploadDatasetFiles", {
         endpoint: "/storage/upload/dataset",
         fileCount: files.length,
@@ -1618,7 +1630,6 @@ export function useApi() {
 
       return new Promise((resolve, reject) => {
         const xhr = new XMLHttpRequest();
-        const url = `${baseUrl}/gw/api/storage/upload/dataset`;
 
         xhr.upload.addEventListener("progress", (event) => {
           if (event.lengthComputable && onProgress) {
@@ -1871,6 +1882,7 @@ export function useApi() {
   return {
     hasToken,
     token,
+    authAvailability,
     sessionPrincipalId: authAvailability === "available" ? principalId : null,
     datasetOnboarding,
     datasetPermissions,
