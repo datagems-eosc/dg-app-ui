@@ -70,7 +70,7 @@ export default function DatasetMetadataSection({
           onClick={() => setOpen(true)}
           className="shrink-0 gap-1.5 max-lg:h-11"
         >
-          <Pencil aria-hidden="true" className="size-4" strokeWidth={1.25} />
+          <Pencil aria-hidden="true" className="size-4" />
           Edit metadata
         </Button>
       }
