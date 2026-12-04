@@ -4,6 +4,7 @@ import { useSession } from "next-auth/react";
 import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import { ApiErrorMessage } from "@/lib/apiErrors";
 import { type DatasetFeatures, featuresFromBody } from "@/lib/datasetFeatures";
+import { createDatasetMetadataGateway } from "@/lib/datasetMetadata/gateway";
 import {
   createDatasetAccessReader,
   type DatasetAccessReader,
@@ -122,6 +123,8 @@ export interface DatasetPermissionsBinding {
    */
   readonly gateway: DatasetPermissionsGateway;
 }
+
+type VocabularyReadOptions = AuthRetryPolicy & { signal: AbortSignal };
 
 /**
  * The configured API base is the environment identity — the whole base, not
@@ -255,6 +258,17 @@ export function useApi() {
     [baseUrl],
   );
 
+  const datasetMetadata = useMemo(
+    () =>
+      createDatasetMetadataGateway(
+        makeRequest,
+        authAvailability === "available" && token ? principalId : null,
+      ),
+    // A replacement token lets the editor recheck access after a 401. The
+    // binding still uses the principal-checked transport and exposes no token.
+    [authAvailability, makeRequest, principalId, token],
+  );
+
   const datasetOnboarding = useMemo<DatasetOnboardingBinding>(() => {
     const scope: OnboardingScope | null =
       authAvailability === "available" && principalId !== null
@@ -358,18 +372,26 @@ export function useApi() {
   }, [makeRequest, authAvailability, principalId, gatewayOrigin]);
 
   const queryDatasets = useCallback(
-    async (payload: any): Promise<any> => {
+    async (
+      payload: any,
+      read?: { signal: AbortSignal; principalId: string },
+    ): Promise<any> => {
       logApiRequest("queryDatasets", {
         endpoint: "/dataset/query",
       });
 
-      const response = await makeRequest("/dataset/query", {
-        method: "POST",
-        body: JSON.stringify(payload),
-        headers: {
-          "X-Request-Type": "queryDatasets",
+      const response = await makeRequest(
+        "/dataset/query",
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+          headers: {
+            "X-Request-Type": "queryDatasets",
+          },
+          signal: read?.signal,
         },
-      });
+        read && { expectedPrincipalId: read.principalId },
+      );
 
       if (!response.ok) {
         throw await failedRequest("queryDatasets", response);
@@ -1045,29 +1067,39 @@ export function useApi() {
     [makeRequest],
   );
 
-  const getFieldsOfScience = useCallback(async (): Promise<any> => {
-    const response = await makeRequest("/vocabulary/fields-of-science", {
-      method: "GET",
-    });
+  const getFieldsOfScience = useCallback(
+    async (options?: VocabularyReadOptions): Promise<any> => {
+      const response = await makeRequest(
+        "/vocabulary/fields-of-science",
+        { method: "GET", signal: options?.signal },
+        options,
+      );
 
-    if (!response.ok) {
-      throw await failedRequest("getFieldsOfScience", response);
-    }
+      if (!response.ok) {
+        throw await failedRequest("getFieldsOfScience", response);
+      }
 
-    return response.json();
-  }, [makeRequest]);
+      return response.json();
+    },
+    [makeRequest],
+  );
 
-  const getLicenses = useCallback(async (): Promise<any> => {
-    const response = await makeRequest("/vocabulary/license", {
-      method: "GET",
-    });
+  const getLicenses = useCallback(
+    async (options?: VocabularyReadOptions): Promise<any> => {
+      const response = await makeRequest(
+        "/vocabulary/license",
+        { method: "GET", signal: options?.signal },
+        options,
+      );
 
-    if (!response.ok) {
-      throw await failedRequest("getLicenses", response);
-    }
+      if (!response.ok) {
+        throw await failedRequest("getLicenses", response);
+      }
 
-    return response.json();
-  }, [makeRequest]);
+      return response.json();
+    },
+    [makeRequest],
+  );
 
   const queryUsers = useCallback(
     async (payload: UserLookup): Promise<UserQueryResult> => {
@@ -1876,6 +1908,7 @@ export function useApi() {
     datasetPermissions,
     classifyIntent,
     queryDatasets,
+    datasetMetadata,
     queryCollections,
     queryUserCollections,
     createUserCollection,

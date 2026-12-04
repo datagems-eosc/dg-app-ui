@@ -27,6 +27,8 @@ import {
 const mockGetDatasetById = vi.fn();
 const mockGetFieldsOfScience = vi.fn();
 const mockGetCurrentUserContextGrants = vi.fn();
+const mockMetadataGateway = { read: vi.fn(), save: vi.fn() };
+const mockGetLicenses = vi.fn();
 // The vocabulary is processed and cached once per module, so every test that
 // loads it loads the same one.
 const FIELDS_OF_SCIENCE = {
@@ -83,6 +85,12 @@ beforeEach(() => {
     readGlobalPermissions: mockReadGlobalPermissions,
   };
   mockGetDatasetById.mockReset();
+  mockMetadataGateway.read.mockReset();
+  mockMetadataGateway.save.mockReset();
+  mockGetLicenses
+    .mockReset()
+    .mockResolvedValue([{ code: "cc-by-4.0", name: "CC BY 4.0" }]);
+  mockPush.mockClear();
   mockGetFieldsOfScience.mockReset().mockResolvedValue(FIELDS_OF_SCIENCE);
   mockReadGlobalPermissions.mockReset().mockResolvedValue({
     evidence: { kind: "read", names: [], coverage: { kind: "exhaustive" } },
@@ -101,6 +109,7 @@ vi.mock("@/hooks/useApi", () => ({
     hasToken: mockHasToken,
     sessionPrincipalId: mockHasToken ? mockPrincipalId : null,
     datasetPermissions: {
+      auth: mockHasToken ? "available" : "unauthenticated",
       gateway: { readGlobalPermissions: mockTokenCalls.readGlobalPermissions },
       scope: mockPrincipalId
         ? {
@@ -109,8 +118,10 @@ vi.mock("@/hooks/useApi", () => ({
           }
         : null,
     },
+    datasetMetadata: mockMetadataGateway,
     getDatasetById: mockTokenCalls.getDatasetById,
     getFieldsOfScience: mockGetFieldsOfScience,
+    getLicenses: mockGetLicenses,
     getCurrentUserContextGrants: mockGetCurrentUserContextGrants,
     downloadDatasetFile: vi.fn(),
   }),
@@ -125,6 +136,207 @@ vi.mock("@/lib/logger", async (importOriginal) => ({
 vi.mock("@/contexts/FeatureFlagsContext", () => ({
   useFeatureFlag: () => false,
 }));
+
+vi.mock("@/contexts/CollectionsContext", () => ({
+  useCollections: () => ({
+    apiCollections: [],
+    isLoadingApiCollections: false,
+  }),
+}));
+
+it("opens the metadata dialog from the sidebar when Gateway grants EditDataset", async () => {
+  prepareMetadataEditor();
+  render(<DatasetDetailsPage />);
+
+  const sidebar = await screen.findByRole("complementary", {
+    name: "Dataset permissions and actions",
+  });
+  expect(
+    within(sidebar).getByRole("heading", { name: "Collections" }),
+  ).toBeVisible();
+  expect(
+    within(sidebar).getByRole("heading", { name: "Metadata" }),
+  ).toBeVisible();
+  await userEvent.click(
+    within(sidebar).getByRole("button", { name: "Edit metadata" }),
+  );
+  const dialog = await screen.findByRole("dialog", { name: "Edit metadata" });
+  expect(
+    await within(dialog).findByRole("textbox", { name: /Title/ }),
+  ).toHaveValue("Coastal readings");
+  expect(mockPush).not.toHaveBeenCalled();
+});
+
+function prepareMetadataEditor() {
+  mockDatasetId = "0d6f2a3c-1b44-4e9a-8f07-52c1a7d9e380";
+  const dataset = {
+    id: mockDatasetId,
+    name: "Coastal readings",
+    headline: "Daily readings",
+    description: "Temperatures from coastal stations.",
+    fieldOfScience: ["EARTH AND RELATED ENVIRONMENTAL SCIENCES"],
+    keywords: ["ocean"],
+    license: "cc-by-4.0",
+    datePublished: "2024-06-18",
+    language: ["en"],
+    country: [],
+    url: "",
+    citeAs: "",
+    permissions: ["editdataset"],
+  };
+  mockGetDatasetById.mockImplementation(async () => ({ ...dataset }));
+  mockMetadataGateway.read.mockImplementation(async () => ({ ...dataset }));
+  return dataset;
+}
+
+it("keeps the dialog open during a write and refreshes the details when it closes", async () => {
+  const dataset = prepareMetadataEditor();
+  const pendingWrite = deferred<boolean>();
+  mockMetadataGateway.save.mockImplementation(async (update) => {
+    const saved = await pendingWrite.promise;
+    if (saved) Object.assign(dataset, update);
+    return saved;
+  });
+  render(<DatasetDetailsPage />);
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Edit metadata" }),
+  );
+
+  const dialog = await screen.findByRole("dialog", { name: "Edit metadata" });
+  const title = await within(dialog).findByRole("textbox", { name: /Title/ });
+  expect(
+    within(dialog).getByRole("textbox", {
+      name: "Reference String (Citation)",
+    }),
+  ).toBeVisible();
+  await userEvent.clear(title);
+  await userEvent.type(title, "Renamed coastal readings");
+  await userEvent.click(
+    within(dialog).getByRole("button", { name: "Save changes" }),
+  );
+  expect(mockMetadataGateway.save).toHaveBeenCalledTimes(1);
+  expect(within(dialog).getByText("Saving dataset metadata")).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  expect(dialog).toBeVisible();
+  expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeDisabled();
+
+  await act(async () => pendingWrite.resolve(true));
+  expect(
+    await within(dialog).findByText("Dataset metadata saved"),
+  ).toBeVisible();
+  const pendingRefresh = deferred<typeof dataset>();
+  mockGetDatasetById.mockReturnValueOnce(pendingRefresh.promise);
+  await userEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+  expect(screen.queryByRole("dialog", { name: "Edit metadata" })).toBeNull();
+  expect(
+    screen.getByRole("heading", { name: "Coastal readings" }),
+  ).toBeVisible();
+  await act(async () => pendingRefresh.resolve(dataset));
+  expect(
+    await screen.findByRole("heading", { name: "Renamed coastal readings" }),
+  ).toBeVisible();
+});
+
+it("keeps the metadata edit action hidden without a Gateway edit grant", async () => {
+  const dataset = prepareMetadataEditor();
+  dataset.permissions = ["browsedataset"];
+  render(<DatasetDetailsPage />);
+
+  expect(
+    await screen.findByRole("heading", { name: "Coastal readings" }),
+  ).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Edit metadata" })).toBeNull();
+  expect(mockMetadataGateway.read).not.toHaveBeenCalled();
+});
+
+it("refreshes the details when a write may have saved but its confirmation failed", async () => {
+  const dataset = prepareMetadataEditor();
+  const user = userEvent.setup();
+  mockMetadataGateway.save.mockImplementation(async (update) => {
+    Object.assign(dataset, update);
+    mockMetadataGateway.read.mockRejectedValueOnce(new Error("Offline"));
+    return true;
+  });
+  render(<DatasetDetailsPage />);
+
+  await user.click(
+    await screen.findByRole("button", { name: "Edit metadata" }),
+  );
+  const dialog = screen.getByRole("dialog", { name: "Edit metadata" });
+  const title = await within(dialog).findByRole("textbox", { name: /Title/ });
+  await user.type(title, " 2026");
+  await user.click(
+    within(dialog).getByRole("button", { name: "Save changes" }),
+  );
+  expect(
+    await within(dialog).findByText("We couldn't confirm the save"),
+  ).toBeVisible();
+
+  await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await user.click(
+    within(dialog).getByRole("button", { name: "Discard changes" }),
+  );
+  expect(
+    await screen.findByRole("heading", { name: "Coastal readings 2026" }),
+  ).toBeVisible();
+  expect(mockMetadataGateway.save).toHaveBeenCalledTimes(1);
+});
+
+it("keeps the draft in the same dialog on a same-principal token refresh", async () => {
+  prepareMetadataEditor();
+  const { rerender } = render(<DatasetDetailsPage />);
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Edit metadata" }),
+  );
+  const dialog = await screen.findByRole("dialog", { name: "Edit metadata" });
+  const title = await within(dialog).findByRole("textbox", { name: /Title/ });
+  await userEvent.type(title, " 2026");
+  const reads = mockMetadataGateway.read.mock.calls.length;
+
+  refreshToken();
+  rerender(<DatasetDetailsPage />);
+
+  expect(dialog).toBeVisible();
+  expect(title).toHaveValue("Coastal readings 2026");
+  expect(mockMetadataGateway.read).toHaveBeenCalledTimes(reads);
+  expect(mockMetadataGateway.save).not.toHaveBeenCalled();
+});
+
+it("keeps metadata edits until the user confirms that they want to discard them", async () => {
+  prepareMetadataEditor();
+  render(<DatasetDetailsPage />);
+
+  const edit = await screen.findByRole("button", { name: "Edit metadata" });
+  await userEvent.click(edit);
+  const dialog = screen.getByRole("dialog", { name: "Edit metadata" });
+  const title = await within(dialog).findByRole("textbox", { name: /Title/ });
+  await userEvent.type(title, " 2026");
+  const cancel = within(dialog).getByRole("button", { name: "Cancel" });
+  await userEvent.click(cancel);
+
+  const confirmation = screen.getByRole("dialog", {
+    name: "Discard unsaved changes?",
+  });
+  const keepEditing = within(confirmation).getByRole("button", {
+    name: "Keep editing",
+  });
+  await waitFor(() => expect(keepEditing).toHaveFocus());
+  await userEvent.click(keepEditing);
+  expect(title).toHaveValue("Coastal readings 2026");
+  expect(cancel).toHaveFocus();
+
+  await userEvent.click(cancel);
+  await userEvent.click(
+    within(confirmation).getByRole("button", { name: "Discard changes" }),
+  );
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(mockMetadataGateway.save).not.toHaveBeenCalled();
+
+  await userEvent.click(edit);
+  expect(await screen.findByRole("textbox", { name: /Title/ })).toHaveValue(
+    "Coastal readings",
+  );
+});
 
 vi.mock("@/components/DashboardLayout", () => ({
   default: ({ children }: { children: React.ReactNode }) => <>{children}</>,

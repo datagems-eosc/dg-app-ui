@@ -10,6 +10,7 @@ import type { DatasetPlus } from "@/data/dataset";
 import { useApi } from "@/hooks/useApi";
 import { decodeCallerPermissions } from "@/lib/datasetPermissions/decode";
 import {
+  canEditDataset,
   datasetPermissionEvidence,
   decideAction,
   PERMISSIONS_FAILED,
@@ -41,7 +42,12 @@ type DatasetErrorKind = keyof typeof DATASET_ERROR_MESSAGES;
 
 type DatasetReadState =
   | { owner: string | null; status: "loading" }
-  | { owner: string; status: "success"; dataset: DatasetPlus }
+  | {
+      owner: string;
+      status: "success";
+      dataset: DatasetPlus;
+      canEditMetadata: boolean;
+    }
   | { owner: string; status: "error"; kind: DatasetErrorKind };
 
 export default function DatasetDetailsPage() {
@@ -113,7 +119,11 @@ export default function DatasetDetailsPage() {
     const controller = new AbortController();
 
     const fetchDataset = async () => {
-      setRead({ owner, status: "loading" });
+      setRead((previous) =>
+        previous.owner === owner && previous.status === "success"
+          ? previous
+          : { owner, status: "loading" },
+      );
 
       try {
         const [apiDataset, global] = await Promise.all([
@@ -182,7 +192,14 @@ export default function DatasetDetailsPage() {
             "Manage",
           ];
         if (isCancelled) return;
-        setRead({ owner, status: "success", dataset: mappedDataset });
+        setRead({
+          owner,
+          status: "success",
+          dataset: mappedDataset,
+          canEditMetadata:
+            mappedDataset.id?.toLowerCase() === datasetId.toLowerCase() &&
+            canEditDataset(apiDataset.permissions, global.evidence),
+        });
       } catch (err) {
         if (isCancelled) return;
         logApiError("fetchDataset", err, { datasetId });
@@ -283,6 +300,11 @@ export default function DatasetDetailsPage() {
         dataset={dataset}
         fieldsOfSciencePending={fieldsOfScience === null}
         returnToRoles={returnTo === "settings-roles"}
+        onRefreshMetadata={
+          read.status === "success" && read.canEditMetadata
+            ? () => setAttempt((value) => value + 1)
+            : undefined
+        }
       />
     </DashboardLayout>
   );

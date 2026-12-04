@@ -21,6 +21,7 @@ import { APP_ROUTES } from "@/config/appUrls";
 import { useFeatureFlag } from "@/contexts/FeatureFlagsContext";
 import { useApi } from "@/hooks/useApi";
 import { ApiErrorMessage } from "@/lib/apiErrors";
+import { canEditDataset } from "@/lib/datasetPermissions/model";
 import { logError, logWarn } from "@/lib/logger";
 import { getNavigationUrl } from "@/lib/utils";
 import type { ContextGrant } from "@/types/contextGrants";
@@ -497,6 +498,18 @@ export default function RolesPermissionsSection() {
   // button, so the dialog can be opened by keyboard and has somewhere to
   // return focus to. Flag off, the row keeps its original pointer-only entry.
   const groupAccessEnabled = useFeatureFlag("datasetGroupAccess");
+  const editScope = api.datasetPermissions.scope;
+  const editPrincipalId = editScope?.principalId;
+  const editOwner = editScope
+    ? JSON.stringify([editScope.principalId, editScope.gatewayOrigin])
+    : null;
+  const readGlobalPermissions = editScope
+    ? api.datasetPermissions.gateway.readGlobalPermissions
+    : undefined;
+  const [editAccess, setEditAccess] = useState<{
+    owner: string;
+    ids: ReadonlySet<string>;
+  } | null>(null);
   const [deleteConfirmDataset, setDeleteConfirmDataset] = useState<{
     id: string;
     name: string;
@@ -509,18 +522,20 @@ export default function RolesPermissionsSection() {
   }, [datasetIdFilter]);
 
   useEffect(() => {
+    setEditAccess(null);
     if (!hasToken) {
       setIsLoading(false);
       return;
     }
-    let cancelled = false;
+    const controller = new AbortController();
+    const { signal } = controller;
     setIsLoading(true);
     setErrorMessage(null);
 
     const loadGrants = async () => {
       try {
         const grantsResult = await getCurrentUserContextGrants();
-        if (cancelled) return;
+        if (signal.aborted) return;
         setGrants(grantsResult);
         let groupsResult: UserGroupQueryResult = { items: [] };
         try {
@@ -529,12 +544,14 @@ export default function RolesPermissionsSection() {
             metadata: { countAll: true },
           });
         } catch (error) {
+          if (signal.aborted) return;
           const errorMessage =
             error instanceof Error ? error.message : String(error);
           logWarn("Failed to load user groups for grants", {
             error: errorMessage,
           });
         }
+        if (signal.aborted) return;
         const groupMap = (groupsResult.items ?? [])
           .map((group) => ({
             id: group.id ?? "",
@@ -564,15 +581,29 @@ export default function RolesPermissionsSection() {
 
         let datasetsFailed = false;
         let collectionsFailed = false;
+        const globalPermissions =
+          datasetIds.length > 0
+            ? readGlobalPermissions?.(signal).catch(() => undefined)
+            : undefined;
         const [datasetsResult, collectionsResult] = await Promise.all([
           datasetIds.length > 0
-            ? queryDatasets({
-                ids: datasetIds,
-                project: { fields: ["id", "name"] },
-                page: { Offset: 0, Size: datasetIds.length },
-                Order: { Items: ["+name"] },
-                Metadata: { CountAll: false },
-              }).catch((error) => {
+            ? queryDatasets(
+                {
+                  ids: datasetIds,
+                  project: {
+                    fields: editPrincipalId
+                      ? ["id", "name", "permissions.editDataset"]
+                      : ["id", "name"],
+                  },
+                  page: { Offset: 0, Size: datasetIds.length },
+                  Order: { Items: ["+name"] },
+                  Metadata: { CountAll: false },
+                },
+                editPrincipalId
+                  ? { principalId: editPrincipalId, signal }
+                  : undefined,
+              ).catch((error) => {
+                if (signal.aborted) return { items: [] };
                 const errorMessage =
                   error instanceof Error ? error.message : String(error);
                 logWarn("Failed to load dataset names for grants", {
@@ -601,12 +632,13 @@ export default function RolesPermissionsSection() {
             : Promise.resolve({ items: [] }),
         ]);
 
-        if (cancelled) return;
+        if (signal.aborted) return;
 
         const datasetItems = (datasetsResult.items ?? []) as Array<{
           id?: string;
           name?: string;
           createdBy?: string | null;
+          permissions?: unknown;
         }>;
         // Every returned item counts as resolved; a blank name falls back to
         // the ID for display but must not be misreported as a deleted target.
@@ -659,6 +691,30 @@ export default function RolesPermissionsSection() {
           );
         }
 
+        if (editOwner) {
+          const ids = new Set(
+            datasetItems
+              .filter(
+                (item): item is typeof item & { id: string } =>
+                  typeof item.id === "string" &&
+                  canEditDataset(item.permissions),
+              )
+              .map((item) => item.id),
+          );
+          setEditAccess({ owner: editOwner, ids });
+          void globalPermissions?.then((global) => {
+            if (
+              signal.aborted ||
+              !canEditDataset(undefined, global?.evidence)
+            ) {
+              return;
+            }
+            setEditAccess({
+              owner: editOwner,
+              ids: new Set(Object.keys(datasetMap)),
+            });
+          });
+        }
         setDatasetNames(datasetMap);
         setCollectionNames(collectionMap);
         setDatasetUploadedBy(datasetUploadedByMap);
@@ -666,20 +722,21 @@ export default function RolesPermissionsSection() {
         setDatasetLookupFailed(datasetsFailed);
         setCollectionLookupFailed(collectionsFailed);
       } catch (error) {
-        if (cancelled) return;
+        if (signal.aborted) return;
         logError("Failed to load context grants", error);
         setErrorMessage(ApiErrorMessage.FETCH_GRANTS_FAILED);
       } finally {
-        if (!cancelled) setIsLoading(false);
+        if (!signal.aborted) setIsLoading(false);
       }
     };
 
     loadGrants();
 
-    return () => {
-      cancelled = true;
-    };
+    return () => controller.abort();
   }, [
+    editOwner,
+    editPrincipalId,
+    readGlobalPermissions,
     getCurrentUserContextGrants,
     hasToken,
     queryCollections,
@@ -1144,7 +1201,9 @@ export default function RolesPermissionsSection() {
                       row.targetType.toLowerCase() === "dataset";
                     const hasEditRights =
                       isInteractiveDataset &&
-                      (roles.includes("Edit") || roles.includes("Manage"));
+                      editOwner !== null &&
+                      editAccess?.owner === editOwner &&
+                      editAccess.ids.has(row.targetId);
                     const hasDeleteRights =
                       isInteractiveDataset &&
                       (roles.includes("Delete") || roles.includes("Manage"));
@@ -1303,26 +1362,22 @@ export default function RolesPermissionsSection() {
                               />
                             </button>
                           )}
-                          <button
-                            type="button"
-                            aria-label="Edit dataset"
-                            disabled={!hasEditRights}
-                            onClick={() => {
-                              if (!hasEditRights) return;
-                              router.push(
-                                getNavigationUrl(
-                                  `${APP_ROUTES.DATASET_ADD}?datasetId=${row.targetId}`,
-                                ),
-                              );
-                            }}
-                            className={`w-8 h-8 flex items-center justify-center rounded ${
-                              hasEditRights
-                                ? "text-gray-650 hover:bg-slate-50"
-                                : "text-gray-400 cursor-not-allowed"
-                            }`}
-                          >
-                            <Pencil className="w-4 h-4" strokeWidth={1.25} />
-                          </button>
+                          {hasEditRights && (
+                            <button
+                              type="button"
+                              aria-label="Edit dataset"
+                              onClick={() =>
+                                router.push(
+                                  getNavigationUrl(
+                                    APP_ROUTES.DATASET_EDIT(row.targetId),
+                                  ),
+                                )
+                              }
+                              className="w-8 h-8 flex items-center justify-center rounded text-gray-650 hover:bg-slate-50"
+                            >
+                              <Pencil className="w-4 h-4" strokeWidth={1.25} />
+                            </button>
+                          )}
                           <button
                             type="button"
                             aria-label="Delete dataset"

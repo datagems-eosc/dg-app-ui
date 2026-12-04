@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { MarkdownEditor } from "./MarkdownEditor";
 
@@ -23,5 +24,27 @@ describe("MarkdownEditor", () => {
       { timeout: EDITOR_LOAD_TIMEOUT_MS },
     );
     expect(textarea).toHaveAttribute("maxLength", "3000");
+  }, 15_000);
+
+  it("switches between editing and preview while keeping the description", async () => {
+    const user = userEvent.setup();
+    render(<MarkdownEditor value="**Coastal readings**" onChange={vi.fn()} />);
+
+    const edit = await screen.findByRole(
+      "button",
+      { name: "Edit" },
+      { timeout: EDITOR_LOAD_TIMEOUT_MS },
+    );
+    const preview = screen.getByRole("button", { name: "Preview" });
+    expect(edit).toHaveAttribute("aria-pressed", "true");
+    await user.click(preview);
+    expect(preview).toHaveAttribute("aria-pressed", "true");
+    expect(edit).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByText("Coastal readings")).toBeVisible();
+
+    edit.focus();
+    await user.keyboard("{Enter}");
+    expect(edit).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("textbox")).toHaveValue("**Coastal readings**");
   }, 15_000);
 });

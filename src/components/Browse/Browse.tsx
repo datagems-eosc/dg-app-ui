@@ -1096,6 +1096,10 @@ export default function Browse({
                   onChange={(value) =>
                     setViewMode(value === "right" ? "grid" : "list")
                   }
+                  label="Dataset layout"
+                  leftLabel="List view"
+                  rightLabel="Grid view"
+                  iconOnly
                 />
               )}
             </div>
