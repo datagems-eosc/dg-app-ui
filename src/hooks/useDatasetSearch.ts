@@ -535,7 +535,10 @@ export function useDatasetSearch({
     datasets,
     isLoading,
     error,
-    reload: () => setSearchRun((run) => run + 1),
+    reload: () => {
+      setIsLoading(true);
+      setSearchRun((run) => run + 1);
+    },
     /** The text in the search box (submitted or not). */
     searchTerm: pendingSearchTerm,
     onSearchTermChange: setPendingSearchTerm,

@@ -177,14 +177,14 @@ Cypress.Commands.add("login", (opts = {}) => {
       { timeout: 20000 }
     )
       .should("be.visible")
-      .type(u, { log: false });
+      .type(u, { log: false, parseSpecialCharSequences: false });
 
     cy.get(
       'input[placeholder="Password"], input[name="password"], input#password',
       { timeout: 20000 }
     )
       .should("be.visible")
-      .type(p, { log: false });
+      .type(p, { log: false, parseSpecialCharSequences: false });
 
     cy.get(
       'input#kc-login, input[name="login"], input[value="Sign In"], button[type="submit"]',

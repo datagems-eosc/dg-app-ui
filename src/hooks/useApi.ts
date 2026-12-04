@@ -480,7 +480,11 @@ export function useApi() {
   );
 
   const addDatasetToUserCollection = useCallback(
-    async (collectionId: string, datasetId: string): Promise<any> => {
+    async (
+      collectionId: string,
+      datasetId: string,
+      signal?: AbortSignal,
+    ): Promise<any> => {
       logApiRequest("addDatasetToCollection", {
         endpoint: `/collection/${collectionId}/dataset/${datasetId}`,
         collectionId,
@@ -491,10 +495,12 @@ export function useApi() {
         `/collection/${collectionId}/dataset/${datasetId}?f=id&f=name&f=datasets.id&f=datasets.name`,
         {
           method: "POST",
+          signal,
           headers: {
             "X-Request-Type": "addDatasetToCollection",
           },
         },
+        signal ? { retryOn401: false } : undefined,
       );
 
       if (!response.ok) {
@@ -1876,6 +1882,7 @@ export function useApi() {
   return {
     hasToken,
     token,
+    authAvailability,
     sessionPrincipalId: authAvailability === "available" ? principalId : null,
     datasetOnboarding,
     datasetPermissions,

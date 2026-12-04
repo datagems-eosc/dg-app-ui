@@ -6,16 +6,21 @@ type Login = (opts?: { keycloakOrigin?: string }) => void;
 test("cy.login uses configured credentials without a fixture", async (t) => {
   let login: Login | undefined;
   const env: Record<string, string> = {
-    USERNAME: "test-user",
-    PASSWORD: "test-password",
+    USERNAME: "test-{enter}-user",
+    PASSWORD: "test-{esc}-password",
   };
   const origin = t.mock.fn();
+  const type = t.mock.fn();
   const chain = {
     as() {},
     click() {},
+    first() {
+      return chain;
+    },
     should() {
       return chain;
     },
+    type,
   };
 
   const cypress = {
@@ -33,7 +38,9 @@ test("cy.login uses configured credentials without a fixture", async (t) => {
     clearLocalStorage() {},
     visit() {},
     contains: () => chain,
+    get: () => chain,
     intercept: () => chain,
+    on() {},
     origin,
     url: () => chain,
   };
@@ -47,10 +54,22 @@ test("cy.login uses configured credentials without a fixture", async (t) => {
   assert.ok(login);
   login({ keycloakOrigin: "https://identity.example.test" });
   assert.equal(origin.mock.callCount(), 1);
-  assert.deepEqual(origin.mock.calls[0].arguments.slice(0, 2), [
-    "https://identity.example.test",
-    { args: { username: "test-user", password: "test-password" } },
-  ]);
+  const [originUrl, options, fillCredentials] = origin.mock.calls[0].arguments;
+  assert.deepEqual(
+    [originUrl, options],
+    [
+      "https://identity.example.test",
+      { args: { username: env.USERNAME, password: env.PASSWORD } },
+    ],
+  );
+  fillCredentials(options.args);
+  assert.deepEqual(
+    type.mock.calls.map((call) => call.arguments),
+    [
+      [env.USERNAME, { log: false, parseSpecialCharSequences: false }],
+      [env.PASSWORD, { log: false, parseSpecialCharSequences: false }],
+    ],
+  );
 
   delete env.PASSWORD;
   assert.throws(

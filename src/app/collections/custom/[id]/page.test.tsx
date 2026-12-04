@@ -12,9 +12,11 @@ import CustomCollectionPage from "./page";
 const state = vi.hoisted(() => ({
   collectionId: "current-collection",
   principal: "current-user",
+  authAvailability: "available",
   queryUserCollections: vi.fn(),
   queryDatasets: vi.fn(),
   addDataset: vi.fn(),
+  removeDataset: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -24,10 +26,12 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/hooks/useApi", () => ({
   useApi: () => ({
     hasToken: Boolean(state.principal),
+    authAvailability: state.authAvailability,
     sessionPrincipalId: state.principal || null,
     queryUserCollections: state.queryUserCollections,
     queryDatasets: state.queryDatasets,
     addDatasetToUserCollection: state.addDataset,
+    removeDatasetFromUserCollection: state.removeDataset,
   }),
 }));
 vi.mock("@/contexts/CollectionsContext", () => ({
@@ -52,30 +56,57 @@ vi.mock("@/components/Browse", () => ({
     customActionButtons,
     isModal,
     onSelectedDatasetsChange,
+    onRemoveDataset,
+    onSearchTermSubmit,
+    selectedDatasets = [],
   }: {
     datasets: { id: string; title: string }[];
     error?: string;
     isModal?: boolean;
     onSelectedDatasetsChange: (ids: string[]) => void;
-    customActionButtons?: { label: string; onClick: () => void }[];
+    onRemoveDataset?: (id: string) => void;
+    onSearchTermSubmit?: (value: string) => void;
+    selectedDatasets?: string[];
+    customActionButtons?: {
+      label: string;
+      onClick: () => void;
+      disabled?: boolean;
+    }[];
   }) => (
     <>
       {error && <p role="alert">{error}</p>}
+      {isModal && onSearchTermSubmit && (
+        <button
+          type="button"
+          onClick={() => onSearchTermSubmit("second result")}
+        >
+          Search for second result
+        </button>
+      )}
       {datasets.map((dataset) =>
         isModal ? (
           <button
             key={dataset.id}
             type="button"
-            onClick={() => onSelectedDatasetsChange([dataset.id])}
+            onClick={() =>
+              onSelectedDatasetsChange([...selectedDatasets, dataset.id])
+            }
           >
             {dataset.title}
           </button>
         ) : (
-          <p key={dataset.id}>{dataset.title}</p>
+          <div key={dataset.id}>
+            <p>{dataset.title}</p>
+            {onRemoveDataset && (
+              <button type="button" onClick={() => onRemoveDataset(dataset.id)}>
+                Remove {dataset.title}
+              </button>
+            )}
+          </div>
         ),
       )}
-      {customActionButtons?.map(({ label, onClick }) => (
-        <button key={label} type="button" onClick={onClick}>
+      {customActionButtons?.map(({ label, onClick, disabled }) => (
+        <button key={label} type="button" onClick={onClick} disabled={disabled}>
           {label}
         </button>
       ))}
@@ -86,7 +117,9 @@ vi.mock("@/components/Browse", () => ({
 beforeEach(() => {
   state.collectionId = "current-collection";
   state.principal = "current-user";
+  state.authAvailability = "available";
   state.addDataset.mockReset().mockResolvedValue({});
+  state.removeDataset.mockReset().mockResolvedValue({});
   state.queryUserCollections.mockReset().mockResolvedValue({
     items: [{ id: "current-collection", datasets: [{ id: "new-member" }] }],
   });
@@ -94,6 +127,21 @@ beforeEach(() => {
     items: [{ id: "new-member", name: "Newly onboarded dataset" }],
   });
 });
+
+test.each([
+  ["loading", "status", "Loading your session…"],
+  ["session-error", "alert", "Sign in again to view this collection."],
+])(
+  "shows session feedback while auth is %s without reading the collection",
+  (status, role, message) => {
+    state.principal = "";
+    state.authAvailability = status;
+    render(<CustomCollectionPage />);
+
+    expect(screen.getByRole(role)).toHaveTextContent(message);
+    expect(state.queryUserCollections).not.toHaveBeenCalled();
+  },
+);
 
 test("the custom collection displays members returned for its ID", async () => {
   render(<CustomCollectionPage />);
@@ -162,8 +210,160 @@ test("the edit action saves the dataset chosen from the authenticated catalogue"
     expect(state.addDataset).toHaveBeenCalledExactlyOnceWith(
       "current-collection",
       "new-candidate",
+      expect.any(AbortSignal),
     ),
   );
+});
+
+test("saves selected datasets from two different catalogue searches", async () => {
+  state.queryDatasets
+    .mockResolvedValueOnce({
+      items: [{ id: "new-member", name: "Current member" }],
+    })
+    .mockResolvedValueOnce({ items: [{ id: "first", name: "First result" }] })
+    .mockResolvedValueOnce({
+      items: [{ id: "second", name: "Second result" }],
+    });
+  render(<CustomCollectionPage />);
+
+  await screen.findByText("Current member");
+  fireEvent.click(screen.getByRole("button", { name: "Edit Collection" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add Datasets" }));
+  fireEvent.click(await screen.findByRole("button", { name: "First result" }));
+  fireEvent.click(
+    screen.getByRole("button", { name: "Search for second result" }),
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Second result" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add Selected (2)" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+
+  await waitFor(() =>
+    expect(state.addDataset.mock.calls).toEqual([
+      [state.collectionId, "first", expect.any(AbortSignal)],
+      [state.collectionId, "second", expect.any(AbortSignal)],
+    ]),
+  );
+});
+
+test("waits for removal and refreshed membership before letting a member be added back", async () => {
+  let finishRemoval: () => void = () => {};
+  let finishRefresh: (value: unknown) => void = () => {};
+  state.removeDataset.mockReturnValueOnce(
+    new Promise<void>((resolve) => {
+      finishRemoval = resolve;
+    }),
+  );
+  render(<CustomCollectionPage />);
+
+  await screen.findByText("Newly onboarded dataset");
+  fireEvent.click(screen.getByRole("button", { name: "Edit Collection" }));
+  fireEvent.click(
+    screen.getByRole("button", { name: "Remove Newly onboarded dataset" }),
+  );
+  expect(screen.getByRole("button", { name: "Add Datasets" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Save Changes" })).toBeDisabled();
+
+  state.queryUserCollections.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finishRefresh = resolve;
+    }),
+  );
+  await act(async () => finishRemoval());
+  expect(screen.getByRole("button", { name: "Add Datasets" })).toBeDisabled();
+
+  await act(async () =>
+    finishRefresh({ items: [{ id: state.collectionId, datasets: [] }] }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Add Datasets" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Newly onboarded dataset" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Add Selected (1)" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+  await waitFor(() =>
+    expect(state.addDataset).toHaveBeenCalledExactlyOnceWith(
+      state.collectionId,
+      "new-member",
+      expect.any(AbortSignal),
+    ),
+  );
+});
+
+test("retries a failed membership refresh without losing the staged additions", async () => {
+  state.queryDatasets
+    .mockResolvedValueOnce({
+      items: [{ id: "new-member", name: "Current member" }],
+    })
+    .mockResolvedValueOnce({
+      items: [{ id: "candidate", name: "Catalogue candidate" }],
+    });
+  state.addDataset.mockRejectedValueOnce(new Error("Try again"));
+  render(<CustomCollectionPage />);
+
+  await screen.findByText("Current member");
+  fireEvent.click(screen.getByRole("button", { name: "Edit Collection" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add Datasets" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Catalogue candidate" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Add Selected (1)" }));
+  state.queryUserCollections.mockRejectedValueOnce(
+    new Error("Read unavailable"),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Retry loading datasets" }),
+  );
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Save Changes" })).toBeEnabled(),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+
+  await waitFor(() => expect(state.addDataset).toHaveBeenCalledTimes(2));
+  expect(state.addDataset).toHaveBeenLastCalledWith(
+    state.collectionId,
+    "candidate",
+    expect.any(AbortSignal),
+  );
+});
+
+test("stops a batch save when the session changes", async () => {
+  let finishAdd: (value: unknown) => void = () => {};
+  state.addDataset.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finishAdd = resolve;
+    }),
+  );
+  state.queryDatasets
+    .mockResolvedValueOnce({
+      items: [{ id: "new-member", name: "Current member" }],
+    })
+    .mockResolvedValueOnce({
+      items: [
+        { id: "first", name: "First candidate" },
+        { id: "second", name: "Second candidate" },
+      ],
+    });
+  const { rerender } = render(<CustomCollectionPage />);
+
+  await screen.findByText("Current member");
+  fireEvent.click(screen.getByRole("button", { name: "Edit Collection" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add Datasets" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "First candidate" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Second candidate" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add Selected (2)" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+  expect(state.addDataset).toHaveBeenCalledTimes(1);
+
+  state.principal = "new-user";
+  rerender(<CustomCollectionPage />);
+  await act(async () => finishAdd({}));
+
+  expect(state.addDataset).toHaveBeenCalledTimes(1);
+  expect(state.addDataset.mock.calls[0][2]?.aborted).toBe(true);
 });
 
 test("a failed collection read displays an error instead of sample data", async () => {

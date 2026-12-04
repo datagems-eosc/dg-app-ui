@@ -1,4 +1,5 @@
 import { renderHook } from "@testing-library/react";
+import { getSession } from "next-auth/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mockUseSession = vi.fn();
@@ -48,6 +49,22 @@ afterEach(() => {
 });
 
 describe("useApi Gateway error messages", () => {
+  it("returns the original unauthorized result for a cancellable collection add", async () => {
+    const fetch = vi.fn(async () => new Response(null, { status: 401 }));
+    vi.stubGlobal("fetch", fetch);
+    const { result } = renderHook(() => useApi());
+
+    await expect(
+      result.current.addDatasetToUserCollection(
+        "collection",
+        "dataset",
+        new AbortController().signal,
+      ),
+    ).rejects.toMatchObject({ details: { status: 401 } });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(getSession).not.toHaveBeenCalled();
+  });
+
   it("fails before sending a request when the Gateway URL is missing", async () => {
     delete window.__env?.DATAGEMS_API_BASE_URL;
     const fetch = vi.fn();

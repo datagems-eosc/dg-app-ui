@@ -3,7 +3,7 @@
 import { Toast } from "@ui/Toast";
 import { Edit3, Plus, Save, Trash2 } from "lucide-react";
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import AddDatasetsModal from "@/components/AddDatasetsModal";
 import Browse from "@/components/Browse";
 import CreateCollectionModal from "@/components/CreateCollectionModal";
@@ -19,17 +19,29 @@ import { logError } from "@/lib/logger";
 import { getNavigationUrl } from "@/lib/utils";
 
 export default function CustomCollectionPage() {
-  const { sessionPrincipalId } = useApi();
+  const { sessionPrincipalId, authAvailability } = useApi();
   const id = useParams()?.id;
   const collectionId = typeof id === "string" ? id : null;
 
   return (
     <FeatureFlagGuard flag="customCollection">
-      {sessionPrincipalId && (
+      {sessionPrincipalId ? (
         <CustomCollection
           key={JSON.stringify([collectionId, sessionPrincipalId])}
           collectionId={collectionId}
         />
+      ) : (
+        <DashboardLayout>
+          {authAvailability === "loading" ? (
+            <p className="p-6" role="status">
+              Loading your session…
+            </p>
+          ) : (
+            <p className="p-6" role="alert">
+              Sign in again to view this collection.
+            </p>
+          )}
+        </DashboardLayout>
       )}
     </FeatureFlagGuard>
   );
@@ -54,7 +66,8 @@ function CustomCollection({ collectionId }: { collectionId: string | null }) {
     useState(false);
   const [showAddDatasetsModal, setShowAddDatasetsModal] = useState(false);
   const [isEditMode, setIsEditMode] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
+  const [isUpdating, setIsUpdating] = useState(false);
+  const activeSave = useRef<AbortController | null>(null);
   const [editedName, setEditedName] = useState("");
   const [editedDatasetIds, setEditedDatasetIds] = useState<string[]>([]);
   const [addedDatasets, setAddedDatasets] = useState<DatasetWithCollections[]>(
@@ -75,6 +88,9 @@ function CustomCollection({ collectionId }: { collectionId: string | null }) {
       ? { kind: customCollection ? "custom" : "collection", id: collection.id }
       : null,
   });
+  const membershipPending = isUpdating || members.isLoading;
+
+  useLayoutEffect(() => () => activeSave.current?.abort(), []);
 
   useEffect(() => {
     // Non-chat page: always clear saved selection to avoid leakage
@@ -146,13 +162,21 @@ function CustomCollection({ collectionId }: { collectionId: string | null }) {
   };
 
   const handleSaveChanges = async () => {
-    if (!collection || !editedName.trim() || isSaving) return;
+    if (!collection || !editedName.trim() || membershipPending || members.error)
+      return;
 
-    setIsSaving(true);
+    const save = new AbortController();
+    activeSave.current = save;
+    setIsUpdating(true);
     try {
       for (const dataset of addedDatasets) {
         if (!editedDatasetIds.includes(dataset.id)) continue;
-        await api.addDatasetToUserCollection(collection.id, dataset.id);
+        await api.addDatasetToUserCollection(
+          collection.id,
+          dataset.id,
+          save.signal,
+        );
+        save.signal.throwIfAborted();
         // A retry sends only the additions that have yet to succeed.
         setAddedDatasets((pending) =>
           pending.filter((item) => item.id !== dataset.id),
@@ -162,9 +186,11 @@ function CustomCollection({ collectionId }: { collectionId: string | null }) {
         name: editedName.trim(),
         datasetIds: editedDatasetIds,
       });
+      save.signal.throwIfAborted();
       setIsEditMode(false);
       showToastFromConfig({ message: "Collection updated", type: "success" });
     } catch (error) {
+      if (save.signal.aborted) return;
       logError("Failed to save collection changes", error, {
         collectionId: collection.id,
       });
@@ -173,9 +199,12 @@ function CustomCollection({ collectionId }: { collectionId: string | null }) {
         type: "error",
       });
     } finally {
-      setIsSaving(false);
-      members.reload();
-      notifyCollectionModified();
+      activeSave.current = null;
+      if (!save.signal.aborted) {
+        members.reload();
+        setIsUpdating(false);
+        notifyCollectionModified();
+      }
     }
   };
 
@@ -189,11 +218,12 @@ function CustomCollection({ collectionId }: { collectionId: string | null }) {
   };
 
   const handleRemoveDataset = async (datasetId: string) => {
-    if (!collection?.id || isSaving) return;
+    if (!collection?.id || membershipPending) return;
     // Optimistic UI update
     const previousIds = editedDatasetIds;
     setEditedDatasetIds((prev) => prev.filter((id) => id !== datasetId));
     if (addedDatasets.some((dataset) => dataset.id === datasetId)) return;
+    setIsUpdating(true);
     try {
       await api.removeDatasetFromUserCollection(collection.id, datasetId);
       members.reload();
@@ -209,11 +239,13 @@ function CustomCollection({ collectionId }: { collectionId: string | null }) {
       // Revert on failure
       setEditedDatasetIds(previousIds);
       showToastFromConfig(TOAST_MESSAGES.datasetRemoveFailed);
+    } finally {
+      setIsUpdating(false);
     }
   };
 
   const handleBulkRemoveSelectedDatasets = async (datasetIds: string[]) => {
-    if (!collection?.id || datasetIds.length === 0 || isSaving) return;
+    if (!collection?.id || datasetIds.length === 0 || membershipPending) return;
     const collectionId = collection.id;
     const collectionName = collection.name;
 
@@ -229,6 +261,7 @@ function CustomCollection({ collectionId }: { collectionId: string | null }) {
       (id) => !addedDatasets.some((dataset) => dataset.id === id),
     );
     if (persistedIds.length === 0) return;
+    setIsUpdating(true);
     const results = await Promise.allSettled(
       persistedIds.map((id) =>
         api.removeDatasetFromUserCollection(collectionId, id),
@@ -240,6 +273,7 @@ function CustomCollection({ collectionId }: { collectionId: string | null }) {
 
     if (failures.length === 0) {
       members.reload();
+      setIsUpdating(false);
       notifyCollectionModified();
       showToastFromConfig(
         persistedIds.length === 1
@@ -281,12 +315,14 @@ function CustomCollection({ collectionId }: { collectionId: string | null }) {
       members.reload();
       notifyCollectionModified();
     }
+    setIsUpdating(false);
     showToastFromConfig(TOAST_MESSAGES.datasetRemoveFailed);
   };
 
   const handleAddDatasetsFromModal = (
     selectedRecords: DatasetWithCollections[],
   ) => {
+    if (membershipPending || members.error) return;
     const newRecords = selectedRecords.filter(
       (dataset) => !editedDatasetIds.includes(dataset.id),
     );
@@ -326,28 +362,29 @@ function CustomCollection({ collectionId }: { collectionId: string | null }) {
           label: "Add Datasets",
           icon: Plus,
           onClick: () => setShowAddDatasetsModal(true),
-          disabled: isSaving,
+          disabled: membershipPending || Boolean(members.error),
           variant: "outline" as const,
         },
         {
           label: "Delete Collection",
           icon: Trash2,
           onClick: handleDeleteCollection,
-          disabled: isSaving,
+          disabled: membershipPending,
           variant: "outline" as const,
           className: "text-red-600 border-red-300 hover:bg-red-50",
         },
         {
           label: "Cancel",
           onClick: handleCancelEdit,
-          disabled: isSaving,
+          disabled: membershipPending,
           variant: "outline" as const,
         },
         {
           label: "Save Changes",
           icon: Save,
           onClick: handleSaveChanges,
-          disabled: isSaving || !editedName.trim(),
+          disabled:
+            membershipPending || Boolean(members.error) || !editedName.trim(),
           variant: "primary" as const,
         },
       ];
@@ -388,6 +425,16 @@ function CustomCollection({ collectionId }: { collectionId: string | null }) {
     );
   }
 
+  const actionButtons = getCustomActionButtons();
+  if (members.error) {
+    actionButtons.unshift({
+      label: "Retry loading datasets",
+      onClick: members.reload,
+      disabled: membershipPending,
+      variant: "outline",
+    });
+  }
+
   return (
     <DashboardLayout>
       <div className="relative p-6">
@@ -408,7 +455,7 @@ function CustomCollection({ collectionId }: { collectionId: string | null }) {
           isEditMode={isEditMode}
           onRemoveDataset={isEditMode ? handleRemoveDataset : undefined}
           onBulkRemoveDatasets={handleBulkRemoveSelectedDatasets}
-          customActionButtons={getCustomActionButtons()}
+          customActionButtons={actionButtons}
           isCustomCollection={true}
           collectionName={collection.name}
           collectionId={collection.id}
@@ -453,11 +500,8 @@ function CollectionDatasetPicker({
     <AddDatasetsModal
       isVisible
       onClose={onClose}
-      datasets={search.datasets}
       search={search}
-      onSelectedDatasetsChange={(ids) =>
-        onAdd(search.datasets.filter((dataset) => ids.includes(dataset.id)))
-      }
+      onRecordsSelected={onAdd}
     />
   );
 }
