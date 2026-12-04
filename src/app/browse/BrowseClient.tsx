@@ -7,7 +7,6 @@ import CreateCollectionModal from "@/components/CreateCollectionModal";
 import DashboardLayout from "@/components/DashboardLayout";
 import { APP_ROUTES } from "@/config/appUrls";
 import { useCollections } from "@/contexts/CollectionsContext";
-import { mockPackages } from "@/data/package";
 import { useDatasetSearch } from "@/hooks/useDatasetSearch";
 import { getNavigationUrl } from "@/lib/utils";
 import type { ApiCollection } from "@/types/collection";
@@ -76,13 +75,6 @@ export default function BrowseClient() {
   }, [isMounted]);
 
   const handlePackageSelect = useCallback((packageId: string) => {
-    const pkg = mockPackages.find((p) => p.id === packageId);
-    if (!pkg) return;
-    setSelectedDatasets((prev) => {
-      const next = new Set(prev);
-      pkg.datasetIds.forEach((id) => next.add(id));
-      return Array.from(next);
-    });
     setSelectedPackageIds((prev) =>
       prev.includes(packageId) ? prev : [...prev, packageId],
     );
@@ -90,11 +82,6 @@ export default function BrowseClient() {
   }, []);
 
   const handlePackageDeselect = useCallback((packageId: string) => {
-    const pkg = mockPackages.find((p) => p.id === packageId);
-    if (!pkg) return;
-    setSelectedDatasets((prev) =>
-      prev.filter((id) => !pkg.datasetIds.includes(id)),
-    );
     setSelectedPackageIds((prev) => prev.filter((id) => id !== packageId));
   }, []);
 

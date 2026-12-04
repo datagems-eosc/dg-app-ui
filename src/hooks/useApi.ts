@@ -132,6 +132,11 @@ export interface DatasetPermissionsBinding {
 const normalizeGatewayEnvironment = (baseUrl: string): string =>
   baseUrl.trim().replace(/\/+$/, "");
 
+const gatewayRequestUrl = (baseUrl: string, endpoint: string): string => {
+  if (!baseUrl) throw new Error("The Gateway URL is not configured.");
+  return `${baseUrl}/gw/api${endpoint}`;
+};
+
 const readablePrincipalId = (value: unknown): string | null =>
   typeof value === "string" && value.trim() !== "" ? value : null;
 
@@ -191,7 +196,7 @@ export function useApi() {
         throw new Error(ApiErrorMessage.NO_AUTH_TOKEN);
       }
 
-      const url = `${baseUrl}/gw/api${endpoint}`;
+      const url = gatewayRequestUrl(baseUrl, endpoint);
       const isFormData = options.body instanceof FormData;
       const headers: Record<string, string> = {
         "Cache-Control": "no-cache, no-store, must-revalidate",
@@ -1606,6 +1611,7 @@ export function useApi() {
       if (!hasToken || !token || principalId !== currentPrincipalId) {
         throw new Error(ApiErrorMessage.NO_AUTH_TOKEN);
       }
+      const url = gatewayRequestUrl(baseUrl, "/storage/upload/dataset");
       logApiRequest("uploadDatasetFiles", {
         endpoint: "/storage/upload/dataset",
         fileCount: files.length,
@@ -1618,7 +1624,6 @@ export function useApi() {
 
       return new Promise((resolve, reject) => {
         const xhr = new XMLHttpRequest();
-        const url = `${baseUrl}/gw/api/storage/upload/dataset`;
 
         xhr.upload.addEventListener("progress", (event) => {
           if (event.lengthComputable && onProgress) {

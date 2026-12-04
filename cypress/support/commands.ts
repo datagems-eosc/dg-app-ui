@@ -84,9 +84,8 @@ declare global {
     interface Chainable {
       rewriteHeaders(): Chainable<void>;
       /**
-       * Performs a full Keycloak login flow using credentials from
-       * - `cypress/fixtures/credentials.json` OR
-       * - environment variables `CYPRESS_USERNAME` / `CYPRESS_PASSWORD`
+       * Performs a full Keycloak login flow using `CYPRESS_USERNAME` and
+       * `CYPRESS_PASSWORD` from the runtime environment.
        *
        * The command will:
        * - call `cy.rewriteHeaders()` to make IdP cookies usable in Cypress
@@ -109,99 +108,93 @@ Cypress.Commands.add("login", (opts = {}) => {
   const baseUrl = Cypress.config("baseUrl") || "";
   const visitPath = opts.visitPath || "/";
   const keycloakOrigin =
-    opts.keycloakOrigin ||
-    Cypress.env("KEYCLOAK_ORIGIN") ||
-    "https://datagems-dev.scayle.es";
+    opts.keycloakOrigin || Cypress.env("KEYCLOAK_ORIGIN");
 
-  // Ensure header rewriting is active so Set-Cookie from the IdP is applied
+  const username = Cypress.env("USERNAME") || Cypress.env("CYPRESS_USERNAME");
+  const password = Cypress.env("PASSWORD") || Cypress.env("CYPRESS_PASSWORD");
+  if (!username || !password) {
+    throw new Error(
+      "No credentials found for cy.login(): set CYPRESS_USERNAME and CYPRESS_PASSWORD.",
+    );
+  }
+  if (!keycloakOrigin) {
+    throw new Error("Set CYPRESS_KEYCLOAK_ORIGIN before running cy.login().");
+  }
+  if (!baseUrl && !/^https?:\/\//i.test(visitPath)) {
+    throw new Error("Set CYPRESS_BASE_URL before running cy.login().");
+  }
+
+  // Keep the IdP cookies usable inside Cypress.
   cy.rewriteHeaders();
 
-  // Load credentials from fixture or env vars
-  cy.fixture("credentials").then((creds: any) => {
-    const username =
-      creds?.username ||
-      Cypress.env("USERNAME") ||
-      Cypress.env("CYPRESS_USERNAME");
-    const password =
-      creds?.password ||
-      Cypress.env("PASSWORD") ||
-      Cypress.env("CYPRESS_PASSWORD");
+  // Clean state before login
+  cy.clearCookies();
+  cy.clearLocalStorage();
 
-    if (!username || !password) {
-      throw new Error(
-        "No credentials found for cy.login(): add cypress/fixtures/credentials.json or set CYPRESS_USERNAME/CYPRESS_PASSWORD env vars."
-      );
-    }
+  // Visit the application root (use baseUrl) so the Sign in button is available
+  cy.visit(
+    visitPath.startsWith("http") ? visitPath : `${baseUrl}${visitPath}`
+  );
+  cy.contains(/Sign in to DataGEMS/i, { timeout: 10000 }).should(
+    "be.visible"
+  );
 
-    // Clean state before login
-    cy.clearCookies();
-    cy.clearLocalStorage();
+  // Stub the external authChecker script (matches existing test pattern)
+  cy.intercept("GET", `${keycloakOrigin}/oauth/resources/**/authChecker.js`, {
+    statusCode: 200,
+    headers: { "content-type": "application/javascript" },
+    body: "export function checkCookiesAndSetTimer(){ return; }",
+  }).as("stubAuthChecker");
 
-    // Visit the application root (use baseUrl) so the Sign in button is available
-    cy.visit(
-      visitPath.startsWith("http") ? visitPath : `${baseUrl}${visitPath}`
-    );
-    cy.contains(/Sign in to DataGEMS/i, { timeout: 10000 }).should(
-      "be.visible"
-    );
+  // Trigger the Keycloak flow
+  cy.contains("button", /Sign in/i).click();
 
-    // Stub the external authChecker script (matches existing test pattern)
-    cy.intercept("GET", `${keycloakOrigin}/oauth/resources/**/authChecker.js`, {
-      statusCode: 200,
-      headers: { "content-type": "application/javascript" },
-      body: "export function checkCookiesAndSetTimer(){ return; }",
-    }).as("stubAuthChecker");
+  // Perform the cross-origin actions on the IdP page
+  cy.origin(keycloakOrigin, { args: { username, password } }, (args) => {
+    const { username: u, password: p } = args as any;
 
-    // Trigger the Keycloak flow
-    cy.contains("button", /Sign in/i).click();
-
-    // Perform the cross-origin actions on the IdP page
-    cy.origin(keycloakOrigin, { args: { username, password } }, (args) => {
-      const { username: u, password: p } = args as any;
-
-      // Ignore known benign uncaught exceptions coming from the IdP scripts
-      cy.on("uncaught:exception", (err) => {
-        const msg = typeof err?.message === "string" ? err.message : "";
-        if (
-          msg.includes("checkCookiesAndSetTimer") ||
-          msg.includes("does not provide an export named") ||
-          msg.includes("authChecker.js") ||
-          msg.includes("Blocked autofocusing on a <input> element")
-        ) {
-          return false;
-        }
-        return true;
-      });
-
-      // Wait for the provider login UI and interact with it using resilient selectors
-      cy.contains(/Or sign in with/i, { timeout: 20000 })
-        .should("be.visible")
-        .click();
-
-      cy.get(
-        'input[placeholder="Username or email"], input[name="username"], input#username',
-        { timeout: 20000 }
-      )
-        .should("be.visible")
-        .type(u);
-
-      cy.get(
-        'input[placeholder="Password"], input[name="password"], input#password',
-        { timeout: 20000 }
-      )
-        .should("be.visible")
-        .type(p, { log: false });
-
-      cy.get(
-        'input#kc-login, input[name="login"], input[value="Sign In"], button[type="submit"]',
-        { timeout: 10000 }
-      )
-        .first()
-        .click();
+    // Ignore known benign uncaught exceptions coming from the IdP scripts
+    cy.on("uncaught:exception", (err) => {
+      const msg = typeof err?.message === "string" ? err.message : "";
+      if (
+        msg.includes("checkCookiesAndSetTimer") ||
+        msg.includes("does not provide an export named") ||
+        msg.includes("authChecker.js") ||
+        msg.includes("Blocked autofocusing on a <input> element")
+      ) {
+        return false;
+      }
+      return true;
     });
 
-    // After returning from cy.origin the app should redirect back to browse
-    cy.url({ timeout: 30000 }).should("include", "/browse");
-    cy.contains(/Add Dataset/i, { timeout: 10000 }).should("be.visible");
+    // Wait for the provider login UI and interact with it using resilient selectors
+    cy.contains(/Or sign in with/i, { timeout: 20000 })
+      .should("be.visible")
+      .click();
+
+    cy.get(
+      'input[placeholder="Username or email"], input[name="username"], input#username',
+      { timeout: 20000 }
+    )
+      .should("be.visible")
+      .type(u, { log: false });
+
+    cy.get(
+      'input[placeholder="Password"], input[name="password"], input#password',
+      { timeout: 20000 }
+    )
+      .should("be.visible")
+      .type(p, { log: false });
+
+    cy.get(
+      'input#kc-login, input[name="login"], input[value="Sign In"], button[type="submit"]',
+      { timeout: 10000 }
+    )
+      .first()
+      .click();
   });
+
+  // After returning from cy.origin the app should redirect back to browse
+  cy.url({ timeout: 30000 }).should("include", "/browse");
+  cy.contains(/Add Dataset/i, { timeout: 10000 }).should("be.visible");
 });

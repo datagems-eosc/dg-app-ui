@@ -43,7 +43,20 @@ vi.mock("@/components/DashboardLayout", () => ({
   default: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 
-vi.mock("@/components/CreateCollectionModal", () => ({ default: () => null }));
+vi.mock("@/components/CreateCollectionModal", () => ({
+  default: ({
+    isVisible,
+    selectedDatasets,
+  }: {
+    isVisible: boolean;
+    selectedDatasets: string[];
+  }) =>
+    isVisible && (
+      <output aria-label="Collection dataset IDs">
+        {selectedDatasets.join(",")}
+      </output>
+    ),
+}));
 
 vi.mock("@/components/Browse", () => ({
   default: (props: {
@@ -61,10 +74,33 @@ vi.mock("@/components/Browse", () => ({
     appliedSearchTerm?: string;
     onApplyFilters?: (filters: unknown) => void;
     onSortByChange?: (value: string) => void;
+    onSelectedDatasetsChange: (ids: string[]) => void;
+    onPackageSelect: (id: string) => void;
+    onPackageDeselect: (id: string) => void;
+    onAddToCollection: () => void;
+    onChatWithData: () => void;
   }) => (
     <div>
       {props.error && <p data-testid="error">{props.error}</p>}
       <span data-testid="applied">{props.appliedSearchTerm}</span>
+      <button
+        type="button"
+        onClick={() => props.onSelectedDatasetsChange(["1"])}
+      >
+        Select returned dataset
+      </button>
+      <button type="button" onClick={() => props.onPackageSelect("pkg-1")}>
+        Preview example
+      </button>
+      <button type="button" onClick={() => props.onPackageDeselect("pkg-1")}>
+        Close example
+      </button>
+      <button type="button" onClick={props.onAddToCollection}>
+        Add to collection
+      </button>
+      <button type="button" onClick={props.onChatWithData}>
+        Chat with data
+      </button>
       {props.loadMoreError && (
         <p data-testid="load-more-error">{props.loadMoreError}</p>
       )}
@@ -135,6 +171,28 @@ vi.mock("@/components/Browse", () => ({
 
 import { handoffStore } from "@/lib/intentRouting/handoffStore";
 import BrowseClient from "./BrowseClient";
+
+it("keeps example package IDs out of collection and chat actions", async () => {
+  params = new URLSearchParams();
+  api.queryDatasets.mockResolvedValue({
+    items: [{ id: "1", name: "Returned dataset" }],
+  });
+  render(<BrowseClient />);
+  await waitFor(() =>
+    expect(screen.getByTestId("shown")).toHaveTextContent("1"),
+  );
+
+  fireEvent.click(
+    screen.getByRole("button", { name: "Select returned dataset" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Preview example" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add to collection" }));
+  expect(screen.getByLabelText("Collection dataset IDs").textContent).toBe("1");
+
+  fireEvent.click(screen.getByRole("button", { name: "Close example" }));
+  fireEvent.click(screen.getByRole("button", { name: "Chat with data" }));
+  expect(localStorage.getItem("chatSelectedDatasets")).toBe('["1"]');
+});
 
 const handOff = (
   retrievalQuery: string | null = "education Greece",

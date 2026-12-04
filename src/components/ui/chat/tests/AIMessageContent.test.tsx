@@ -26,6 +26,12 @@ describe("AIMessageContent", () => {
     expect(screen.getByText("Hello world")).toBeInTheDocument();
   });
 
+  it("renders Markdown formatting in a regular chat response", () => {
+    render(<AIMessageContent content="Try **filtering** the catalogue." />);
+
+    expect(screen.getByText("filtering").tagName).toBe("STRONG");
+  });
+
   it("should render DataTable when tableData is provided", () => {
     const tableData: TableData = {
       columns: [

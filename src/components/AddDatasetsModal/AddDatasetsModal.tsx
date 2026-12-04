@@ -3,6 +3,7 @@
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { Dataset } from "@/data/dataset";
+import type { useDatasetSearch } from "@/hooks/useDatasetSearch";
 import { logDebug } from "@/lib/logger";
 import Browse from "../Browse";
 
@@ -10,6 +11,7 @@ interface AddDatasetsModalProps {
   isVisible: boolean;
   onClose: () => void;
   datasets: Dataset[];
+  search?: ReturnType<typeof useDatasetSearch>;
   onSelectedDatasetsChange: (selectedDatasets: string[]) => void;
 }
 
@@ -17,6 +19,7 @@ export default function AddDatasetsModal({
   isVisible,
   onClose,
   datasets,
+  search,
   onSelectedDatasetsChange,
 }: AddDatasetsModalProps) {
   const [modalSelectedDatasets, setModalSelectedDatasets] = useState<string[]>(
@@ -30,11 +33,17 @@ export default function AddDatasetsModal({
     }
   }, [isVisible]);
 
+  const availableSelection = search
+    ? modalSelectedDatasets.filter((id) =>
+        datasets.some((dataset) => dataset.id === id),
+      )
+    : modalSelectedDatasets;
+
   const handleAddSelected = () => {
     logDebug("Datasets added from modal", {
-      count: modalSelectedDatasets.length,
+      count: availableSelection.length,
     });
-    onSelectedDatasetsChange(modalSelectedDatasets);
+    onSelectedDatasetsChange(availableSelection);
     onClose();
   };
 
@@ -67,6 +76,7 @@ export default function AddDatasetsModal({
         {/* Modal Content */}
         <div className="flex-1 overflow-y-auto p-6">
           <Browse
+            {...search}
             datasets={datasets}
             title=""
             subtitle=""
@@ -80,8 +90,8 @@ export default function AddDatasetsModal({
         {/* Modal Footer */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between p-6 border-t border-gray-200 gap-4">
           <div className="text-descriptions-12-regular text-gray-600">
-            {modalSelectedDatasets.length} dataset
-            {modalSelectedDatasets.length !== 1 ? "s" : ""} selected
+            {availableSelection.length} dataset
+            {availableSelection.length !== 1 ? "s" : ""} selected
           </div>
 
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
@@ -93,10 +103,10 @@ export default function AddDatasetsModal({
             </button>
             <button
               onClick={handleAddSelected}
-              disabled={modalSelectedDatasets.length === 0}
+              disabled={availableSelection.length === 0 || search?.isLoading}
               className="px-4 py-2 bg-blue-500 text-white rounded-md hover:bg-blue-600 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors"
             >
-              Add Selected ({modalSelectedDatasets.length})
+              Add Selected ({availableSelection.length})
             </button>
           </div>
         </div>

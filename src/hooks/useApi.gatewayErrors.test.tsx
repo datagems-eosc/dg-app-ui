@@ -48,6 +48,17 @@ afterEach(() => {
 });
 
 describe("useApi Gateway error messages", () => {
+  it("fails before sending a request when the Gateway URL is missing", async () => {
+    delete window.__env?.DATAGEMS_API_BASE_URL;
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    const { result } = renderHook(() => useApi());
+
+    await expect(result.current.queryDatasets({})).rejects.toThrow(
+      "The Gateway URL is not configured.",
+    );
+    expect(fetch).not.toHaveBeenCalled();
+  });
   it("shows the rephrase copy for an unanswerable in-data question", async () => {
     stubFetch(async () => upstreamFailure(422));
     const { result } = renderHook(() => useApi());

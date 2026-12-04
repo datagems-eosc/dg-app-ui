@@ -72,10 +72,9 @@ export function getUserFromToken(
 
 /**
  * Returns the DataGEMS API base URL from environment variables.
- * Falls back to 'https://datagems-dev.scayle.es' if not set.
  */
 export function getApiBaseUrl(): string {
-  return publicEnv("DATAGEMS_API_BASE_URL", "https://datagems-dev.scayle.es");
+  return publicEnv("DATAGEMS_API_BASE_URL").trim().replace(/\/+$/, "");
 }
 
 /**

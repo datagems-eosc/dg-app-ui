@@ -25,7 +25,10 @@ const createMemoryStorage = (): Storage => {
   } as Storage;
 };
 
-if (typeof window.localStorage?.getItem !== "function") {
+if (
+  typeof window !== "undefined" &&
+  typeof window.localStorage?.getItem !== "function"
+) {
   Object.defineProperty(window, "localStorage", {
     value: createMemoryStorage(),
     configurable: true,
