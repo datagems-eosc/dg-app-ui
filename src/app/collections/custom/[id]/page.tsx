@@ -89,6 +89,13 @@ function CustomCollection({ collectionId }: { collectionId: string | null }) {
       : null,
   });
   const membershipPending = isUpdating || members.isLoading;
+  const memberIds = new Set(members.datasets.map((dataset) => dataset.id));
+  const pendingAdditions = addedDatasets.filter(
+    (dataset) => !memberIds.has(dataset.id),
+  );
+  if (pendingAdditions.length !== addedDatasets.length) {
+    setAddedDatasets(pendingAdditions);
+  }
 
   useLayoutEffect(() => () => activeSave.current?.abort(), []);
 
@@ -110,7 +117,7 @@ function CustomCollection({ collectionId }: { collectionId: string | null }) {
   }
 
   const collectionDatasets = isEditMode
-    ? [...members.datasets, ...addedDatasets].filter((dataset) =>
+    ? [...members.datasets, ...pendingAdditions].filter((dataset) =>
         editedDatasetIds.includes(dataset.id),
       )
     : members.datasets;
@@ -169,7 +176,7 @@ function CustomCollection({ collectionId }: { collectionId: string | null }) {
     activeSave.current = save;
     setIsUpdating(true);
     try {
-      for (const dataset of addedDatasets) {
+      for (const dataset of pendingAdditions) {
         if (!editedDatasetIds.includes(dataset.id)) continue;
         await api.addDatasetToUserCollection(
           collection.id,
@@ -218,11 +225,11 @@ function CustomCollection({ collectionId }: { collectionId: string | null }) {
   };
 
   const handleRemoveDataset = async (datasetId: string) => {
-    if (!collection?.id || membershipPending) return;
+    if (!collection?.id || membershipPending || members.error) return;
     // Optimistic UI update
     const previousIds = editedDatasetIds;
     setEditedDatasetIds((prev) => prev.filter((id) => id !== datasetId));
-    if (addedDatasets.some((dataset) => dataset.id === datasetId)) return;
+    if (!memberIds.has(datasetId)) return;
     setIsUpdating(true);
     try {
       await api.removeDatasetFromUserCollection(collection.id, datasetId);
@@ -245,7 +252,13 @@ function CustomCollection({ collectionId }: { collectionId: string | null }) {
   };
 
   const handleBulkRemoveSelectedDatasets = async (datasetIds: string[]) => {
-    if (!collection?.id || datasetIds.length === 0 || membershipPending) return;
+    if (
+      !collection?.id ||
+      datasetIds.length === 0 ||
+      membershipPending ||
+      members.error
+    )
+      return;
     const collectionId = collection.id;
     const collectionName = collection.name;
 
@@ -257,9 +270,7 @@ function CustomCollection({ collectionId }: { collectionId: string | null }) {
     setEditedDatasetIds((prev) => prev.filter((id) => !removeSet.has(id)));
     setSelectedDatasets([]);
 
-    const persistedIds = datasetIds.filter(
-      (id) => !addedDatasets.some((dataset) => dataset.id === id),
-    );
+    const persistedIds = datasetIds.filter((id) => memberIds.has(id));
     if (persistedIds.length === 0) return;
     setIsUpdating(true);
     const results = await Promise.allSettled(
@@ -330,7 +341,7 @@ function CustomCollection({ collectionId }: { collectionId: string | null }) {
       ...previous,
       ...newRecords.filter(
         (dataset) =>
-          !members.datasets.some((member) => member.id === dataset.id) &&
+          !memberIds.has(dataset.id) &&
           !previous.some((record) => record.id === dataset.id),
       ),
     ]);

@@ -16,6 +16,7 @@ let params = new URLSearchParams();
 
 const api = {
   hasToken: true,
+  sessionPrincipalId: "user-a",
   persistConversation: vi.fn(),
   searchCrossDataset: vi.fn(),
   queryDatasets: vi.fn(),
@@ -215,6 +216,7 @@ describe("BrowseClient – Home handoff", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     params = new URLSearchParams();
+    api.sessionPrincipalId = "user-a";
     api.persistConversation.mockResolvedValue({ id: "conv-1" });
     api.searchCrossDataset.mockResolvedValue({ result: [] });
     api.queryDatasets.mockResolvedValue({ items: [] });
@@ -582,6 +584,92 @@ describe("BrowseClient – Home handoff", () => {
 
     expect(screen.getByTestId("shown")).toHaveTextContent("2");
   });
+
+  it("loads the current account's collection and ignores the previous account's pending reply", async () => {
+    let answerPreviousAccount: (value: unknown) => void = () => {};
+    params = new URLSearchParams({ collection: "shared", isCustom: "true" });
+    api.queryUserCollections
+      .mockResolvedValueOnce({
+        items: [{ id: "shared", datasets: [{ id: "old" }] }],
+      })
+      .mockResolvedValueOnce({
+        items: [{ id: "shared", datasets: [{ id: "new-a" }, { id: "new-b" }] }],
+      });
+    api.queryDatasets
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          answerPreviousAccount = resolve;
+        }),
+      )
+      .mockResolvedValueOnce({ items: [{ id: "new-a" }, { id: "new-b" }] });
+    const { rerender } = render(<BrowseClient />);
+    await waitFor(() => expect(api.queryDatasets).toHaveBeenCalledTimes(1));
+
+    api.sessionPrincipalId = "user-b";
+    rerender(<BrowseClient />);
+    await waitFor(() =>
+      expect(screen.getByTestId("shown")).toHaveTextContent("2"),
+    );
+    await act(async () => answerPreviousAccount({ items: [{ id: "old" }] }));
+
+    expect(screen.getByTestId("shown")).toHaveTextContent("2");
+  });
+
+  it.each(["account", "collection"])(
+    "keeps the previous %s selection out of chat and collection actions",
+    async (changedScope) => {
+      params = new URLSearchParams({ collection: "shared", isCustom: "true" });
+      api.queryUserCollections
+        .mockResolvedValueOnce({
+          items: [{ id: "shared", datasets: [{ id: "1" }] }],
+        })
+        .mockResolvedValueOnce({
+          items: [
+            {
+              id: changedScope === "collection" ? "next" : "shared",
+              datasets: [{ id: "2" }],
+            },
+          ],
+        });
+      api.queryDatasets
+        .mockResolvedValueOnce({ items: [{ id: "1" }] })
+        .mockResolvedValueOnce({ items: [{ id: "2" }] });
+      const { rerender } = render(<BrowseClient />);
+      await waitFor(() =>
+        expect(screen.getByTestId("shown")).toHaveTextContent("1"),
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "Select returned dataset" }),
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "Add to collection" }),
+      );
+      expect(screen.getByLabelText("Collection dataset IDs").textContent).toBe(
+        "1",
+      );
+
+      if (changedScope === "account") api.sessionPrincipalId = "user-b";
+      else
+        params = new URLSearchParams({ collection: "next", isCustom: "true" });
+      rerender(<BrowseClient />);
+      await waitFor(() =>
+        expect(api.queryDatasets).toHaveBeenLastCalledWith(
+          expect.objectContaining({ ids: ["2"] }),
+        ),
+      );
+      expect(
+        screen.queryByLabelText("Collection dataset IDs"),
+      ).not.toBeInTheDocument();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Add to collection" }),
+      );
+      expect(screen.getByLabelText("Collection dataset IDs").textContent).toBe(
+        "",
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Chat with data" }));
+      expect(localStorage.getItem("chatSelectedDatasets")).toBe("[]");
+    },
+  );
 
   it("claims no access for a Smart result the user can browse", async () => {
     handOff();

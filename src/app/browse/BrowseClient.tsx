@@ -7,22 +7,56 @@ import CreateCollectionModal from "@/components/CreateCollectionModal";
 import DashboardLayout from "@/components/DashboardLayout";
 import { APP_ROUTES } from "@/config/appUrls";
 import { useCollections } from "@/contexts/CollectionsContext";
+import { useApi } from "@/hooks/useApi";
 import { useDatasetSearch } from "@/hooks/useDatasetSearch";
 import { getNavigationUrl } from "@/lib/utils";
 import type { ApiCollection } from "@/types/collection";
 import { useBrowseHandoff } from "./useBrowseHandoff";
 
 export default function BrowseClient() {
-  const router = useRouter();
+  const { sessionPrincipalId, authAvailability } = useApi();
   const searchParams = useSearchParams();
-  const pathname = usePathname();
-  const handoff = useBrowseHandoff(
-    searchParams.get("handoff"),
-    pathname,
-    router,
-  );
   const selectedCollection = searchParams.get("collection");
   const isCustomCollection = searchParams.get("isCustom") === "true";
+
+  return (
+    <DashboardLayout>
+      {sessionPrincipalId ? (
+        <BrowseDatasets
+          key={JSON.stringify([
+            sessionPrincipalId,
+            selectedCollection,
+            isCustomCollection,
+          ])}
+          selectedCollection={selectedCollection}
+          isCustomCollection={isCustomCollection}
+          handoffId={searchParams.get("handoff")}
+        />
+      ) : authAvailability === "loading" ? (
+        <p className="p-6" role="status">
+          Loading your session…
+        </p>
+      ) : (
+        <p className="p-6" role="alert">
+          Sign in again to view datasets.
+        </p>
+      )}
+    </DashboardLayout>
+  );
+}
+
+function BrowseDatasets({
+  selectedCollection,
+  isCustomCollection,
+  handoffId,
+}: {
+  selectedCollection: string | null;
+  isCustomCollection: boolean;
+  handoffId: string | null;
+}) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const handoff = useBrowseHandoff(handoffId, pathname, router);
   const search = useDatasetSearch({
     scope: selectedCollection
       ? {
@@ -114,54 +148,50 @@ export default function BrowseClient() {
   }, []);
 
   return (
-    <DashboardLayout>
-      <div className="relative">
-        <Browse
-          {...search}
-          title={
-            selectedCollection
-              ? collectionTitle || "Browse Datasets"
-              : "All datasets"
-          }
-          subtitle={
-            selectedCollection
-              ? isCustomCollection
-                ? "List of your datasets"
-                : `Filtered by collection`
-              : "List of all datasets"
-          }
-          showSelectAll={true}
-          showAddButton={true}
-          showSearchAndFilters={!selectedCollection}
-          selectedDatasets={selectedDatasets}
-          onSelectedDatasetsChange={setSelectedDatasets}
-          selectedPackageIds={selectedPackageIds}
-          onPackageSelect={handlePackageSelect}
-          onPackageDeselect={handlePackageDeselect}
-          onDeselectAll={handleDeselectAll}
-          showSelectedPanel={showSelectedPanel}
-          onCloseSidebar={handleCloseSidebar}
-          onReopenSidebar={handleReopenSidebar}
-          onChatWithData={handleChatWithData}
-          onAddToCollection={handleAddToCollection}
-          isCustomCollection={isCustomCollection || false}
-          collectionName={
-            selectedCollection && isCustomCollection
-              ? collectionTitle || ""
-              : ""
-          }
-          collectionId={
-            selectedCollection && isCustomCollection ? selectedCollection : ""
-          }
-        />
+    <div className="relative">
+      <Browse
+        {...search}
+        title={
+          selectedCollection
+            ? collectionTitle || "Browse Datasets"
+            : "All datasets"
+        }
+        subtitle={
+          selectedCollection
+            ? isCustomCollection
+              ? "List of your datasets"
+              : `Filtered by collection`
+            : "List of all datasets"
+        }
+        showSelectAll={true}
+        showAddButton={true}
+        showSearchAndFilters={!selectedCollection}
+        selectedDatasets={selectedDatasets}
+        onSelectedDatasetsChange={setSelectedDatasets}
+        selectedPackageIds={selectedPackageIds}
+        onPackageSelect={handlePackageSelect}
+        onPackageDeselect={handlePackageDeselect}
+        onDeselectAll={handleDeselectAll}
+        showSelectedPanel={showSelectedPanel}
+        onCloseSidebar={handleCloseSidebar}
+        onReopenSidebar={handleReopenSidebar}
+        onChatWithData={handleChatWithData}
+        onAddToCollection={handleAddToCollection}
+        isCustomCollection={isCustomCollection || false}
+        collectionName={
+          selectedCollection && isCustomCollection ? collectionTitle || "" : ""
+        }
+        collectionId={
+          selectedCollection && isCustomCollection ? selectedCollection : ""
+        }
+      />
 
-        <CreateCollectionModal
-          isVisible={showCreateCollectionModal}
-          onClose={() => setShowCreateCollectionModal(false)}
-          selectedDatasets={selectedDatasets}
-          datasets={search.datasets}
-        />
-      </div>
-    </DashboardLayout>
+      <CreateCollectionModal
+        isVisible={showCreateCollectionModal}
+        onClose={() => setShowCreateCollectionModal(false)}
+        selectedDatasets={selectedDatasets}
+        datasets={search.datasets}
+      />
+    </div>
   );
 }

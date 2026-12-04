@@ -57,6 +57,7 @@ vi.mock("@/components/Browse", () => ({
     isModal,
     onSelectedDatasetsChange,
     onRemoveDataset,
+    onBulkRemoveDatasets,
     onSearchTermSubmit,
     selectedDatasets = [],
   }: {
@@ -65,6 +66,7 @@ vi.mock("@/components/Browse", () => ({
     isModal?: boolean;
     onSelectedDatasetsChange: (ids: string[]) => void;
     onRemoveDataset?: (id: string) => void;
+    onBulkRemoveDatasets?: (ids: string[]) => void;
     onSearchTermSubmit?: (value: string) => void;
     selectedDatasets?: string[];
     customActionButtons?: {
@@ -100,6 +102,14 @@ vi.mock("@/components/Browse", () => ({
             {onRemoveDataset && (
               <button type="button" onClick={() => onRemoveDataset(dataset.id)}>
                 Remove {dataset.title}
+              </button>
+            )}
+            {onRemoveDataset && onBulkRemoveDatasets && (
+              <button
+                type="button"
+                onClick={() => onBulkRemoveDatasets([dataset.id])}
+              >
+                Bulk remove {dataset.title}
               </button>
             )}
           </div>
@@ -365,6 +375,64 @@ test("stops a batch save when the session changes", async () => {
   expect(state.addDataset).toHaveBeenCalledTimes(1);
   expect(state.addDataset.mock.calls[0][2]?.aborted).toBe(true);
 });
+
+test.each(["Remove", "Bulk remove"])(
+  "%s uses confirmed membership when a saved addition lost its response",
+  async (removeAction) => {
+    const member = { id: "new-member", name: "Current member" };
+    const candidate = { id: "candidate", name: "Catalogue candidate" };
+    state.queryUserCollections
+      .mockResolvedValueOnce({
+        items: [{ id: state.collectionId, datasets: [member] }],
+      })
+      .mockResolvedValueOnce({
+        items: [{ id: state.collectionId, datasets: [member, candidate] }],
+      });
+    state.queryDatasets
+      .mockResolvedValue({ items: [member] })
+      .mockResolvedValueOnce({ items: [member] })
+      .mockResolvedValueOnce({ items: [candidate] })
+      .mockResolvedValueOnce({ items: [member, candidate] });
+    state.addDataset.mockRejectedValueOnce(new Error("Response lost"));
+    render(<CustomCollectionPage />);
+
+    await screen.findByText("Current member");
+    fireEvent.click(screen.getByRole("button", { name: "Edit Collection" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add Datasets" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Catalogue candidate" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Add Selected (1)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+
+    await waitFor(() =>
+      expect(state.queryUserCollections).toHaveBeenCalledTimes(2),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Save Changes" }),
+      ).toBeEnabled(),
+    );
+    expect(screen.getAllByText("Catalogue candidate")).toHaveLength(1);
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: `${removeAction} Catalogue candidate`,
+      }),
+    );
+
+    await waitFor(() =>
+      expect(state.removeDataset).toHaveBeenCalledExactlyOnceWith(
+        state.collectionId,
+        candidate.id,
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByText("Catalogue candidate")).not.toBeInTheDocument();
+  },
+);
 
 test("a failed collection read displays an error instead of sample data", async () => {
   state.queryDatasets.mockRejectedValue(new Error("Forbidden"));

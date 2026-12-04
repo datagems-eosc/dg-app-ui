@@ -5,6 +5,7 @@ import { CollectionsProvider, useCollections } from "./CollectionsContext";
 
 const api = {
   hasToken: true,
+  sessionPrincipalId: "user-a" as string | null,
   queryCollections: vi.fn(),
   queryUserCollections: vi.fn(),
 };
@@ -35,6 +36,7 @@ describe("CollectionsProvider", () => {
     pathname = "/browse";
     currentApi = api;
     api.hasToken = true;
+    api.sessionPrincipalId = "user-a";
     api.queryCollections.mockResolvedValue({ items: [{ id: "lang" }] });
     api.queryUserCollections.mockResolvedValue({ items: [{ id: "mine" }] });
   });
@@ -57,6 +59,7 @@ describe("CollectionsProvider", () => {
 
     currentApi = {
       hasToken: true,
+      sessionPrincipalId: "user-a",
       queryCollections: vi
         .fn()
         .mockResolvedValue({ items: [{ id: "updated" }] }),
@@ -73,6 +76,50 @@ describe("CollectionsProvider", () => {
     await act(refresh);
     expect(result.current.apiCollections).toEqual([{ id: "updated" }]);
     expect(result.current.extraCollections).toEqual([{ id: "updated-mine" }]);
+  });
+
+  it("clears old collection metadata and ignores a late refresh after an account switch", async () => {
+    const { result, rerender } = renderCollections();
+    await waitFor(() => expect(settled(result.current)).toBe(true));
+
+    let resolveOldRefresh: (value: unknown) => void = () => {};
+    api.queryUserCollections.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveOldRefresh = resolve;
+      }),
+    );
+    let oldRefresh: Promise<void> = Promise.resolve();
+    act(() => {
+      oldRefresh = result.current.refreshExtraCollections();
+    });
+
+    let resolveNewRead: (value: unknown) => void = () => {};
+    currentApi = {
+      hasToken: true,
+      sessionPrincipalId: "user-b",
+      queryCollections: vi
+        .fn()
+        .mockResolvedValue({ items: [{ id: "new-built-in" }] }),
+      queryUserCollections: vi.fn(
+        () =>
+          new Promise((resolve) => {
+            resolveNewRead = resolve;
+          }),
+      ),
+    };
+    rerender();
+    expect(result.current.extraCollections).toEqual([]);
+    expect(result.current.isLoadingExtraCollections).toBe(true);
+
+    await act(async () => resolveNewRead({ items: [{ id: "new-private" }] }));
+    await act(async () => {
+      resolveOldRefresh({ items: [{ id: "old-private" }] });
+      await oldRefresh;
+    });
+    expect(result.current.collections).toEqual([
+      { id: "new-built-in" },
+      { id: "new-private" },
+    ]);
   });
 
   it("says which collection list failed to load", async () => {
