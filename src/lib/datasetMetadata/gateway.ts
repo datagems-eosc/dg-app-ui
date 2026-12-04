@@ -1,3 +1,4 @@
+import { decodeStartResponse } from "@/lib/datasetOnboarding/decode";
 import { readGatewayError } from "@/lib/gatewayError";
 import type { AuthRetryPolicy } from "@/lib/utils";
 
@@ -14,6 +15,7 @@ const metadataFields = [
   "datePublished",
   "url",
   "citeAs",
+  "doi",
   "permissions.editDataset",
 ];
 
@@ -30,12 +32,13 @@ export interface DatasetMetadata {
   country: string[];
   url: string;
   citeAs: string;
+  doi?: string;
   permissions: unknown;
 }
 
 export type DatasetMetadataUpdate = Omit<
   DatasetMetadata,
-  "language" | "country" | "url" | "citeAs" | "permissions"
+  "language" | "country" | "url" | "citeAs" | "doi" | "permissions"
 > &
   Partial<Pick<DatasetMetadata, "language" | "country" | "url" | "citeAs">>;
 
@@ -108,6 +111,7 @@ function readMetadata(
     country,
     url: text(data.url),
     citeAs: text(data.citeAs),
+    ...(typeof data.doi === "string" && { doi: data.doi }),
     permissions: data.permissions,
   };
 }
@@ -118,11 +122,80 @@ type Transport = (
   policy: AuthRetryPolicy,
 ) => Promise<Response>;
 
+export interface MetadataWorkflowFieldError {
+  field: string;
+  message: string;
+}
+
+export class MetadataWorkflowValidationError extends Error {
+  constructor(readonly fieldErrors: readonly MetadataWorkflowFieldError[]) {
+    super("Metadata validation failed");
+  }
+}
+
+async function workflowFieldErrors(response: Response) {
+  const envelope: {
+    code?: unknown;
+    visibility?: unknown;
+    context?: { errors?: unknown };
+  } | null = await response.json().catch(() => null);
+  if (
+    envelope?.code !== 102 ||
+    envelope.visibility !== "user" ||
+    !Array.isArray(envelope.context?.errors)
+  )
+    return [];
+  return envelope.context.errors.filter(
+    (issue): issue is MetadataWorkflowFieldError =>
+      typeof issue?.field === "string" &&
+      issue.field.trim() !== "" &&
+      typeof issue.message === "string" &&
+      issue.message.trim() !== "",
+  );
+}
+
 export function createDatasetMetadataGateway(
   request: Transport,
   principalId: string | null,
 ) {
   return {
+    async startUpdate(
+      update: DatasetMetadataUpdate,
+      current: DatasetMetadata,
+      signal: AbortSignal,
+    ) {
+      if (!principalId || !isDatasetId(update.id)) {
+        throw new Error("Dataset metadata update is unavailable");
+      }
+      const {
+        country = current.country,
+        language = current.language,
+        url = current.url,
+        citeAs = current.citeAs,
+        ...required
+      } = update;
+      const body = {
+        ...required,
+        ...(country.length && { country }),
+        ...(language.length && { language }),
+        ...(url && { url }),
+        ...(citeAs && { citeAs }),
+        ...(current.doi && { doi: current.doi }),
+      };
+      const response = await request(
+        "/workflow-process/update-metadata",
+        { method: "POST", body: JSON.stringify(body), signal },
+        { retryOn401: false },
+      );
+      if (response.status === 400) {
+        const issues = await workflowFieldErrors(response.clone());
+        if (issues.length) throw new MetadataWorkflowValidationError(issues);
+      }
+      if (!response.ok) throw await readGatewayError(response);
+      const result = decodeStartResponse(await response.json());
+      if (!result.ok) throw new Error("Missing metadata update process ID");
+      return result.value;
+    },
     async read(id: string, signal: AbortSignal) {
       if (!principalId || !isDatasetId(id)) return null;
       const fields = new URLSearchParams(
@@ -138,30 +211,6 @@ export function createDatasetMetadataGateway(
       if (!response.ok) throw await readGatewayError(response);
       const data: unknown = await response.json();
       return isMatchingDataset(data, id) ? readMetadata(data) : null;
-    },
-    async save(update: DatasetMetadataUpdate, signal: AbortSignal) {
-      if (!principalId || !isDatasetId(update.id)) return false;
-      // The Gateway persists the first country as a scalar. On dev [] is
-      // rejected by the upstream service, while [""] clears the value.
-      const body =
-        update.country?.length === 0 ? { ...update, country: [""] } : update;
-      const response = await request(
-        "/dataset/update?f=id",
-        { method: "POST", body: JSON.stringify(body), signal },
-        { retryOn401: false },
-      );
-      if (!response.ok) throw await readGatewayError(response);
-      const data: unknown = await response.json();
-      // The controller returns a dataset. Dev Swagger documents a query result.
-      if (isMatchingDataset(data, update.id)) return true;
-      return (
-        typeof data === "object" &&
-        data !== null &&
-        "items" in data &&
-        Array.isArray(data.items) &&
-        data.items.length === 1 &&
-        isMatchingDataset(data.items[0], update.id)
-      );
     },
   };
 }

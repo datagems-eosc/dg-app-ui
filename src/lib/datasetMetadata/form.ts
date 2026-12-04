@@ -4,7 +4,11 @@ import {
   fieldOfScienceCodes,
   fieldOfScienceNames,
 } from "@/lib/fieldsOfScience";
-import type { DatasetMetadata, DatasetMetadataUpdate } from "./gateway";
+import type {
+  DatasetMetadata,
+  DatasetMetadataUpdate,
+  MetadataWorkflowFieldError,
+} from "./gateway";
 import { DATASET_TEXT_LIMITS } from "./limits";
 
 export function editDraft(
@@ -41,6 +45,32 @@ export const emptyFormErrors: FormErrors = {
   classification: {},
   additionalInfo: {},
 };
+
+export function metadataWorkflowFormErrors(
+  issues: readonly MetadataWorkflowFieldError[],
+): FormErrors {
+  const byField = new Map(
+    issues.map(({ field, message }) => [field.trim().toLowerCase(), message]),
+  );
+  return {
+    basicInfo: {
+      title: byField.get("name"),
+      headline: byField.get("headline"),
+      description: byField.get("description"),
+      keywords: byField.get("keywords"),
+    },
+    classification: {
+      fieldsOfScience: byField.get("fieldofscience"),
+      license: byField.get("license"),
+      languages: byField.get("language"),
+      countries: byField.get("country"),
+    },
+    additionalInfo: {
+      referenceString: byField.get("citeas"),
+      sourceLink: byField.get("url"),
+    },
+  };
+}
 
 const sameList = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((value, index) => value === b[index]);
@@ -158,6 +188,18 @@ export function prepareMetadataUpdate(
   }
   if (countryChanged && classification.countries.length > 1) {
     errors.classification.countries = "Enter one country";
+  }
+  if (update.country?.length === 0 && current.country.length > 0) {
+    errors.classification.countries = "Country can’t be cleared yet";
+  }
+  if (update.language?.length === 0 && current.language.length > 0) {
+    errors.classification.languages = "Language can’t be cleared yet";
+  }
+  if (update.url === "" && current.url) {
+    errors.additionalInfo.sourceLink = "Source link can’t be cleared yet";
+  }
+  if (update.citeAs?.trim() === "" && current.citeAs) {
+    errors.additionalInfo.referenceString = "Citation can’t be cleared yet";
   }
   if (update.url && !isWebUrl(update.url)) {
     errors.additionalInfo.sourceLink = "Enter a valid HTTP or HTTPS URL";

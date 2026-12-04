@@ -86,7 +86,10 @@ const stubFetch = (
           ? permissions
           : Response.json({ permissions });
       }
-      if (new URL(url).pathname.endsWith("/dataset/update") && onUpdate) {
+      if (
+        new URL(url).pathname.endsWith("/workflow-process/update-metadata") &&
+        onUpdate
+      ) {
         expect(init?.method).toBe("POST");
         return onUpdate(JSON.parse(String(init?.body)));
       }

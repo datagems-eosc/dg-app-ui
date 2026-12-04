@@ -77,8 +77,7 @@ const StageIcon = ({ tone }: { tone: StageTone }) => {
   }
 };
 
-const StageRow = ({ stage }: { stage: StageView }) => {
-  const label = stageLabelOf(stage.kind);
+const StageRow = ({ stage, label }: { stage: StageView; label: string }) => {
   const { tone, text } = stageStateCopyOf(stage.state);
   const unrecognised = label === UNRECOGNISED_STAGE_LABEL;
 
@@ -120,12 +119,14 @@ export interface StageListProps {
    */
   readonly variant?: "configured" | "unmatched";
   readonly labelledBy?: string;
+  readonly getLabel?: (stage: StageView) => string | undefined;
 }
 
 export function StageList({
   stages,
   variant = "configured",
   labelledBy,
+  getLabel,
 }: StageListProps) {
   const className = "flex list-none flex-col gap-2 p-0";
   const items = stages.map((stage, index) => (
@@ -135,7 +136,10 @@ export function StageList({
       // model's own output is what makes a row identifiable.
       key={`${index}-${stage.stepInstanceId ?? stage.stepDefinitionId}`}
     >
-      <StageRow stage={stage} />
+      <StageRow
+        stage={stage}
+        label={getLabel?.(stage) ?? stageLabelOf(stage.kind)}
+      />
     </li>
   ));
 

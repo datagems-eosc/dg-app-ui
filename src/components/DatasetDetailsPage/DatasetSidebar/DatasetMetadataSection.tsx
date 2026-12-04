@@ -5,7 +5,21 @@ import { Modal, ModalBody, ModalHeader } from "flowbite-react";
 import { Pencil } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import EditDatasetForm from "@/components/AddDatasetForm/EditDatasetForm";
+import {
+  MetadataWorkflowProgress,
+  type MetadataWorkflowStatus,
+} from "@/components/DatasetMetadata/MetadataWorkflowProgress";
+import { useApi } from "@/hooks/useApi";
+import { useMetadataWorkflowJob } from "@/hooks/useMetadataWorkflowJob";
 import DatasetSidebarSection from "./DatasetSidebarSection";
+
+const workflowNotes: Record<MetadataWorkflowStatus, string> = {
+  submitted: "Metadata update submitted.",
+  "in-progress": "Last reported status: update in progress.",
+  failed: "Metadata update incomplete.",
+  succeeded: "Metadata update completed.",
+  unavailable: "Metadata update submitted. Progress is unavailable.",
+};
 
 export default function DatasetMetadataSection({
   datasetId,
@@ -19,6 +33,12 @@ export default function DatasetMetadataSection({
   const [needsRefresh, setNeedsRefresh] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const { job, setJob } = useMetadataWorkflowJob(
+    useApi().datasetPermissions.scope,
+    datasetId,
+  );
+  const [workflowStatus, setWorkflowStatus] =
+    useState<MetadataWorkflowStatus>("submitted");
   const confirmationActions = useRef<HTMLDivElement>(null);
   const editorFocus = useRef<HTMLElement | null>(null);
 
@@ -38,10 +58,11 @@ export default function DatasetMetadataSection({
     setConfirmDiscard(false);
     setDirty(false);
     setOpen(false);
-    if (needsRefresh) {
+    if (needsRefresh || job) {
       setNeedsRefresh(false);
       onRefresh();
     }
+    if (workflowStatus === "succeeded") setJob(null);
   }
 
   function requestClose() {
@@ -62,6 +83,7 @@ export default function DatasetMetadataSection({
   return (
     <DatasetSidebarSection
       title="Metadata"
+      empty={job ? workflowNotes[workflowStatus] : undefined}
       action={
         <Button
           type="button"
@@ -70,8 +92,8 @@ export default function DatasetMetadataSection({
           onClick={() => setOpen(true)}
           className="shrink-0 gap-1.5 max-lg:h-11"
         >
-          <Pencil aria-hidden="true" className="size-4" />
-          Edit metadata
+          {!job && <Pencil aria-hidden="true" className="size-4" />}
+          {job ? "View update progress" : "Edit metadata"}
         </Button>
       }
     >
@@ -98,20 +120,44 @@ export default function DatasetMetadataSection({
         }}
       >
         <ModalHeader as="h2">
-          {confirmDiscard ? "Discard unsaved changes?" : "Edit metadata"}
+          {job
+            ? "Metadata update progress"
+            : confirmDiscard
+              ? "Discard unsaved changes?"
+              : "Edit metadata"}
         </ModalHeader>
         <ModalBody className="flex min-h-0 flex-col overflow-hidden p-4 sm:p-6">
-          <div className={confirmDiscard ? "hidden" : "flex min-h-0 flex-col"}>
-            <EditDatasetForm
+          {job ? (
+            <MetadataWorkflowProgress
+              key={job.id}
+              job={job}
               datasetId={datasetId}
-              dialog={{
-                onClose: requestClose,
-                onRefreshNeeded: () => setNeedsRefresh(true),
-                onDirtyChange: setDirty,
-                onSavingChange: setSaving,
+              onStatusChange={setWorkflowStatus}
+              onDone={() => {
+                close();
+                setJob(null);
               }}
             />
-          </div>
+          ) : (
+            <div
+              className={confirmDiscard ? "hidden" : "flex min-h-0 flex-col"}
+            >
+              <EditDatasetForm
+                datasetId={datasetId}
+                dialog={{
+                  onClose: requestClose,
+                  onRefreshNeeded: () => setNeedsRefresh(true),
+                  onDirtyChange: setDirty,
+                  onSavingChange: setSaving,
+                  onStarted: (newJob) => {
+                    setDirty(false);
+                    setWorkflowStatus("submitted");
+                    setJob(newJob);
+                  },
+                }}
+              />
+            </div>
+          )}
           {confirmDiscard && (
             <>
               <p className="text-sm text-gray-750">
