@@ -1059,6 +1059,9 @@ export default function Chat({
     };
 
     setMessages((prev) => [...prev, simulatedUserMessage]);
+    // Like a typed question: a later change to the selection warns.
+    setPreviousDatasets(datasetIds);
+    setShowDatasetChangeWarning(false);
     setIsLoading(true);
     setIsGeneratingAIResponse(true);
     setWorkingStep("in-dataset");

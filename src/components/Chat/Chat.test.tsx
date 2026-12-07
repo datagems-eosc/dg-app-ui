@@ -163,7 +163,10 @@ vi.mock("@ui/chat/ChatInitialView", () => ({
 vi.mock("@ui/chat/ChatMessagesSkeleton", () => ({
   ChatMessagesSkeleton: () => null,
 }));
-vi.mock("@ui/chat/DatasetChangeWarning", () => ({ default: () => null }));
+vi.mock("@ui/chat/DatasetChangeWarning", () => ({
+  default: ({ isVisible }: { isVisible: boolean }) =>
+    isVisible ? <p>Selected datasets changed</p> : null,
+}));
 vi.mock("../SelectedDatasetsPanel", () => ({
   default: ({
     selectedDatasetIds,
@@ -1190,7 +1193,7 @@ describe("Chat – clearing the selection", () => {
     expect(screen.queryByRole("button", { name: /^Remove / })).toBeNull();
   });
 
-  it("offers no per-dataset remove inside a conversation", () => {
+  it("offers no per-dataset remove where the page hides it (Weather and Math chats)", () => {
     render(<StatefulChat selectedDatasets={["ds-a"]} hideCollectionActions />);
 
     expect(screen.queryByRole("button", { name: /^Remove / })).toBeNull();
@@ -1385,6 +1388,33 @@ describe("Chat – proposal follows the selection", () => {
     expect(
       screen.getAllByRole("button", { name: "Deselect All" })[0],
     ).toBeEnabled();
+  });
+
+  it("warns that the datasets changed when one is removed after answering", async () => {
+    api.searchInDataExplore.mockResolvedValue({
+      status: 0,
+      entries: [{ result: { table: { columns: [], rows: [] } } }],
+    });
+    render(
+      <StatefulChat
+        selectedDatasets={["ds-9", "ds-8"]}
+        conversationId="conv-1"
+        initialMessages={proposalHistory}
+      />,
+    );
+    await click("Use these datasets");
+    await waitFor(() => expect(screen.queryByText(/^Working:/)).toBeNull());
+    expect(screen.queryByText("Selected datasets changed")).toBeNull();
+
+    await act(async () => {
+      fireEvent.click(
+        screen.getAllByRole("button", { name: "Remove ds-8" })[0],
+      );
+    });
+
+    expect(
+      screen.getAllByText("Selected datasets changed").length,
+    ).toBeGreaterThan(0);
   });
 
   it("disables the proposal's buttons while another request is pending", async () => {
