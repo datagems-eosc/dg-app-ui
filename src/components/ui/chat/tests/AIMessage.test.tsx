@@ -162,7 +162,7 @@ describe("AIMessage", () => {
       render(
         <AIMessage
           message={proposal}
-          selectedCount={0}
+          selectedDatasetIds={[]}
           onDatasetProposalReselect={onReselect}
         />,
       );
@@ -175,7 +175,7 @@ describe("AIMessage", () => {
     });
 
     it("offers to answer from the selection otherwise", () => {
-      render(<AIMessage message={proposal} selectedCount={1} />);
+      render(<AIMessage message={proposal} selectedDatasetIds={["d1"]} />);
 
       expect(
         screen.getByRole("button", {
@@ -184,9 +184,26 @@ describe("AIMessage", () => {
       ).toBeEnabled();
     });
 
+    it("greys a proposed dataset the user removed from the selection", () => {
+      render(<AIMessage message={proposal} selectedDatasetIds={["d1"]} />);
+
+      expect(
+        screen.getByRole("button", { name: "Open dataset Rainfall" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", {
+          name: "Open dataset Stations (not selected)",
+        }),
+      ).toBeInTheDocument();
+    });
+
     it("disables the proposal button while a request is pending", () => {
       render(
-        <AIMessage message={proposal} selectedCount={1} isRequestPending />,
+        <AIMessage
+          message={proposal}
+          selectedDatasetIds={["d1"]}
+          isRequestPending
+        />,
       );
 
       expect(
@@ -198,7 +215,11 @@ describe("AIMessage", () => {
 
     it("disables reselecting the proposal while a request is pending", () => {
       render(
-        <AIMessage message={proposal} selectedCount={0} isRequestPending />,
+        <AIMessage
+          message={proposal}
+          selectedDatasetIds={[]}
+          isRequestPending
+        />,
       );
 
       expect(
@@ -208,7 +229,7 @@ describe("AIMessage", () => {
 
     it("renders no proposal button with the flag off", () => {
       flags.datasetRecommendation = false;
-      render(<AIMessage message={proposal} selectedCount={0} />);
+      render(<AIMessage message={proposal} selectedDatasetIds={[]} />);
 
       expect(
         screen.queryByRole("button", { name: /^(Answer|Select)/ }),

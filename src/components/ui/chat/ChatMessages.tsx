@@ -23,7 +23,7 @@ interface ChatMessagesProps {
   onDatasetProposalConfirm?: (messageId: string) => void;
   onDatasetProposalReselect?: (messageId: string) => void;
   /** Datasets in the chat selection now; proposal buttons follow it. */
-  selectedCount?: number;
+  selectedDatasetIds?: string[];
   /** A chat request is under way; proposal buttons wait for it. */
   isRequestPending?: boolean;
   showSelectedPanel?: boolean;
@@ -38,7 +38,7 @@ export default function ChatMessages({
   onRecommendationClick,
   onDatasetProposalConfirm,
   onDatasetProposalReselect,
-  selectedCount,
+  selectedDatasetIds,
   isRequestPending,
   showSelectedPanel,
 }: ChatMessagesProps) {
@@ -95,7 +95,7 @@ export default function ChatMessages({
           onRecommendationClick={onRecommendationClick}
           onDatasetProposalConfirm={onDatasetProposalConfirm}
           onDatasetProposalReselect={onDatasetProposalReselect}
-          selectedCount={selectedCount}
+          selectedDatasetIds={selectedDatasetIds}
           isRequestPending={isRequestPending}
           isLastAIMessage={
             message.type === "ai" && message.id === lastAIMessageId

@@ -91,7 +91,7 @@ vi.mock("@ui/chat/ChatMessages", () => ({
     pendingStep,
     onDatasetProposalConfirm,
     onDatasetProposalReselect,
-    selectedCount,
+    selectedDatasetIds,
     isRequestPending,
     onSourcesClick,
   }: {
@@ -107,12 +107,12 @@ vi.mock("@ui/chat/ChatMessages", () => ({
     pendingStep?: string;
     onDatasetProposalConfirm?: (id: string) => void;
     onDatasetProposalReselect?: (id: string) => void;
-    selectedCount?: number;
+    selectedDatasetIds?: string[];
     isRequestPending?: boolean;
     onSourcesClick?: (id: string) => void;
   }) => (
     <ul>
-      <li>Selected count: {selectedCount}</li>
+      <li>Selected: {selectedDatasetIds?.join(", ")}</li>
       {messages.map((m) => (
         <li key={m.id}>
           {m.content}
@@ -1240,7 +1240,7 @@ describe("Chat – proposal follows the selection", () => {
     });
   };
 
-  it("tells the proposal how many datasets are selected", async () => {
+  it("tells the proposal which datasets are selected", async () => {
     render(
       <StatefulChat
         selectedDatasets={["ds-9"]}
@@ -1249,7 +1249,7 @@ describe("Chat – proposal follows the selection", () => {
       />,
     );
 
-    expect(await screen.findByText("Selected count: 1")).toBeInTheDocument();
+    expect(await screen.findByText("Selected: ds-9")).toBeInTheDocument();
   });
 
   it("answers from the current selection, not the proposal", async () => {
@@ -1284,7 +1284,7 @@ describe("Chat – proposal follows the selection", () => {
 
     await click("Put proposal back");
 
-    expect(screen.getByText("Selected count: 2")).toBeInTheDocument();
+    expect(screen.getByText("Selected: ds-1, ds-2")).toBeInTheDocument();
     const panel = screen.getAllByRole("list", {
       name: "Selected datasets panel",
     })[0];

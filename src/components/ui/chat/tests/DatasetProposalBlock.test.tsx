@@ -12,6 +12,9 @@ vi.mock("next/navigation", () => ({
 const datasets = (n: number) =>
   Array.from({ length: n }, (_, i) => ({ id: `d${i}`, title: `Dataset ${i}` }));
 
+const selectedIds = (n: number) =>
+  Array.from({ length: n }, (_, i) => `selected-${i}`);
+
 describe("datasetProposalAction", () => {
   it.each([
     [1, 3, "Answer from the selected dataset"],
@@ -36,7 +39,7 @@ describe("DatasetProposalBlock", () => {
     render(
       <DatasetProposalBlock
         datasets={datasets(4)}
-        selectedCount={4}
+        selectedDatasetIds={selectedIds(4)}
         onConfirm={vi.fn()}
       />,
     );
@@ -52,7 +55,7 @@ describe("DatasetProposalBlock", () => {
     render(
       <DatasetProposalBlock
         datasets={datasets(1)}
-        selectedCount={1}
+        selectedDatasetIds={selectedIds(1)}
         onConfirm={vi.fn()}
       />,
     );
@@ -70,7 +73,7 @@ describe("DatasetProposalBlock", () => {
     render(
       <DatasetProposalBlock
         datasets={datasets(1)}
-        selectedCount={2}
+        selectedDatasetIds={selectedIds(2)}
         onConfirm={onConfirm}
         onReselect={onReselect}
       />,
@@ -90,7 +93,7 @@ describe("DatasetProposalBlock", () => {
     render(
       <DatasetProposalBlock
         datasets={datasets(2)}
-        selectedCount={0}
+        selectedDatasetIds={selectedIds(0)}
         onConfirm={onConfirm}
         onReselect={onReselect}
       />,
@@ -111,21 +114,66 @@ describe("DatasetProposalBlock", () => {
       onReselect: vi.fn(),
     };
     const { rerender } = render(
-      <DatasetProposalBlock {...props} selectedCount={1} />,
+      <DatasetProposalBlock {...props} selectedDatasetIds={selectedIds(1)} />,
     );
     expect(
       screen.getByRole("button", { name: "Answer from the selected dataset" }),
     ).toBeEnabled();
 
-    rerender(<DatasetProposalBlock {...props} selectedCount={0} />);
+    rerender(
+      <DatasetProposalBlock {...props} selectedDatasetIds={selectedIds(0)} />,
+    );
     expect(
       screen.getByRole("button", { name: "Select this dataset" }),
     ).toBeEnabled();
 
-    rerender(<DatasetProposalBlock {...props} selectedCount={1} />);
+    rerender(
+      <DatasetProposalBlock {...props} selectedDatasetIds={selectedIds(1)} />,
+    );
     expect(
       screen.getByRole("button", { name: "Answer from the selected dataset" }),
     ).toBeEnabled();
+  });
+
+  it("greys the proposed datasets left out of the selection", () => {
+    render(
+      <DatasetProposalBlock
+        datasets={datasets(2)}
+        selectedDatasetIds={["d0", "other"]}
+        onConfirm={vi.fn()}
+      />,
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Open dataset Dataset 0" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: "Open dataset Dataset 1 (not selected)",
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("restores the chips when the proposed datasets are selected again", () => {
+    const props = {
+      datasets: datasets(2),
+      onConfirm: vi.fn(),
+      onReselect: vi.fn(),
+    };
+    const { rerender } = render(
+      <DatasetProposalBlock {...props} selectedDatasetIds={[]} />,
+    );
+    expect(
+      screen.getAllByRole("button", { name: /\(not selected\)$/ }),
+    ).toHaveLength(2);
+
+    rerender(
+      <DatasetProposalBlock {...props} selectedDatasetIds={["d0", "d1"]} />,
+    );
+
+    expect(
+      screen.queryAllByRole("button", { name: /\(not selected\)$/ }),
+    ).toHaveLength(0);
   });
 
   it.each([0, 2])(
@@ -134,7 +182,7 @@ describe("DatasetProposalBlock", () => {
       render(
         <DatasetProposalBlock
           datasets={datasets(2)}
-          selectedCount={selectedCount}
+          selectedDatasetIds={selectedIds(selectedCount)}
           onConfirm={vi.fn()}
           onReselect={vi.fn()}
           isResolved

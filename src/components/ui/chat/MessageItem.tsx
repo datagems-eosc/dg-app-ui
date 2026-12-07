@@ -10,7 +10,7 @@ interface MessageItemProps {
   onRecommendationClick?: (recommendation: string) => void;
   onDatasetProposalConfirm?: (messageId: string) => void;
   onDatasetProposalReselect?: (messageId: string) => void;
-  selectedCount?: number;
+  selectedDatasetIds?: string[];
   /** A chat request is under way; proposal buttons wait for it. */
   isRequestPending?: boolean;
   isLastAIMessage?: boolean;
@@ -22,7 +22,7 @@ export default function MessageItem({
   onRecommendationClick,
   onDatasetProposalConfirm,
   onDatasetProposalReselect,
-  selectedCount,
+  selectedDatasetIds,
   isRequestPending,
   isLastAIMessage = false,
 }: MessageItemProps) {
@@ -41,7 +41,7 @@ export default function MessageItem({
           onDatasetProposalReselect={() =>
             onDatasetProposalReselect?.(message.id)
           }
-          selectedCount={selectedCount}
+          selectedDatasetIds={selectedDatasetIds}
           isRequestPending={isRequestPending}
           isLastAIMessage={isLastAIMessage}
         />

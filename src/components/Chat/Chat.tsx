@@ -1286,7 +1286,7 @@ export default function Chat({
                   onRecommendationClick={handleRecommendationClick}
                   onDatasetProposalConfirm={handleDatasetProposalConfirm}
                   onDatasetProposalReselect={handleDatasetProposalReselect}
-                  selectedCount={selectedDatasets.length}
+                  selectedDatasetIds={selectedDatasets}
                   isRequestPending={isInputDisabled}
                   showSelectedPanel={showSelectedPanel}
                 />

@@ -15,8 +15,8 @@ interface AIMessageProps {
   onRecommendationClick?: (recommendation: string) => void;
   onDatasetProposalConfirm?: () => void;
   onDatasetProposalReselect?: () => void;
-  /** Datasets in the chat selection now; the proposal button follows it. */
-  selectedCount?: number;
+  /** IDs in the chat selection now; the proposal follows it. */
+  selectedDatasetIds?: string[];
   /** A chat request is under way; proposal buttons wait for it. */
   isRequestPending?: boolean;
   isLastAIMessage?: boolean;
@@ -28,7 +28,7 @@ export function AIMessage({
   onRecommendationClick,
   onDatasetProposalConfirm,
   onDatasetProposalReselect,
-  selectedCount,
+  selectedDatasetIds,
   isRequestPending = false,
   isLastAIMessage = false,
 }: AIMessageProps) {
@@ -51,7 +51,7 @@ export function AIMessage({
       message.datasetProposal.length > 0 ? (
         <DatasetProposalBlock
           datasets={message.datasetProposal}
-          selectedCount={selectedCount}
+          selectedDatasetIds={selectedDatasetIds}
           onConfirm={onDatasetProposalConfirm ?? (() => {})}
           onReselect={onDatasetProposalReselect}
           isSubmitting={message.datasetProposalSubmitting || isRequestPending}

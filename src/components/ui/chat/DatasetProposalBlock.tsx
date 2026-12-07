@@ -38,8 +38,8 @@ export function datasetProposalAction(
 
 interface DatasetProposalBlockProps {
   datasets: Array<{ id: string; title: string }>;
-  /** Datasets in the chat selection now; defaults to the proposal's count. */
-  selectedCount?: number;
+  /** IDs in the chat selection now; defaults to the proposed datasets. */
+  selectedDatasetIds?: string[];
   /** Answers from the current selection. */
   onConfirm: () => void;
   /** Puts the proposed datasets back into the selection. */
@@ -50,14 +50,19 @@ interface DatasetProposalBlockProps {
 
 export default function DatasetProposalBlock({
   datasets,
-  selectedCount = datasets.length,
+  selectedDatasetIds,
   onConfirm,
   onReselect,
   isSubmitting = false,
   isResolved = false,
 }: DatasetProposalBlockProps) {
   const router = useRouter();
-  const action = datasetProposalAction(selectedCount, datasets.length);
+  const action = datasetProposalAction(
+    selectedDatasetIds?.length ?? datasets.length,
+    datasets.length,
+  );
+  const isSelected = (id: string) =>
+    !selectedDatasetIds || selectedDatasetIds.includes(id);
 
   return (
     <div className="space-y-4">
@@ -66,21 +71,28 @@ export default function DatasetProposalBlock({
       </p>
 
       <div className="flex flex-wrap gap-2">
-        {datasets.map((dataset) => (
-          <button
-            key={dataset.id}
-            type="button"
-            onClick={() =>
-              router.push(getNavigationUrl(`/datasets/${dataset.id}`))
-            }
-            className="cursor-pointer"
-            aria-label={`Open dataset ${dataset.title}`}
-          >
-            <Chip color="info" variant="regular" size="sm">
-              {dataset.title}
-            </Chip>
-          </button>
-        ))}
+        {datasets.map((dataset) => {
+          const selected = isSelected(dataset.id);
+          return (
+            <button
+              key={dataset.id}
+              type="button"
+              onClick={() =>
+                router.push(getNavigationUrl(`/datasets/${dataset.id}`))
+              }
+              className="cursor-pointer"
+              aria-label={`Open dataset ${dataset.title}${selected ? "" : " (not selected)"}`}
+            >
+              <Chip
+                color={selected ? "info" : "grey"}
+                variant="regular"
+                size="sm"
+              >
+                {dataset.title}
+              </Chip>
+            </button>
+          );
+        })}
       </div>
 
       <Button
