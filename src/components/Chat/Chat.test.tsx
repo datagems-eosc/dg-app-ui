@@ -10,6 +10,9 @@ import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const push = vi.fn();
+const picker = vi.hoisted(() => ({
+  collection: { id: "col-7", name: "Weather" } as Record<string, unknown>,
+}));
 const router = { push, replace: vi.fn() };
 
 const api: Record<string, unknown> & {
@@ -61,9 +64,7 @@ vi.mock("@ui/chat/ChatInput", () => ({
       {props.disabled ? <p>Input locked</p> : null}
       <button
         type="button"
-        onClick={() =>
-          props.onSelectCollection?.({ id: "col-7", name: "Weather" })
-        }
+        onClick={() => props.onSelectCollection?.(picker.collection)}
       >
         Pick collection
       </button>
@@ -785,9 +786,18 @@ describe("Chat – collection selection", () => {
     });
   });
 
+  const pick = async () => {
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Pick collection" }));
+    });
+  };
+
   it("asks the Gateway for the collection's datasets with collectionIds", async () => {
     const queryDatasets = vi.fn().mockResolvedValue({
-      items: [{ id: "ds-a" }, { id: "ds-b" }],
+      items: [
+        { id: "ds-a", name: "A", permissions: ["searchdataset"] },
+        { id: "ds-b", name: "B", permissions: ["searchdataset"] },
+      ],
       count: 2,
     });
     api.queryDatasets = queryDatasets;
@@ -805,6 +815,99 @@ describe("Chat – collection selection", () => {
     await waitFor(() =>
       expect(onSelectedDatasetsChange).toHaveBeenCalledWith(["ds-a", "ds-b"]),
     );
+  });
+
+  describe("for a collection that lists its datasets", () => {
+    beforeEach(() => {
+      picker.collection = {
+        id: "col-meteo",
+        name: "Meteo",
+        datasets: [
+          { id: "ds-era", code: "era", name: "Era5land" },
+          { id: "ds-rain", code: "rain", name: "Rainfall" },
+        ],
+      };
+    });
+    afterEach(() => {
+      picker.collection = { id: "col-7", name: "Weather" };
+    });
+
+    it("selects only the datasets the user may search, named by the lookup, and says how many were left out", async () => {
+      api.queryDatasets = vi.fn().mockResolvedValue({
+        items: [
+          { id: "ds-era", name: "Era5land" },
+          {
+            id: "ds-rain",
+            name: "Rainfall (daily)",
+            permissions: ["searchdataset"],
+          },
+        ],
+      });
+      render(<StatefulChat />);
+
+      await pick();
+
+      expect(
+        (await screen.findAllByText(/ds-rain Named: Rainfall \(daily\)/))[0],
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/ds-era/)).toBeNull();
+      expect(screen.getAllByRole("status")[0]).toHaveTextContent(
+        "1 dataset from this collection wasn't added because you can't search it or it's no longer available.",
+      );
+    });
+
+    it("locks the question box until the collection's datasets are checked", async () => {
+      let answer: (value: unknown) => void = () => {};
+      api.queryDatasets = vi.fn().mockReturnValue(
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+      );
+      render(<StatefulChat />);
+
+      await pick();
+      expect(screen.getByText("Input locked")).toBeInTheDocument();
+
+      await act(async () =>
+        answer({
+          items: [
+            { id: "ds-rain", name: "Rainfall", permissions: ["searchdataset"] },
+          ],
+        }),
+      );
+      expect(screen.queryByText("Input locked")).toBeNull();
+    });
+
+    it("selects nothing and explains it when none may be searched", async () => {
+      api.queryDatasets = vi.fn().mockResolvedValue({
+        items: [{ id: "ds-era", name: "Era5land" }],
+      });
+      render(<StatefulChat selectedDatasets={["ds-old"]} />);
+
+      await pick();
+
+      await waitFor(() =>
+        expect(screen.getByRole("status")).toHaveTextContent(
+          "2 datasets from this collection weren't added because you can't search them or they're no longer available.",
+        ),
+      );
+      expect(screen.queryByText(/ds-old/)).toBeNull();
+    });
+
+    it("selects nothing and says so when the lookup fails", async () => {
+      api.queryDatasets = vi.fn().mockRejectedValue(new Error("502"));
+      render(<StatefulChat selectedDatasets={["ds-old"]} />);
+
+      await pick();
+
+      await waitFor(() =>
+        expect(screen.getByRole("status")).toHaveTextContent(
+          "We couldn't load this collection's datasets. Pick it again to retry.",
+        ),
+      );
+      expect(screen.queryByText(/ds-old/)).toBeNull();
+      expect(screen.queryByText("Input locked")).toBeNull();
+    });
   });
 });
 

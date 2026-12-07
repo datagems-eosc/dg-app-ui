@@ -19,9 +19,14 @@ import { useCollections } from "@/contexts/CollectionsContext";
 import { useApi } from "@/hooks/useApi";
 import { useDatasetDetails } from "@/hooks/useDatasetDetails";
 import { ApiErrorMessage } from "@/lib/apiErrors";
+import { collectionSelection } from "@/lib/chatSelection/collection";
 import { loadGlobalPermissions } from "@/lib/chatSelection/globalPermissions";
 import { canChatWithDataset } from "@/lib/chatSelection/permission";
-import { dropNotice } from "@/lib/chatSelection/resolve";
+import {
+  COLLECTION_FAILED_NOTICE,
+  dropNotice,
+  type ResolvedHandover,
+} from "@/lib/chatSelection/resolve";
 import { handoffStore } from "@/lib/intentRouting/handoffStore";
 import { logError } from "@/lib/logger";
 import { detectNewAIMessages, mergeMessages } from "@/lib/messageMergeUtils";
@@ -283,8 +288,11 @@ export default function Chat({
     text: string;
     selection: string;
   }>();
-  const raiseNotice = (text: string | undefined, selection: string[]) =>
-    setLocalNotice(text ? { text, selection: selection.join() } : undefined);
+  const raiseNotice = useCallback(
+    (text: string | undefined, selection: string[]) =>
+      setLocalNotice(text ? { text, selection: selection.join() } : undefined),
+    [],
+  );
   const notice =
     (localNotice?.selection === selectedDatasets.join()
       ? localNotice.text
@@ -307,133 +315,68 @@ export default function Chat({
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
+  // Only the latest collection pick applies; the question box waits for it.
+  const collectionPickRef = useRef(0);
+  const [isCollectionLoading, setIsCollectionLoading] = useState(false);
+
   const handleSelectCollection = useCallback(
     async (collection: Collection | null) => {
       setPreviousDatasets([...selectedDatasets]);
-
       setSelectedCollection(collection);
+      const pick = ++collectionPickRef.current;
 
-      // If a collection is selected, get all dataset IDs from it and update selected datasets
-      if (collection) {
-        let datasetIds: string[] = [];
-
-        // Check if collection has datasets array (API collections)
-        if (
-          "datasets" in collection &&
-          collection.datasets &&
-          Array.isArray(collection.datasets) &&
-          collection.datasets.length > 0
-        ) {
-          datasetIds = collection.datasets
-            .map((dataset) => dataset.id)
-            .filter((id): id is string => !!id);
-        }
-        // Check if collection has datasetIds array (user collections)
-        else if (
-          collection.datasetIds &&
-          Array.isArray(collection.datasetIds) &&
-          collection.datasetIds.length > 0
-        ) {
-          datasetIds = collection.datasetIds.filter((id): id is string => !!id);
-        }
-        // If collection doesn't have datasets, fetch them from API
-        else if (collection.id && api.hasToken) {
-          try {
-            const payload = {
-              project: {
-                fields: [
-                  "id",
-                  "code",
-                  "name",
-                  "description",
-                  "size",
-                  "datePublished",
-                  "collections.id",
-                  "collections.code",
-                  "collections.name",
-                  "collections.datasetCount",
-                  "permissions.browseDataset",
-                  "permissions.editDataset",
-                ],
-              },
-              collectionIds: [collection.id],
-              page: {
-                Offset: 0,
-                Size: 100,
-              },
-              Order: {
-                Items: ["+code"],
-              },
-              Metadata: {
-                CountAll: true,
-              },
-            };
-            const data = await api.queryDatasets(payload);
-            if (Array.isArray(data.items)) {
-              datasetIds = data.items
-                .map((dataset: { id?: string }) => dataset.id)
-                .filter((id: string | undefined): id is string => !!id);
-            }
-          } catch (error) {
-            logError("Failed to fetch datasets for collection", error);
-          }
-        }
-
-        // Update selected datasets with collection datasets
-        if (datasetIds.length > 0) {
-          onSelectedDatasetsChange(datasetIds);
-
-          // Build names map for the selected datasets
-          const namesMap: Record<string, string> = {};
-          datasetIds.forEach((id) => {
-            const dataset = datasets.find((d) => d.id === id);
-            if (dataset) {
-              namesMap[id] = dataset.title;
-            } else {
-              if ("datasets" in collection && collection.datasets) {
-                const apiCollection = collection as ApiCollection;
-                const datasetItem = apiCollection.datasets?.find(
-                  (item) => item.id === id,
-                );
-                if (datasetItem?.name) {
-                  namesMap[id] = datasetItem.name;
-                } else {
-                  namesMap[id] = `${collection.name} Dataset`;
-                }
-              } else {
-                // Fallback: use collection name if dataset not found
-                namesMap[id] = `${collection.name} Dataset`;
-              }
-            }
-          });
-          setSelectedDatasetNamesMap(namesMap);
-
-          // Open the selected datasets panel if it's not already open
-          if (!showSelectedPanel) {
-            setShowSelectedPanel(true);
-            setIsSourcesPanel(false);
-            setIsPanelAnimating(true);
-            setTimeout(() => setIsPanelAnimating(false), 50);
-            if (isTablet) {
-              window.dispatchEvent(
-                new CustomEvent("requestCloseSidebarForTablet"),
-              );
-            }
-          }
-        }
-      } else {
-        // If no collection is selected, clear selected datasets
+      if (!collection) {
+        setIsCollectionLoading(false);
         onSelectedDatasetsChange([]);
         setSelectedDatasetNamesMap({});
+        return;
+      }
+
+      // Only the datasets the user may search are selected, checked and
+      // named as for a hand-over (D11). A failed check selects nothing.
+      setIsCollectionLoading(true);
+      let resolved: ResolvedHandover | undefined;
+      try {
+        resolved = await collectionSelection(
+          api,
+          collection,
+          await loadGlobalPermissions(api, api.sessionPrincipalId),
+        );
+      } catch (error) {
+        logError("Failed to load datasets for collection", error);
+      }
+      if (pick !== collectionPickRef.current) return;
+      setIsCollectionLoading(false);
+
+      const ids = resolved?.ids ?? [];
+      if (ids.length === 0) setSelectedCollection(null);
+      setSelectedDatasetNamesMap(resolved?.names ?? {});
+      raiseNotice(
+        resolved
+          ? dropNotice("collection", resolved.dropped)
+          : COLLECTION_FAILED_NOTICE,
+        ids,
+      );
+      onSelectedDatasetsChange(ids);
+
+      // Open the selected datasets panel if it's not already open
+      if (ids.length > 0 && !showSelectedPanel) {
+        setShowSelectedPanel(true);
+        setIsSourcesPanel(false);
+        setIsPanelAnimating(true);
+        setTimeout(() => setIsPanelAnimating(false), 50);
+        if (isTablet) {
+          window.dispatchEvent(new CustomEvent("requestCloseSidebarForTablet"));
+        }
       }
     },
     [
       selectedDatasets,
-      datasets,
       api,
       onSelectedDatasetsChange,
       showSelectedPanel,
       isTablet,
+      raiseNotice,
     ],
   );
 
@@ -1224,7 +1167,10 @@ export default function Chat({
 
   // Helper: Only disable input when loading or generating AI response
   const isInputDisabled =
-    isLoading || isGeneratingAIResponse || isSelectionLoading;
+    isLoading ||
+    isGeneratingAIResponse ||
+    isSelectionLoading ||
+    isCollectionLoading;
   // The working status is the waiting indicator; the input only shows its own while none is up
   const isInputSending = isLoading && !isGeneratingAIResponse;
 

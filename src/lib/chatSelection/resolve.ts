@@ -63,6 +63,10 @@ export function droppedDatasetsNotice(count: number): string {
 export const HANDOVER_FAILED_NOTICE =
   "We couldn't load the datasets you selected. Reload the page to try again, or select them again from Datasets.";
 
+/** A picked collection whose datasets could not be checked (placeholder, HI-06). */
+export const COLLECTION_FAILED_NOTICE =
+  "We couldn't load this collection's datasets. Pick it again to retry.";
+
 /** Fields Chat requests to resolve a hand-over: only what it uses. */
 export const HANDOVER_DATASET_FIELDS = [
   "id",
