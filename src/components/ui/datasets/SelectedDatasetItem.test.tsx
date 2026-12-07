@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { DatasetUnion } from "@/types/datasets";
 import SelectedDatasetItem from "./SelectedDatasetItem";
@@ -31,5 +31,43 @@ describe("SelectedDatasetItem access", () => {
     renderItem({ permissions: ["browsedataset"] });
 
     expect(screen.queryByText("Open Access")).toBeNull();
+  });
+});
+
+describe("SelectedDatasetItem remove control", () => {
+  const renderRemovable = (props: { hideRemoveDataset?: boolean } = {}) => {
+    const onRemoveDataset = vi.fn();
+    const onToggleExpanded = vi.fn();
+    render(
+      <SelectedDatasetItem
+        dataset={{ id: "d1", title: "Rain" } as DatasetUnion}
+        isExpanded={false}
+        onToggleExpanded={onToggleExpanded}
+        onRemoveDataset={onRemoveDataset}
+        {...props}
+      />,
+    );
+    return { onRemoveDataset, onToggleExpanded };
+  };
+
+  it("removes the dataset from the selection by its id", () => {
+    const { onRemoveDataset, onToggleExpanded } = renderRemovable();
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove Rain" }));
+
+    expect(onRemoveDataset).toHaveBeenCalledExactlyOnceWith("d1");
+    expect(onToggleExpanded).not.toHaveBeenCalled();
+  });
+
+  it("shows the control while the card is collapsed", () => {
+    renderRemovable();
+
+    expect(screen.getByRole("button", { name: "Remove Rain" })).toBeVisible();
+  });
+
+  it("has no remove control when removing is hidden", () => {
+    renderRemovable({ hideRemoveDataset: true });
+
+    expect(screen.queryByRole("button", { name: /^Remove/ })).toBeNull();
   });
 });

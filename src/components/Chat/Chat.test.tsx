@@ -162,6 +162,7 @@ vi.mock("../SelectedDatasetsPanel", () => ({
     notice,
     onDeselectAll,
     onRemoveDataset,
+    hideRemoveDataset,
   }: {
     selectedDatasetIds: string[];
     datasets: { id: string; name?: string; title?: string }[];
@@ -169,6 +170,7 @@ vi.mock("../SelectedDatasetsPanel", () => ({
     notice?: React.ReactNode;
     onDeselectAll?: () => void;
     onRemoveDataset?: (id: string) => void;
+    hideRemoveDataset?: boolean;
   }) => (
     <>
       {/* The notice in a status region, as in the real panel; the mock
@@ -183,7 +185,7 @@ vi.mock("../SelectedDatasetsPanel", () => ({
               {selectedDatasetNamesMap[id]
                 ? ` Named: ${selectedDatasetNamesMap[id]}`
                 : null}
-              {onRemoveDataset ? (
+              {onRemoveDataset && !hideRemoveDataset ? (
                 <button type="button" onClick={() => onRemoveDataset(id)}>
                   Remove {id}
                 </button>
@@ -1105,6 +1107,24 @@ describe("Chat – clearing the selection", () => {
     expect(screen.queryByText("Collection: Weather")).toBeNull();
   });
 
+  it("removing the last dataset of a picked collection clears the collection, but not before", async () => {
+    api.queryDatasets = vi.fn().mockResolvedValue({
+      items: [
+        { id: "ds-a", name: "A", permissions: ["searchdataset"] },
+        { id: "ds-b", name: "B", permissions: ["searchdataset"] },
+      ],
+    });
+    render(<StatefulChat />);
+    await click("Pick collection");
+    await screen.findAllByText("Collection: Weather");
+
+    await click("Remove ds-a");
+    expect(screen.getAllByText("Collection: Weather")).not.toHaveLength(0);
+
+    await click("Remove ds-b");
+    expect(screen.queryByText("Collection: Weather")).toBeNull();
+  });
+
   it("removing the last handed-over dataset drops it from the address, but not before", async () => {
     address.params = new URLSearchParams("datasets=ds-a,ds-b");
     render(<StatefulChat selectedDatasets={["ds-a", "ds-b"]} />);
@@ -1131,6 +1151,29 @@ describe("Chat – clearing the selection", () => {
     await click("Sources");
 
     expect(screen.queryByRole("button", { name: "Deselect All" })).toBeNull();
+  });
+
+  it("offers no per-dataset remove in the Sources view", async () => {
+    api.persistConversation.mockResolvedValue({ id: "conv-1" });
+    api.searchCrossDataset.mockResolvedValue(crossDatasetResult);
+    render(<StatefulChat />);
+    fireEvent.change(screen.getByLabelText("Message"), {
+      target: { value: "rain" },
+    });
+    await click("Send");
+    expect(
+      screen.getAllByRole("button", { name: /^Remove / }),
+    ).not.toHaveLength(0);
+
+    await click("Sources");
+
+    expect(screen.queryByRole("button", { name: /^Remove / })).toBeNull();
+  });
+
+  it("offers no per-dataset remove inside a conversation", () => {
+    render(<StatefulChat selectedDatasets={["ds-a"]} hideCollectionActions />);
+
+    expect(screen.queryByRole("button", { name: /^Remove / })).toBeNull();
   });
 });
 

@@ -1424,7 +1424,7 @@ export default function Chat({
                 ...selectedDatasetNamesMap,
               }}
               hideAddToCollection={true}
-              hideRemoveDataset={hideCollectionActions}
+              hideRemoveDataset={hideCollectionActions || isSourcesPanel}
               notice={
                 notice && !isSourcesPanel ? (
                   <InlineNotice tone="caution" title={notice} />

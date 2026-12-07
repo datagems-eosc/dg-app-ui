@@ -9,6 +9,7 @@ import {
   HardDrive,
   RefreshCcw,
   Share,
+  Trash2,
 } from "lucide-react";
 import { getDisplayCollectionLabel } from "@/config/collectionConstants";
 import { formatDate, formatFileSize, getMimeTypeName } from "@/lib/utils";
@@ -130,6 +131,19 @@ export default function SelectedDatasetItem({
               {displayName}
             </h3>
           </button>
+          {!hideRemoveDataset && (
+            <Tooltip content="Remove from selection" position="top" delay={300}>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={`Remove ${displayName}`}
+                onClick={() => onRemoveDataset(dataset.id)}
+                className="ml-2 shadow-none"
+              >
+                <Trash2 className="w-4 h-4 text-icon" />
+              </Button>
+            </Tooltip>
+          )}
           <Tooltip
             content={isExpanded ? "Show less" : "Show more"}
             position="top"
