@@ -134,3 +134,96 @@ describe("parseSearchInDataExploreResponse", () => {
     expect(logWarn).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * A successful run with nothing to show: HTTP 200, `status` 0 and a result of
+ * kind 0 (`InDataExploreResultKind.None`), no table and no message.
+ */
+const emptyAnswer = {
+  question: "What was the average temperature in Athens in July 2020?",
+  status: 0,
+  data: { InputParams: [{ lat: 38, lon: 23.7 }] },
+  entries: [
+    {
+      status: 0,
+      process: { sql: { query: "SELECT avg(t) FROM w" } },
+      result: { kind: 0 },
+    },
+  ],
+};
+
+const stored = (payload: unknown) =>
+  ({
+    id: "m-3",
+    kind: 3,
+    createdAt: "2026-12-07T10:00:00Z",
+    data: { kind: 3, payload },
+  }) as unknown as Parameters<typeof parseConversationMessage>[0];
+
+const TABLE = {
+  columns: [{ columnNumber: 0, name: "rain" }],
+  rows: [{ rowNumber: 0, cells: [{ column: "rain", value: 12 }] }],
+};
+
+describe("an answer with no result", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("shows the rephrase message for a result of kind 0, without SQL, table or map", () => {
+    const parsed = parseSearchInDataExploreResponse({ result: emptyAnswer }, [
+      "d-1",
+    ]);
+
+    expect(parsed?.content).toBe(REPHRASE);
+    expect(parsed?.tableData).toBeUndefined();
+    expect(parsed?.sqlQuery).toBeUndefined();
+    expect(parsed?.latitude).toBeUndefined();
+    expect(parsed?.relatedDatasetIds).toEqual(["d-1"]);
+  });
+
+  it.each([
+    ["empty entries", []],
+    ["no entries", undefined],
+    ["an entry without a table", [{ status: 0, result: {} }]],
+  ])(
+    "shows the rephrase message for a successful answer with %s",
+    (_, entries) => {
+      const parsed = parseSearchInDataExploreResponse(
+        { result: { status: 0, entries } },
+        ["d-1"],
+      );
+
+      expect(parsed?.content).toBe(REPHRASE);
+    },
+  );
+
+  it("shows the rephrase message for a stored result of kind 0", () => {
+    const parsed = parseConversationMessage(stored(emptyAnswer), 1);
+
+    expect(parsed.content).toBe(REPHRASE);
+    expect(parsed.tableData).toBeUndefined();
+    expect(parsed.sqlQuery).toBeUndefined();
+    expect(parsed.latitude).toBeUndefined();
+  });
+
+  it.each([
+    ["empty entries", { status: 0, entries: [] }],
+    ["no entries", { status: 0 }],
+  ])("shows the rephrase message for a stored answer with %s", (_, payload) => {
+    expect(parseConversationMessage(stored(payload), 1).content).toBe(REPHRASE);
+  });
+
+  it("still renders a stored table answer", () => {
+    const parsed = parseConversationMessage(
+      stored({
+        status: 0,
+        entries: [{ status: 0, result: { kind: 1, table: TABLE } }],
+      }),
+      1,
+    );
+
+    expect(parsed.content).toBe("Table Results:\n");
+    expect(parsed.tableData).toEqual(TABLE);
+  });
+});
