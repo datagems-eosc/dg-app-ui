@@ -12,7 +12,7 @@ export function datasetProposalPrompt(count: number): string {
 }
 
 /**
- * What the proposal button does (D14, placeholder wording HI-06): answer from
+ * What the proposal button does (D13, placeholder wording HI-06): answer from
  * the current chat selection while it holds anything, otherwise put the
  * proposed datasets back into the selection.
  */

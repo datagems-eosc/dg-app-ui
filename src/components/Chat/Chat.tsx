@@ -1033,7 +1033,7 @@ export default function Chat({
       return;
     }
 
-    // The button answers from the chat selection as it is now (D14); the
+    // The button answers from the chat selection as it is now (D13); the
     // proposal only offered a starting point.
     const datasetIds = [...selectedDatasets];
 
@@ -1115,7 +1115,7 @@ export default function Chat({
   };
 
   // With nothing selected, the proposal button puts its datasets back,
-  // named, without answering (D14). They were filtered for search already.
+  // named, without answering (D13). They were filtered for search already.
   const handleDatasetProposalReselect = (proposalMessageId: string) => {
     const proposal = messages.find(
       (m) => m.id === proposalMessageId,
