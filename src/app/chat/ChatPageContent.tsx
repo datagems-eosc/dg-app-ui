@@ -14,7 +14,7 @@ import {
   reopenedSelection,
 } from "@/lib/chatSelection/stored";
 import { handoffStore } from "@/lib/intentRouting/handoffStore";
-import { logError, logWarn } from "@/lib/logger";
+import { logWarn } from "@/lib/logger";
 
 interface ConversationDataset {
   dataset: {
