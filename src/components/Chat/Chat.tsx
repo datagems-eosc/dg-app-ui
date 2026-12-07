@@ -23,6 +23,7 @@ import { collectionSelection } from "@/lib/chatSelection/collection";
 import { loadGlobalPermissions } from "@/lib/chatSelection/globalPermissions";
 import { canChatWithDataset } from "@/lib/chatSelection/permission";
 import {
+  COLLECTION_EMPTY_NOTICE,
   COLLECTION_FAILED_NOTICE,
   dropNotice,
   type ResolvedHandover,
@@ -364,9 +365,11 @@ export default function Chat({
       if (ids.length === 0) setSelectedCollection(null);
       setSelectedDatasetNamesMap(resolved?.names ?? {});
       raiseNotice(
-        resolved
-          ? dropNotice("collection", resolved.dropped)
-          : COLLECTION_FAILED_NOTICE,
+        !resolved
+          ? COLLECTION_FAILED_NOTICE
+          : ids.length === 0 && resolved.dropped === 0
+            ? COLLECTION_EMPTY_NOTICE
+            : dropNotice("collection", resolved.dropped),
         ids,
       );
       onSelectedDatasetsChange(ids);

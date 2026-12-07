@@ -890,6 +890,21 @@ describe("Chat – collection selection", () => {
     );
   });
 
+  it("says so when the collection has no datasets to select", async () => {
+    api.queryDatasets = vi.fn().mockResolvedValue({ items: [], count: 0 });
+    render(<StatefulChat selectedDatasets={["ds-old"]} />);
+
+    await pick();
+
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "This collection has no datasets you can search right now.",
+      ),
+    );
+    expect(screen.queryByText(/ds-old/)).toBeNull();
+    expect(screen.queryByText("Input locked")).toBeNull();
+  });
+
   describe("for a collection that lists its datasets", () => {
     beforeEach(() => {
       picker.collection = {

@@ -67,6 +67,13 @@ export const HANDOVER_FAILED_NOTICE =
 export const COLLECTION_FAILED_NOTICE =
   "We couldn't load this collection's datasets. Pick it again to retry.";
 
+/**
+ * A picked collection with nothing to select and nothing left out: the
+ * Gateway lists no dataset for it (CS-03; placeholder, HI-06).
+ */
+export const COLLECTION_EMPTY_NOTICE =
+  "This collection has no datasets you can search right now.";
+
 /** Fields Chat requests to resolve a hand-over: only what it uses. */
 export const HANDOVER_DATASET_FIELDS = [
   "id",
