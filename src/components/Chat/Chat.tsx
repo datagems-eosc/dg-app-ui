@@ -1284,6 +1284,7 @@ export default function Chat({
                   onDatasetProposalConfirm={handleDatasetProposalConfirm}
                   onDatasetProposalReselect={handleDatasetProposalReselect}
                   selectedCount={selectedDatasets.length}
+                  isRequestPending={isInputDisabled}
                   showSelectedPanel={showSelectedPanel}
                 />
               </div>
@@ -1425,6 +1426,7 @@ export default function Chat({
               }}
               hideAddToCollection={true}
               hideRemoveDataset={hideCollectionActions || isSourcesPanel}
+              isRemoveDisabled={isInputDisabled}
               notice={
                 notice && !isSourcesPanel ? (
                   <InlineNotice tone="caution" title={notice} />

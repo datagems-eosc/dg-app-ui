@@ -30,6 +30,8 @@ interface SelectedDatasetItemProps {
   onToggleExpanded: (datasetId: string) => void;
   onRemoveDataset: (id: string) => void;
   hideRemoveDataset?: boolean;
+  /** Shown but not usable, e.g. while a chat request is under way. */
+  removeDisabled?: boolean;
 }
 
 // Helper function to check if dataset has collections (matching DatasetCard logic)
@@ -58,6 +60,7 @@ export default function SelectedDatasetItem({
   onToggleExpanded,
   onRemoveDataset,
   hideRemoveDataset = false,
+  removeDisabled = false,
 }: SelectedDatasetItemProps) {
   const displayName = getDatasetName(dataset);
   const displayDescription =
@@ -137,6 +140,7 @@ export default function SelectedDatasetItem({
                 variant="ghost"
                 size="icon"
                 aria-label={`Remove ${displayName}`}
+                disabled={removeDisabled}
                 onClick={() => onRemoveDataset(dataset.id)}
                 className="ml-2 shadow-none"
               >

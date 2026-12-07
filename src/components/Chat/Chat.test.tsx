@@ -92,6 +92,7 @@ vi.mock("@ui/chat/ChatMessages", () => ({
     onDatasetProposalConfirm,
     onDatasetProposalReselect,
     selectedCount,
+    isRequestPending,
     onSourcesClick,
   }: {
     messages: {
@@ -100,11 +101,14 @@ vi.mock("@ui/chat/ChatMessages", () => ({
       sources?: number;
       recommendations?: string[];
       datasetProposal?: { id: string; title: string }[];
+      datasetProposalSubmitting?: boolean;
+      datasetProposalResolved?: boolean;
     }[];
     pendingStep?: string;
     onDatasetProposalConfirm?: (id: string) => void;
     onDatasetProposalReselect?: (id: string) => void;
     selectedCount?: number;
+    isRequestPending?: boolean;
     onSourcesClick?: (id: string) => void;
   }) => (
     <ul>
@@ -122,6 +126,11 @@ vi.mock("@ui/chat/ChatMessages", () => ({
           {m.datasetProposal ? (
             <button
               type="button"
+              disabled={
+                m.datasetProposalSubmitting ||
+                m.datasetProposalResolved ||
+                isRequestPending
+              }
               onClick={() => onDatasetProposalConfirm?.(m.id)}
             >
               Use these datasets
@@ -130,6 +139,7 @@ vi.mock("@ui/chat/ChatMessages", () => ({
           {m.datasetProposal ? (
             <button
               type="button"
+              disabled={isRequestPending}
               onClick={() => onDatasetProposalReselect?.(m.id)}
             >
               Put proposal back
@@ -163,6 +173,7 @@ vi.mock("../SelectedDatasetsPanel", () => ({
     onDeselectAll,
     onRemoveDataset,
     hideRemoveDataset,
+    isRemoveDisabled,
   }: {
     selectedDatasetIds: string[];
     datasets: { id: string; name?: string; title?: string }[];
@@ -171,6 +182,7 @@ vi.mock("../SelectedDatasetsPanel", () => ({
     onDeselectAll?: () => void;
     onRemoveDataset?: (id: string) => void;
     hideRemoveDataset?: boolean;
+    isRemoveDisabled?: boolean;
   }) => (
     <>
       {/* The notice in a status region, as in the real panel; the mock
@@ -186,7 +198,11 @@ vi.mock("../SelectedDatasetsPanel", () => ({
                 ? ` Named: ${selectedDatasetNamesMap[id]}`
                 : null}
               {onRemoveDataset && !hideRemoveDataset ? (
-                <button type="button" onClick={() => onRemoveDataset(id)}>
+                <button
+                  type="button"
+                  disabled={isRemoveDisabled}
+                  onClick={() => onRemoveDataset(id)}
+                >
                   Remove {id}
                 </button>
               ) : null}
@@ -195,7 +211,11 @@ vi.mock("../SelectedDatasetsPanel", () => ({
         })}
       </ul>
       {onDeselectAll ? (
-        <button type="button" onClick={onDeselectAll}>
+        <button
+          type="button"
+          disabled={isRemoveDisabled}
+          onClick={onDeselectAll}
+        >
           Deselect All
         </button>
       ) : null}
@@ -1268,5 +1288,127 @@ describe("Chat – proposal follows the selection", () => {
     expect(panel).toHaveTextContent("ds-1 Named: Basel weather");
     expect(panel).toHaveTextContent("ds-2 Named: Basel rain");
     expect(api.searchInDataExplore).not.toHaveBeenCalled();
+  });
+
+  it("keeps the clicked proposal disabled while it answers", async () => {
+    render(
+      <StatefulChat
+        selectedDatasets={["ds-9"]}
+        conversationId="conv-1"
+        initialMessages={proposalHistory}
+      />,
+    );
+
+    await click("Use these datasets");
+
+    expect(
+      screen.getByRole("button", { name: "Use these datasets" }),
+    ).toBeDisabled();
+  });
+
+  it("keeps the proposal disabled once answered", async () => {
+    api.searchInDataExplore.mockResolvedValue({
+      status: 0,
+      entries: [{ result: { table: { columns: [], rows: [] } } }],
+    });
+    render(
+      <StatefulChat
+        selectedDatasets={["ds-9"]}
+        conversationId="conv-1"
+        initialMessages={proposalHistory}
+      />,
+    );
+
+    await click("Use these datasets");
+    await waitFor(() => expect(screen.queryByText(/^Working:/)).toBeNull());
+
+    expect(
+      screen.getByRole("button", { name: "Use these datasets" }),
+    ).toBeDisabled();
+  });
+
+  it("lets a proposal be used again when its answer fails", async () => {
+    api.searchInDataExplore.mockRejectedValue(new Error("Gateway down"));
+    render(
+      <StatefulChat
+        selectedDatasets={["ds-9"]}
+        conversationId="conv-1"
+        initialMessages={proposalHistory}
+      />,
+    );
+
+    await click("Use these datasets");
+    await waitFor(() => expect(screen.queryByText(/^Working:/)).toBeNull());
+
+    expect(
+      screen.getByRole("button", { name: "Use these datasets" }),
+    ).toBeEnabled();
+  });
+
+  it("locks removing from the selection while the proposal answers, and unlocks after", async () => {
+    let answer: (value: unknown) => void = () => {};
+    api.searchInDataExplore.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    render(
+      <StatefulChat
+        selectedDatasets={["ds-9"]}
+        conversationId="conv-1"
+        initialMessages={proposalHistory}
+      />,
+    );
+    expect(
+      (await screen.findAllByRole("button", { name: "Remove ds-9" }))[0],
+    ).toBeEnabled();
+
+    await click("Use these datasets");
+
+    expect(
+      screen.getAllByRole("button", { name: "Remove ds-9" })[0],
+    ).toBeDisabled();
+    expect(
+      screen.getAllByRole("button", { name: "Deselect All" })[0],
+    ).toBeDisabled();
+
+    await act(async () => {
+      answer({
+        status: 0,
+        entries: [{ result: { table: { columns: [], rows: [] } } }],
+      });
+    });
+
+    expect(
+      screen.getAllByRole("button", { name: "Remove ds-9" })[0],
+    ).toBeEnabled();
+    expect(
+      screen.getAllByRole("button", { name: "Deselect All" })[0],
+    ).toBeEnabled();
+  });
+
+  it("disables the proposal's buttons while another request is pending", async () => {
+    render(
+      <StatefulChat
+        selectedDatasets={["ds-9"]}
+        conversationId="conv-1"
+        initialMessages={proposalHistory}
+      />,
+    );
+    expect(
+      await screen.findByRole("button", { name: "Use these datasets" }),
+    ).toBeEnabled();
+
+    fireEvent.change(screen.getAllByLabelText("Message")[0], {
+      target: { value: "and in August?" },
+    });
+    await click("Send");
+
+    expect(
+      screen.getByRole("button", { name: "Use these datasets" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Put proposal back" }),
+    ).toBeDisabled();
   });
 });

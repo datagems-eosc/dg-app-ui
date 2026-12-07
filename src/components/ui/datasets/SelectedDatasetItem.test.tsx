@@ -35,7 +35,9 @@ describe("SelectedDatasetItem access", () => {
 });
 
 describe("SelectedDatasetItem remove control", () => {
-  const renderRemovable = (props: { hideRemoveDataset?: boolean } = {}) => {
+  const renderRemovable = (
+    props: { hideRemoveDataset?: boolean; removeDisabled?: boolean } = {},
+  ) => {
     const onRemoveDataset = vi.fn();
     const onToggleExpanded = vi.fn();
     render(
@@ -63,6 +65,12 @@ describe("SelectedDatasetItem remove control", () => {
     renderRemovable();
 
     expect(screen.getByRole("button", { name: "Remove Rain" })).toBeVisible();
+  });
+
+  it("disables the control while removing is not allowed", () => {
+    renderRemovable({ removeDisabled: true });
+
+    expect(screen.getByRole("button", { name: "Remove Rain" })).toBeDisabled();
   });
 
   it("has no remove control when removing is hidden", () => {

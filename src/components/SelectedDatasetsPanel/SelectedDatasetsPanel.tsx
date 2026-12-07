@@ -28,6 +28,8 @@ interface SelectedDatasetsPanelProps {
   selectedDatasetNamesMap?: Record<string, string>;
   hideAddToCollection?: boolean;
   hideRemoveDataset?: boolean;
+  /** Removing is shown but disabled, e.g. while a chat request is under way. */
+  isRemoveDisabled?: boolean;
   customHeaderTitle?: string;
   onDeselectAll?: () => void;
   selectedPackageIds?: string[];
@@ -46,6 +48,7 @@ export default function SelectedDatasetsPanel({
   selectedDatasetNamesMap = {},
   hideAddToCollection = false,
   hideRemoveDataset = false,
+  isRemoveDisabled = false,
   customHeaderTitle,
   onDeselectAll,
   selectedPackageIds = [],
@@ -195,6 +198,7 @@ export default function SelectedDatasetsPanel({
                               onToggleExpanded={toggleExpanded}
                               onRemoveDataset={onRemoveDataset}
                               hideRemoveDataset={hideRemoveDataset}
+                              removeDisabled={isRemoveDisabled}
                             />
                           );
                         })}
@@ -204,7 +208,9 @@ export default function SelectedDatasetsPanel({
                             id={id}
                             displayName={selectedDatasetNamesMap[id] || id}
                             onRemoveDataset={onRemoveDataset}
-                            hideRemoveDataset={hideRemoveDataset}
+                            hideRemoveDataset={
+                              hideRemoveDataset || isRemoveDisabled
+                            }
                           />
                         ))}
                       </div>
@@ -223,6 +229,7 @@ export default function SelectedDatasetsPanel({
                   onToggleExpanded={toggleExpanded}
                   onRemoveDataset={onRemoveDataset}
                   hideRemoveDataset={hideRemoveDataset}
+                  removeDisabled={isRemoveDisabled}
                 />
               );
             })}
@@ -232,7 +239,7 @@ export default function SelectedDatasetsPanel({
                 id={id}
                 displayName={selectedDatasetNamesMap[id] || id}
                 onRemoveDataset={onRemoveDataset}
-                hideRemoveDataset={hideRemoveDataset}
+                hideRemoveDataset={hideRemoveDataset || isRemoveDisabled}
               />
             ))}
           </>
@@ -260,7 +267,7 @@ export default function SelectedDatasetsPanel({
             )}
             {onDeselectAll && (
               <Button
-                disabled={selectedDatasetIds.length === 0}
+                disabled={selectedDatasetIds.length === 0 || isRemoveDisabled}
                 variant="outline"
                 className="flex-1"
                 onClick={onDeselectAll}

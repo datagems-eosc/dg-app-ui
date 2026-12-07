@@ -11,6 +11,8 @@ interface MessageItemProps {
   onDatasetProposalConfirm?: (messageId: string) => void;
   onDatasetProposalReselect?: (messageId: string) => void;
   selectedCount?: number;
+  /** A chat request is under way; proposal buttons wait for it. */
+  isRequestPending?: boolean;
   isLastAIMessage?: boolean;
 }
 
@@ -21,6 +23,7 @@ export default function MessageItem({
   onDatasetProposalConfirm,
   onDatasetProposalReselect,
   selectedCount,
+  isRequestPending,
   isLastAIMessage = false,
 }: MessageItemProps) {
   return (
@@ -39,6 +42,7 @@ export default function MessageItem({
             onDatasetProposalReselect?.(message.id)
           }
           selectedCount={selectedCount}
+          isRequestPending={isRequestPending}
           isLastAIMessage={isLastAIMessage}
         />
       )}

@@ -184,6 +184,28 @@ describe("AIMessage", () => {
       ).toBeEnabled();
     });
 
+    it("disables the proposal button while a request is pending", () => {
+      render(
+        <AIMessage message={proposal} selectedCount={1} isRequestPending />,
+      );
+
+      expect(
+        screen.getByRole("button", {
+          name: "Answer from the selected dataset",
+        }),
+      ).toBeDisabled();
+    });
+
+    it("disables reselecting the proposal while a request is pending", () => {
+      render(
+        <AIMessage message={proposal} selectedCount={0} isRequestPending />,
+      );
+
+      expect(
+        screen.getByRole("button", { name: "Select these datasets" }),
+      ).toBeDisabled();
+    });
+
     it("renders no proposal button with the flag off", () => {
       flags.datasetRecommendation = false;
       render(<AIMessage message={proposal} selectedCount={0} />);

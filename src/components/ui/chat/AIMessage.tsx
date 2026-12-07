@@ -17,6 +17,8 @@ interface AIMessageProps {
   onDatasetProposalReselect?: () => void;
   /** Datasets in the chat selection now; the proposal button follows it. */
   selectedCount?: number;
+  /** A chat request is under way; proposal buttons wait for it. */
+  isRequestPending?: boolean;
   isLastAIMessage?: boolean;
 }
 
@@ -27,6 +29,7 @@ export function AIMessage({
   onDatasetProposalConfirm,
   onDatasetProposalReselect,
   selectedCount,
+  isRequestPending = false,
   isLastAIMessage = false,
 }: AIMessageProps) {
   const questionRecommendationEnabled = useFeatureFlag(
@@ -51,7 +54,7 @@ export function AIMessage({
           selectedCount={selectedCount}
           onConfirm={onDatasetProposalConfirm ?? (() => {})}
           onReselect={onDatasetProposalReselect}
-          isSubmitting={message.datasetProposalSubmitting}
+          isSubmitting={message.datasetProposalSubmitting || isRequestPending}
           isResolved={message.datasetProposalResolved}
         />
       ) : (

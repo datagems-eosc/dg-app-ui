@@ -61,3 +61,44 @@ describe("SelectedDatasetsPanel – close button", () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 });
+
+describe("SelectedDatasetsPanel – removing while busy", () => {
+  const renderPanel = (isRemoveDisabled: boolean) => {
+    const onRemoveDataset = vi.fn();
+    const onDeselectAll = vi.fn();
+    render(
+      <SelectedDatasetsPanel
+        selectedDatasetIds={["d1", "gone"]}
+        datasets={[{ id: "d1", title: "Rain" } as never]}
+        selectedDatasetNamesMap={{ gone: "Old station" }}
+        onRemoveDataset={onRemoveDataset}
+        onDeselectAll={onDeselectAll}
+        isRemoveDisabled={isRemoveDisabled}
+      />,
+    );
+    return { onRemoveDataset, onDeselectAll };
+  };
+  const missingRemove = () =>
+    screen
+      .getByRole("heading", { name: "Old station" })
+      .parentElement?.querySelector("button") as HTMLButtonElement;
+
+  it("disables every way to remove datasets", async () => {
+    const { onRemoveDataset, onDeselectAll } = renderPanel(true);
+
+    expect(screen.getByRole("button", { name: "Remove Rain" })).toBeDisabled();
+    expect(missingRemove()).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Deselect All" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Deselect All" }));
+    expect(onDeselectAll).not.toHaveBeenCalled();
+    expect(onRemoveDataset).not.toHaveBeenCalled();
+  });
+
+  it("allows removing otherwise", () => {
+    renderPanel(false);
+
+    expect(screen.getByRole("button", { name: "Remove Rain" })).toBeEnabled();
+    expect(missingRemove()).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Deselect All" })).toBeEnabled();
+  });
+});
