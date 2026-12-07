@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { reopenedSelection } from "./stored";
+import { keepSearchableStoredResults, reopenedSelection } from "./stored";
 
 const A = "3e0a9d64-2c51-4b8f-9a7d-6f1b0c2e4d75";
 const B = "b7c1e4a2-9d38-4f60-8c25-1a7e3b9d05f4";
@@ -96,5 +96,23 @@ describe("reopenedSelection", () => {
     );
 
     expect(api.queryDatasets).not.toHaveBeenCalled();
+  });
+});
+
+describe("keepSearchableStoredResults", () => {
+  it("keeps only the stored results whose dataset may be searched, leaving other messages alone", () => {
+    const question = { kind: 2, data: { payload: { question: "q" } } };
+    const messages = [question, ...results(stored(A), stored(B), { note: 1 })];
+
+    const kept = keepSearchableStoredResults(messages, new Set([A]));
+
+    expect(kept[0]).toBe(question);
+    expect(kept[1]).toEqual({ data: { payload: [stored(A), { note: 1 }] } });
+  });
+
+  it("changes nothing without a set", () => {
+    const messages = results(stored(A));
+
+    expect(keepSearchableStoredResults(messages, null)).toBe(messages);
   });
 });

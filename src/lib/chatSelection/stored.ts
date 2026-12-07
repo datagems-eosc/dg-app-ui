@@ -76,3 +76,25 @@ export async function reopenedSelection(
     return { ids: [...known], dropped: 0 };
   }
 }
+
+/**
+ * A reopened conversation's messages with each stored discovery result
+ * whose dataset is not in `searchable` left out, so its proposal offers only
+ * what a fresh proposal would (D13). Results without a dataset stay; `null`
+ * changes nothing.
+ */
+export function keepSearchableStoredResults<T extends StoredMessage>(
+  messages: T[],
+  searchable: ReadonlySet<string> | null,
+): T[] {
+  if (!searchable) return messages;
+  return messages.map((message) => {
+    const payload = message?.data?.payload;
+    if (!Array.isArray(payload)) return message;
+    const kept = payload.filter((item) => {
+      const id = storedDatasetId(item);
+      return id === undefined || searchable.has(id);
+    });
+    return { ...message, data: { ...message.data, payload: kept } };
+  });
+}

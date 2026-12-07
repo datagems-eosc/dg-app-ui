@@ -525,6 +525,64 @@ describe("ChatPageContent – dataset hand-over", () => {
     expect(lastChatProps().selectionNotice).toBeUndefined();
   });
 
+  it("passes a reopened conversation's history only once checked, with only the stored results the user may search", async () => {
+    const storedResults = {
+      id: "m1",
+      kind: 1,
+      data: {
+        kind: 1,
+        payload: [
+          { dataset: { id: SEARCHABLE_A, name: "Air" } },
+          { dataset: { id: BROWSE_ONLY, name: "Census" } },
+        ],
+      },
+    };
+    api.getConversation.mockResolvedValue({
+      datasets: [],
+      messages: [storedResults],
+    });
+    api.queryMessages.mockResolvedValue({ items: [storedResults] });
+    api.queryDatasets.mockResolvedValue({
+      items: [
+        { id: SEARCHABLE_A, permissions: ["searchdataset"] },
+        { id: BROWSE_ONLY, permissions: ["browsedataset"] },
+      ],
+    });
+    params = { conversationId: "conv-5" };
+    render(<ChatPageContent />);
+
+    await waitFor(() =>
+      expect(lastChatProps().initialMessages?.[0]?.data.payload).toEqual([
+        { dataset: { id: SEARCHABLE_A, name: "Air" } },
+      ]),
+    );
+    const passed = chatProps.mock.calls
+      .map(([props]) => props.initialMessages)
+      .filter((messages) => Array.isArray(messages) && messages.length > 0);
+    for (const messages of passed) {
+      expect(messages[0].data.payload).toHaveLength(1);
+    }
+  });
+
+  it("still passes a reopened conversation's history, without stored proposals, when the conversation can't be read", async () => {
+    api.getConversation.mockRejectedValue(new Error("502"));
+    api.queryMessages.mockResolvedValue({
+      items: [
+        {
+          id: "m1",
+          kind: 1,
+          data: { kind: 1, payload: [{ dataset: { id: SEARCHABLE_A } }] },
+        },
+      ],
+    });
+    params = { conversationId: "conv-6" };
+    render(<ChatPageContent />);
+
+    await waitFor(() =>
+      expect(lastChatProps().initialMessages?.[0]?.data.payload).toEqual([]),
+    );
+  });
+
   it("passes ?collection= on as before and sends no lookup", async () => {
     searchParams = new URLSearchParams({ collection: "col-7" });
     render(<ChatPageContent />);

@@ -1,7 +1,7 @@
 "use client";
 
 import { useParams, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Chat from "@/components/Chat";
 import DashboardLayout from "@/components/DashboardLayout";
 import ProtectedPage from "@/components/ProtectedPage";
@@ -9,9 +9,12 @@ import { useApi } from "@/hooks/useApi";
 import { useHandedOverSelection } from "@/hooks/useHandedOverSelection";
 import { loadGlobalPermissions } from "@/lib/chatSelection/globalPermissions";
 import { dropNotice } from "@/lib/chatSelection/resolve";
-import { reopenedSelection } from "@/lib/chatSelection/stored";
+import {
+  keepSearchableStoredResults,
+  reopenedSelection,
+} from "@/lib/chatSelection/stored";
 import { handoffStore } from "@/lib/intentRouting/handoffStore";
-import { logError } from "@/lib/logger";
+import { logError, logWarn } from "@/lib/logger";
 
 interface ConversationDataset {
   dataset: {
@@ -108,6 +111,13 @@ export function ChatPageContent({
       ? reopenedNotice.text
       : undefined;
 
+  // The datasets a reopened conversation may propose: its own plus the
+  // stored results the user may search (D13); `null` filters nothing.
+  const [searchableStored, setSearchableStored] = useState<{
+    conversationId: string;
+    ids: ReadonlySet<string> | null;
+  }>();
+
   const handover = useHandedOverSelection(searchParams, {
     enabled: !forcedDatasetIds && !params?.conversationId,
     onSelect: setSelectedDatasets,
@@ -154,6 +164,7 @@ export function ChatPageContent({
         }
 
         if (forcedDatasetIds) {
+          setSearchableStored({ conversationId: id, ids: null });
           setSelectedDatasets(forcedDatasetIds);
           return;
         }
@@ -167,9 +178,14 @@ export function ChatPageContent({
         setReopenedNotice(
           text ? { text, selection: reopened.ids.join() } : undefined,
         );
+        setSearchableStored({ conversationId: id, ids: new Set(reopened.ids) });
         setSelectedDatasets(reopened.ids);
       };
-      fetchHistory();
+      fetchHistory().catch(() => {
+        // Fail closed: show the history, but propose no stored results.
+        logWarn("Conversation could not be read");
+        setSearchableStored({ conversationId: id, ids: new Set() });
+      });
     } else if (!id && conversationId !== null) {
       setConversationId(null);
       setChatInitialMessages([]);
@@ -226,6 +242,17 @@ export function ChatPageContent({
     fetchMessages();
   }, [conversationId, api.hasToken]);
 
+  // History waits for the check, so a stored proposal never offers a
+  // dataset the user can't search, not even briefly.
+  const historyMessages = useMemo(() => {
+    if (!chatInitialMessages || !conversationId) return chatInitialMessages;
+    if (searchableStored?.conversationId !== conversationId) return undefined;
+    return keepSearchableStoredResults(
+      chatInitialMessages,
+      searchableStored.ids,
+    );
+  }, [chatInitialMessages, conversationId, searchableStored]);
+
   const chat = (
     <Chat
       selectedDatasets={selectedDatasets}
@@ -236,7 +263,7 @@ export function ChatPageContent({
         setSelectedDatasets(forcedDatasetIds ?? datasets);
       }}
       conversationId={conversationId}
-      initialMessages={chatInitialMessages ?? undefined}
+      initialMessages={historyMessages ?? undefined}
       showConversationName={showConversationName}
       hideCollectionActions={hideCollectionActions}
       initialCollectionId={initialCollectionId}
