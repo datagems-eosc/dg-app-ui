@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { reopenedSelectionIds } from "./stored";
+import { reopenedSelection } from "./stored";
 
 const A = "3e0a9d64-2c51-4b8f-9a7d-6f1b0c2e4d75";
 const B = "b7c1e4a2-9d38-4f60-8c25-1a7e3b9d05f4";
@@ -13,18 +13,21 @@ const gatewayWith = (...items: unknown[]) => ({
   queryDatasets: vi.fn().mockResolvedValue({ items }),
 });
 
-describe("reopenedSelectionIds", () => {
+describe("reopenedSelection", () => {
   it("keeps the conversation's own datasets and sends no lookup without stored results", async () => {
     const api = gatewayWith();
 
-    await expect(reopenedSelectionIds(api, [A], [])).resolves.toEqual([A]);
+    await expect(reopenedSelection(api, [A], [])).resolves.toEqual({
+      ids: [A],
+      dropped: 0,
+    });
     expect(api.queryDatasets).not.toHaveBeenCalled();
   });
 
   it("looks up each stored result not already selected, once", async () => {
     const api = gatewayWith();
 
-    await reopenedSelectionIds(
+    await reopenedSelection(
       api,
       [A],
       [...results(stored(A), stored(B)), ...results(stored(B), stored(C))],
@@ -45,11 +48,11 @@ describe("reopenedSelectionIds", () => {
     );
 
     await expect(
-      reopenedSelectionIds(api, [A], results(stored(B), stored(C))),
-    ).resolves.toEqual([A, B, C]);
+      reopenedSelection(api, [A], results(stored(B), stored(C))),
+    ).resolves.toEqual({ ids: [A, B, C], dropped: 0 });
   });
 
-  it("leaves out stored results the Gateway returns without the search grant or not at all", async () => {
+  it("leaves out and counts stored results the Gateway returns without the search grant or not at all", async () => {
     const api = gatewayWith(
       { id: B, permissions: ["browsedataset"] },
       // No dataset grants: the Gateway leaves the key out.
@@ -57,32 +60,32 @@ describe("reopenedSelectionIds", () => {
     );
 
     await expect(
-      reopenedSelectionIds(api, [], results(stored(B), stored(C), stored(D))),
-    ).resolves.toEqual([]);
+      reopenedSelection(api, [], results(stored(B), stored(C), stored(D))),
+    ).resolves.toEqual({ ids: [], dropped: 3 });
   });
 
   it("adds stored results without own grant when the user may search globally", async () => {
     const api = gatewayWith({ id: B }, { id: C, permissions: [] });
 
     await expect(
-      reopenedSelectionIds(api, [A], results(stored(B), stored(C), stored(D)), [
+      reopenedSelection(api, [A], results(stored(B), stored(C), stored(D)), [
         "SearchDataset",
       ]),
-    ).resolves.toEqual([A, B, C]);
+    ).resolves.toEqual({ ids: [A, B, C], dropped: 1 });
   });
 
-  it("keeps only the conversation's own datasets when the lookup fails", async () => {
+  it("keeps only the conversation's own datasets, counting nothing, when the lookup fails", async () => {
     const api = { queryDatasets: vi.fn().mockRejectedValue(new Error("502")) };
 
     await expect(
-      reopenedSelectionIds(api, [A], results(stored(B))),
-    ).resolves.toEqual([A]);
+      reopenedSelection(api, [A], results(stored(B))),
+    ).resolves.toEqual({ ids: [A], dropped: 0 });
   });
 
   it("ignores messages and items without a stored dataset", async () => {
     const api = gatewayWith();
 
-    await reopenedSelectionIds(
+    await reopenedSelection(
       api,
       [],
       [

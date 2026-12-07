@@ -24,6 +24,7 @@ type DatasetWithCollections = Dataset & { collections?: Collection[] };
 import { Button } from "@ui/Button";
 import { ConfirmationModal } from "@ui/ConfirmationModal";
 import DatasetCardSkeleton from "@ui/datasets/DatasetCardSkeleton";
+import { InlineNotice } from "@ui/Notice";
 import SmartSearch from "@ui/SmartSearch";
 import SmartSearchExamples from "@ui/SmartSearchExamples";
 import Switch from "@ui/Switch";
@@ -49,6 +50,7 @@ import {
   CHAT_SELECT_DISABLED_REASON,
   canChatWithDataset,
 } from "@/lib/chatSelection/permission";
+import { dropNotice } from "@/lib/chatSelection/resolve";
 import logger, { logApiError } from "@/lib/logger";
 import { getNavigationUrl } from "@/lib/utils";
 import {
@@ -643,11 +645,25 @@ export default function Browse({
     [filters],
   );
 
-  // Only datasets the user may search can be selected for chat (CS-02).
+  // Only datasets the user may search can be selected for chat (CS-02); the
+  // skipped ones are counted until the selection changes (D10).
+  const [selectAllNotice, setSelectAllNotice] = useState<{
+    text: string;
+    selection: string;
+  }>();
   const selectAll = () => {
     const allIds = filteredDatasets.filter(canChat).map((d) => d.id);
+    const text = dropNotice(
+      "selectAll",
+      filteredDatasets.length - allIds.length,
+    );
+    setSelectAllNotice(text ? { text, selection: allIds.join() } : undefined);
     setCurrentSelectedDatasets(allIds);
   };
+  const shownSelectAllNotice =
+    selectAllNotice?.selection === currentSelectedDatasets.join()
+      ? selectAllNotice.text
+      : undefined;
 
   const deselectAll = () => {
     setCurrentSelectedDatasets([]);
@@ -1184,6 +1200,11 @@ export default function Browse({
               {ACCESS_FILTER_UNAVAILABLE_MESSAGE}
             </p>
           )}
+          {shownSelectAllNotice && !isPanelVisible && (
+            <div className="mb-4 px-4 sm:px-6">
+              <InlineNotice tone="caution" title={shownSelectAllNotice} />
+            </div>
+          )}
           {showSelectionMessage && (
             <p
               role="alert"
@@ -1455,6 +1476,11 @@ export default function Browse({
               onAddToCollection={handleAddSelectedToCollection}
               onDeselectAll={
                 onDeselectAll ?? (() => setCurrentSelectedDatasets([]))
+              }
+              notice={
+                shownSelectAllNotice && (
+                  <InlineNotice tone="caution" title={shownSelectAllNotice} />
+                )
               }
             />
           </div>

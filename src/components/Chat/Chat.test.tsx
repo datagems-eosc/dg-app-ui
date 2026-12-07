@@ -6,6 +6,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import type React from "react";
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const push = vi.fn();
@@ -188,6 +189,22 @@ const renderChat = (props: Partial<React.ComponentProps<typeof Chat>> = {}) =>
     />,
   );
 
+/** Chat with the selection kept in state, as ChatPageContent does. */
+function StatefulChat(props: Partial<React.ComponentProps<typeof Chat>>) {
+  const [selected, setSelected] = useState<string[]>(
+    props.selectedDatasets ?? [],
+  );
+  return (
+    <Chat
+      conversationId={null}
+      initialMessages={undefined}
+      {...props}
+      selectedDatasets={selected}
+      onSelectedDatasetsChange={setSelected}
+    />
+  );
+}
+
 describe("Chat – first question without datasets", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -312,6 +329,38 @@ describe("Chat – first question without datasets", () => {
     } finally {
       api.sessionPrincipalId = null;
     }
+  });
+
+  it("counts each dataset left out of the proposal once", async () => {
+    const browseOnly = {
+      dataset: {
+        id: "ds-browse",
+        name: "Browse only",
+        permissions: ["browsedataset"],
+      },
+    };
+    api.searchCrossDataset.mockResolvedValue({
+      result: [
+        browseOnly,
+        crossDatasetResult.result[0],
+        browseOnly,
+        { dataset: { id: "ds-none", name: "No grant data" } },
+      ],
+    });
+    render(<StatefulChat />);
+    await ask();
+
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "2 datasets found for your question weren't proposed because you can't search them.",
+    );
+  });
+
+  it("has no proposal notice when every found dataset may be searched", async () => {
+    render(<StatefulChat />);
+    await ask();
+
+    await screen.findByText("Proposed: Basel weather");
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
   it("says no datasets were found when none of them may be searched", async () => {

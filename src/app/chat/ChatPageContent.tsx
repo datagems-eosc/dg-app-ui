@@ -8,7 +8,8 @@ import ProtectedPage from "@/components/ProtectedPage";
 import { useApi } from "@/hooks/useApi";
 import { useHandedOverSelection } from "@/hooks/useHandedOverSelection";
 import { loadGlobalPermissions } from "@/lib/chatSelection/globalPermissions";
-import { reopenedSelectionIds } from "@/lib/chatSelection/stored";
+import { dropNotice } from "@/lib/chatSelection/resolve";
+import { reopenedSelection } from "@/lib/chatSelection/stored";
 import { handoffStore } from "@/lib/intentRouting/handoffStore";
 import { logError } from "@/lib/logger";
 
@@ -96,6 +97,17 @@ export function ChatPageContent({
       : undefined;
   });
 
+  // Stored discovery results a reopened conversation could not reselect,
+  // explained until the selection changes (D10).
+  const [reopenedNotice, setReopenedNotice] = useState<{
+    text: string;
+    selection: string;
+  }>();
+  const shownReopenedNotice =
+    reopenedNotice?.selection === selectedDatasets.join()
+      ? reopenedNotice.text
+      : undefined;
+
   const handover = useHandedOverSelection(searchParams, {
     enabled: !forcedDatasetIds && !params?.conversationId,
     onSelect: setSelectedDatasets,
@@ -141,15 +153,21 @@ export function ChatPageContent({
             .filter((id: string | undefined) => typeof id === "string");
         }
 
-        setSelectedDatasets(
-          forcedDatasetIds ??
-            (await reopenedSelectionIds(
-              api,
-              datasetIds,
-              Array.isArray(data.messages) ? data.messages : [],
-              await loadGlobalPermissions(api, api.sessionPrincipalId),
-            )),
+        if (forcedDatasetIds) {
+          setSelectedDatasets(forcedDatasetIds);
+          return;
+        }
+        const reopened = await reopenedSelection(
+          api,
+          datasetIds,
+          Array.isArray(data.messages) ? data.messages : [],
+          await loadGlobalPermissions(api, api.sessionPrincipalId),
         );
+        const text = dropNotice("reopened", reopened.dropped);
+        setReopenedNotice(
+          text ? { text, selection: reopened.ids.join() } : undefined,
+        );
+        setSelectedDatasets(reopened.ids);
       };
       fetchHistory();
     } else if (!id && conversationId !== null) {
@@ -212,7 +230,7 @@ export function ChatPageContent({
     <Chat
       selectedDatasets={selectedDatasets}
       selectedDatasetNames={handover.names}
-      selectionNotice={handover.notice}
+      selectionNotice={handover.notice ?? shownReopenedNotice}
       isSelectionLoading={handover.isLoading}
       onSelectedDatasetsChange={(datasets) => {
         setSelectedDatasets(forcedDatasetIds ?? datasets);

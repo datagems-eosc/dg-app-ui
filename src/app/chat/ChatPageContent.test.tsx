@@ -489,6 +489,42 @@ describe("ChatPageContent – dataset hand-over", () => {
     ]);
   });
 
+  it("says how many stored discovery results were not reselected, until the selection changes", async () => {
+    api.getConversation.mockResolvedValue({
+      datasets: [],
+      messages: [
+        {
+          kind: 1,
+          data: {
+            payload: [
+              { dataset: { id: SEARCHABLE_A } },
+              { dataset: { id: BROWSE_ONLY } },
+              { dataset: { id: UNKNOWN } },
+            ],
+          },
+        },
+      ],
+    });
+    api.queryDatasets.mockResolvedValue({
+      items: [
+        { id: SEARCHABLE_A, permissions: ["searchdataset"] },
+        { id: BROWSE_ONLY, permissions: ["browsedataset"] },
+      ],
+    });
+    params = { conversationId: "conv-4" };
+    render(<ChatPageContent />);
+
+    await waitFor(() =>
+      expect(lastChatProps().selectionNotice).toBe(
+        "2 datasets from this conversation weren't selected because you can't search them or they're no longer available.",
+      ),
+    );
+    expect(lastChatProps().selectedDatasets).toEqual([SEARCHABLE_A]);
+
+    await act(async () => lastChatProps().onSelectedDatasetsChange([]));
+    expect(lastChatProps().selectionNotice).toBeUndefined();
+  });
+
   it("passes ?collection= on as before and sends no lookup", async () => {
     searchParams = new URLSearchParams({ collection: "col-7" });
     render(<ChatPageContent />);

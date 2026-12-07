@@ -21,6 +21,7 @@ import { useDatasetDetails } from "@/hooks/useDatasetDetails";
 import { ApiErrorMessage } from "@/lib/apiErrors";
 import { loadGlobalPermissions } from "@/lib/chatSelection/globalPermissions";
 import { canChatWithDataset } from "@/lib/chatSelection/permission";
+import { dropNotice } from "@/lib/chatSelection/resolve";
 import { handoffStore } from "@/lib/intentRouting/handoffStore";
 import { logError } from "@/lib/logger";
 import { detectNewAIMessages, mergeMessages } from "@/lib/messageMergeUtils";
@@ -276,11 +277,24 @@ export default function Chat({
     }
   }, []);
 
-  // The hand-over notice lives in the panel, which starts closed below
-  // 1024 px; open it so the notice is seen.
+  // A drop notice raised here (proposal, collection pick) explains the
+  // selection it was raised with; any other selection hides it (D10).
+  const [localNotice, setLocalNotice] = useState<{
+    text: string;
+    selection: string;
+  }>();
+  const raiseNotice = (text: string | undefined, selection: string[]) =>
+    setLocalNotice(text ? { text, selection: selection.join() } : undefined);
+  const notice =
+    (localNotice?.selection === selectedDatasets.join()
+      ? localNotice.text
+      : undefined) ?? selectionNotice;
+
+  // The notice lives in the panel, which starts closed below 1024 px; open
+  // it so the notice is seen.
   useEffect(() => {
-    if (selectionNotice) setShowSelectedPanel(true);
-  }, [selectionNotice]);
+    if (notice) setShowSelectedPanel(true);
+  }, [notice]);
 
   // Keep isTablet updated on resize
   useEffect(() => {
@@ -728,20 +742,27 @@ export default function Chat({
         // Discovery filters by browse only; chat needs search, so keep the
         // datasets the user may search, globally or through their own grant
         // (fail closed, as Select does).
-        const results = (
-          Array.isArray(data.result)
-            ? (data.result as CrossDatasetSearchResult[])
-            : []
-        ).filter((item) =>
+        const found = Array.isArray(data.result)
+          ? (data.result as CrossDatasetSearchResult[])
+          : [];
+        const results = found.filter((item) =>
           canChatWithDataset(
             { permissions: item.dataset?.permissions },
             globalPermissions,
           ),
         );
-        if (results.length > 0) {
-          newSelectedDatasets = results
+        // Results are per passage: count each left-out dataset once.
+        const kept = new Set(results.map((item) => item.dataset?.id));
+        const leftOut = new Set(
+          found
             .map((item) => item.dataset?.id)
-            .filter((id: string | undefined) => typeof id === "string");
+            .filter((id) => typeof id === "string" && !kept.has(id)),
+        );
+        newSelectedDatasets = results
+          .map((item) => item.dataset?.id)
+          .filter((id: string | undefined) => typeof id === "string");
+        raiseNotice(dropNotice("proposal", leftOut.size), newSelectedDatasets);
+        if (results.length > 0) {
           foundDatasetNames = results
             .map((item) => item.dataset?.name)
             .filter((name: string | undefined) => typeof name === "string");
@@ -1410,8 +1431,8 @@ export default function Chat({
               hideAddToCollection={true}
               hideRemoveDataset={hideCollectionActions}
               notice={
-                selectionNotice && !isSourcesPanel ? (
-                  <InlineNotice tone="caution" title={selectionNotice} />
+                notice && !isSourcesPanel ? (
+                  <InlineNotice tone="caution" title={notice} />
                 ) : undefined
               }
               customHeaderTitle={

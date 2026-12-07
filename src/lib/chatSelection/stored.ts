@@ -40,35 +40,39 @@ function storedResultIds(
   return ids;
 }
 
+export interface ReopenedSelection {
+  ids: string[];
+  /** Stored results left out because they can't be searched or are gone. */
+  dropped: number;
+}
+
 /**
  * `known` first, then the stored results the Gateway says the user may search
  * now, in stored order. A stored result does not say this reliably: the
  * Gateway leaves `permissions` out both for results stored before Chat asked
  * for it and for users without dataset grants. When the lookup fails, only
- * `known` is kept.
+ * `known` is kept and nothing is counted as dropped.
  */
-export async function reopenedSelectionIds(
+export async function reopenedSelection(
   api: DatasetQueryApi,
   known: readonly string[],
   messages: readonly StoredMessage[],
   globalPermissions?: GlobalPermissions,
-): Promise<string[]> {
+): Promise<ReopenedSelection> {
   const candidates = storedResultIds(known, messages);
-  if (candidates.length === 0) return [...known];
+  if (candidates.length === 0) return { ids: [...known], dropped: 0 };
   try {
     const items = await queryDatasetsByIds<HandoverDataset>(
       api,
       candidates,
       HANDOVER_DATASET_FIELDS,
     );
-    return [
-      ...known,
-      ...resolveHandover(candidates, items, globalPermissions).ids,
-    ];
+    const resolved = resolveHandover(candidates, items, globalPermissions);
+    return { ids: [...known, ...resolved.ids], dropped: resolved.dropped };
   } catch {
     logWarn("Stored discovery results could not be checked", {
       count: candidates.length,
     });
-    return [...known];
+    return { ids: [...known], dropped: 0 };
   }
 }

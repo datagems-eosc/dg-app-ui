@@ -5,11 +5,58 @@
 
 import { canChatWithDataset, type GlobalPermissions } from "./permission";
 
-/** Notice under the Selected Datasets header (placeholder wording, HI-06). */
+/** Where datasets were left out of a chat selection (D10). */
+export type DropPath =
+  | "handover"
+  | "selectAll"
+  | "collection"
+  | "proposal"
+  | "reopened";
+
+const DROP_WORDING: Record<
+  DropPath,
+  { one: string; many: (count: number) => string }
+> = {
+  handover: {
+    one: "1 dataset was removed because you cannot search it or it no longer exists.",
+    many: (n) =>
+      `${n} datasets were removed because you cannot search them or they no longer exist.`,
+  },
+  selectAll: {
+    one: "1 dataset wasn't selected because you can't search it.",
+    many: (n) =>
+      `${n} datasets weren't selected because you can't search them.`,
+  },
+  collection: {
+    one: "1 dataset from this collection wasn't added because you can't search it or it's no longer available.",
+    many: (n) =>
+      `${n} datasets from this collection weren't added because you can't search them or they're no longer available.`,
+  },
+  proposal: {
+    one: "1 dataset found for your question wasn't proposed because you can't search it.",
+    many: (n) =>
+      `${n} datasets found for your question weren't proposed because you can't search them.`,
+  },
+  reopened: {
+    one: "1 dataset from this conversation wasn't selected because you can't search it or it's no longer available.",
+    many: (n) =>
+      `${n} datasets from this conversation weren't selected because you can't search them or they're no longer available.`,
+  },
+};
+
+/**
+ * The notice under the Selected Datasets header for datasets left out on
+ * `path`; none when nothing was left out (placeholder wording, HI-06).
+ */
+export function dropNotice(path: DropPath, count: number): string | undefined {
+  if (count <= 0) return undefined;
+  const wording = DROP_WORDING[path];
+  return count === 1 ? wording.one : wording.many(count);
+}
+
+/** The hand-over notice (D5). */
 export function droppedDatasetsNotice(count: number): string {
-  return count === 1
-    ? "1 dataset was removed because you cannot search it or it no longer exists."
-    : `${count} datasets were removed because you cannot search them or they no longer exist.`;
+  return dropNotice("handover", count) ?? "";
 }
 
 /** Says what to do next; Chat appends the Gateway support reference. */

@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { forgetGlobalPermissions } from "@/lib/chatSelection/globalPermissions";
 import { CHAT_SELECT_DISABLED_REASON } from "@/lib/chatSelection/permission";
@@ -42,7 +43,11 @@ vi.mock("next/navigation", () => ({
 vi.mock("./useDatasetSearchExamples", () => ({
   useDatasetSearchExamples: () => [],
 }));
-vi.mock("../SelectedDatasetsPanel", () => ({ default: () => null }));
+vi.mock("../SelectedDatasetsPanel", () => ({
+  default: ({ notice }: { notice?: React.ReactNode }) => (
+    <aside aria-label="Selected datasets">{notice}</aside>
+  ),
+}));
 
 const dataset = (id: string, title: string, permissions?: string[]) => ({
   id,
@@ -122,6 +127,86 @@ describe("Browse – Select for chat follows the search grant", () => {
     await userEvent.click(screen.getByRole("button", { name: "Select All" }));
 
     expect(onChange).toHaveBeenLastCalledWith(["a", "d"]);
+  });
+
+  describe("Select All notice", () => {
+    const SKIPPED =
+      "2 datasets weren't selected because you can't search them.";
+
+    function StatefulBrowse({
+      initial,
+      showSelectedPanel = false,
+    }: {
+      initial: string[];
+      showSelectedPanel?: boolean;
+    }) {
+      const [selected, setSelected] = useState(initial);
+      return (
+        <Browse
+          datasets={datasets}
+          title="Datasets"
+          subtitle=""
+          showSelectedPanel={showSelectedPanel}
+          selectedDatasets={selected}
+          onSelectedDatasetsChange={setSelected}
+        />
+      );
+    }
+
+    const selectAllFromActions = async () => {
+      await userEvent.click(
+        screen.getByRole("button", { name: "Selected dataset actions" }),
+      );
+      await userEvent.click(screen.getByRole("button", { name: "Select All" }));
+    };
+
+    it("says how many listed datasets were skipped", async () => {
+      render(<StatefulBrowse initial={["a"]} />);
+
+      await selectAllFromActions();
+
+      expect(await screen.findByText(SKIPPED)).toBeInTheDocument();
+    });
+
+    it("shows it in the Selected panel when the panel is open", async () => {
+      render(<StatefulBrowse initial={["a"]} showSelectedPanel />);
+
+      await selectAllFromActions();
+
+      expect(
+        await within(
+          screen.getByRole("complementary", { name: "Selected datasets" }),
+        ).findByText(SKIPPED),
+      ).toBeInTheDocument();
+      expect(screen.getAllByText(SKIPPED)).toHaveLength(1);
+    });
+
+    it("goes away when the selection changes", async () => {
+      render(<StatefulBrowse initial={["a"]} />);
+      await selectAllFromActions();
+      await screen.findByText(SKIPPED);
+
+      await userEvent.click(
+        within(cardOf("Air quality")).getByRole("button", { name: /select/i }),
+      );
+
+      expect(screen.queryByText(SKIPPED)).not.toBeInTheDocument();
+    });
+
+    it("is not shown when every listed dataset was selected", async () => {
+      principal.id = "user-1";
+      principal.getPrincipalPermissions.mockResolvedValue(["SearchDataset"]);
+      render(<StatefulBrowse initial={["a"]} />);
+      await waitFor(() =>
+        expect(
+          within(cardOf("Soil")).getByRole("button", { name: "Select" }),
+        ).toBeEnabled(),
+      );
+
+      await selectAllFromActions();
+
+      expect(screen.queryByText(/weren't selected|wasn't selected/)).toBeNull();
+    });
   });
 
   describe("with a global search permission", () => {
