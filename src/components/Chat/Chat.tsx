@@ -10,7 +10,7 @@ import DatasetChangeWarning from "@ui/chat/DatasetChangeWarning";
 import { datasetProposalPrompt } from "@ui/chat/DatasetProposalBlock";
 import { InlineNotice } from "@ui/Notice";
 import { Database } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { ConversationMessage } from "@/app/chat/page";
 import { APP_ROUTES } from "@/config/appUrls";
@@ -959,6 +959,31 @@ export default function Chat({
 
   const chatInputRef = React.useRef<ChatInputRef>(null);
 
+  // An emptied selection must not come back from the address on reload:
+  // drop the hand-over (?datasets= / ?selection=) and keep the rest (D12).
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const forgetHandedOverSelection = () => {
+    if (!searchParams?.has("datasets") && !searchParams?.has("selection")) {
+      return;
+    }
+    const rest = new URLSearchParams(searchParams.toString());
+    rest.delete("datasets");
+    rest.delete("selection");
+    const query = rest.toString();
+    router.replace(
+      getNavigationUrl(
+        `${pathname ?? APP_ROUTES.CHAT}${query ? `?${query}` : ""}`,
+      ),
+    );
+  };
+
+  const handleDeselectAll = () => {
+    onSelectedDatasetsChange([]);
+    setSelectedCollection(null);
+    forgetHandedOverSelection();
+  };
+
   const handleRecommendationClick = (recommendation: string) => {
     setInputValue(recommendation);
     setTimeout(() => {
@@ -1363,11 +1388,14 @@ export default function Chat({
                 );
                 onSelectedDatasetsChange(newSelectedDatasets);
 
-                // If all datasets are removed and a collection was selected, clear the collection
-                if (newSelectedDatasets.length === 0 && selectedCollection) {
+                // If all datasets are removed, clear the collection and the
+                // hand-over in the address
+                if (newSelectedDatasets.length === 0) {
                   setSelectedCollection(null);
+                  forgetHandedOverSelection();
                 }
               }}
+              onDeselectAll={isSourcesPanel ? undefined : handleDeselectAll}
               onAddToCollection={() => setShowAddDatasetsModal(true)}
               onClose={handleClosePanel}
               selectedDatasetNamesMap={{

@@ -10,6 +10,7 @@ import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const push = vi.fn();
+const address = vi.hoisted(() => ({ params: new URLSearchParams() }));
 const picker = vi.hoisted(() => ({
   collection: { id: "col-7", name: "Weather" } as Record<string, unknown>,
 }));
@@ -36,7 +37,7 @@ const apiProxy = new Proxy(api, {
 vi.mock("next/navigation", () => ({
   useRouter: () => router,
   usePathname: () => "/chat",
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => address.params,
 }));
 vi.mock("@/hooks/useApi", () => ({ useApi: () => apiProxy }));
 vi.mock("@/contexts/CollectionsContext", () => ({
@@ -53,6 +54,7 @@ vi.mock("@ui/chat/ChatInput", () => ({
     onChange: (v: string) => void;
     onSend: (e?: unknown) => void;
     onSelectCollection?: (c: unknown) => void;
+    selectedCollection?: { name?: string } | null;
     placeholder?: string;
     error?: string | null;
     isLoading?: boolean;
@@ -62,6 +64,9 @@ vi.mock("@ui/chat/ChatInput", () => ({
       {props.error ? <p>{props.error}</p> : null}
       {props.isLoading ? <p>Sending...</p> : null}
       {props.disabled ? <p>Input locked</p> : null}
+      {props.selectedCollection ? (
+        <p>Collection: {props.selectedCollection.name}</p>
+      ) : null}
       <button
         type="button"
         onClick={() => props.onSelectCollection?.(picker.collection)}
@@ -85,15 +90,18 @@ vi.mock("@ui/chat/ChatMessages", () => ({
     messages,
     pendingStep,
     onDatasetProposalConfirm,
+    onSourcesClick,
   }: {
     messages: {
       id: string;
       content: string;
+      sources?: number;
       recommendations?: string[];
       datasetProposal?: { id: string; title: string }[];
     }[];
     pendingStep?: string;
     onDatasetProposalConfirm?: (id: string) => void;
+    onSourcesClick?: (id: string) => void;
   }) => (
     <ul>
       {messages.map((m) => (
@@ -112,6 +120,11 @@ vi.mock("@ui/chat/ChatMessages", () => ({
               onClick={() => onDatasetProposalConfirm?.(m.id)}
             >
               Use these datasets
+            </button>
+          ) : null}
+          {m.sources ? (
+            <button type="button" onClick={() => onSourcesClick?.(m.id)}>
+              Sources
             </button>
           ) : null}
         </li>
@@ -134,11 +147,15 @@ vi.mock("../SelectedDatasetsPanel", () => ({
     datasets,
     selectedDatasetNamesMap = {},
     notice,
+    onDeselectAll,
+    onRemoveDataset,
   }: {
     selectedDatasetIds: string[];
     datasets: { id: string; name?: string; title?: string }[];
     selectedDatasetNamesMap?: Record<string, string>;
     notice?: React.ReactNode;
+    onDeselectAll?: () => void;
+    onRemoveDataset?: (id: string) => void;
   }) => (
     <>
       {/* The notice in a status region, as in the real panel; the mock
@@ -153,10 +170,20 @@ vi.mock("../SelectedDatasetsPanel", () => ({
               {selectedDatasetNamesMap[id]
                 ? ` Named: ${selectedDatasetNamesMap[id]}`
                 : null}
+              {onRemoveDataset ? (
+                <button type="button" onClick={() => onRemoveDataset(id)}>
+                  Remove {id}
+                </button>
+              ) : null}
             </li>
           );
         })}
       </ul>
+      {onDeselectAll ? (
+        <button type="button" onClick={onDeselectAll}>
+          Deselect All
+        </button>
+      ) : null}
     </>
   ),
 }));
@@ -994,4 +1021,94 @@ describe("Chat – handed-over selection", () => {
       );
     },
   );
+});
+
+describe("Chat – clearing the selection", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.matchMedia = vi.fn().mockReturnValue({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+    api.queryDatasets = vi.fn().mockReturnValue(new Promise(() => {}));
+  });
+  afterEach(() => {
+    address.params = new URLSearchParams();
+  });
+
+  const click = async (name: string) => {
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole("button", { name })[0]);
+    });
+  };
+
+  it("Deselect All empties the selection and drops the hand-over from the address, keeping the rest", async () => {
+    address.params = new URLSearchParams("datasets=ds-a,ds-b&tab=x");
+    render(<StatefulChat selectedDatasets={["ds-a", "ds-b"]} />);
+
+    await click("Deselect All");
+
+    expect(screen.queryByText(/ds-a/)).toBeNull();
+    expect(router.replace).toHaveBeenCalledExactlyOnceWith("/chat?tab=x");
+  });
+
+  it("Deselect All drops a stored hand-over reference from the address", async () => {
+    address.params = new URLSearchParams("selection=ref-1");
+    render(<StatefulChat selectedDatasets={["ds-a"]} />);
+
+    await click("Deselect All");
+
+    expect(router.replace).toHaveBeenCalledExactlyOnceWith("/chat");
+  });
+
+  it("Deselect All leaves an address without a hand-over alone", async () => {
+    render(<StatefulChat selectedDatasets={["ds-a"]} />);
+
+    await click("Deselect All");
+
+    expect(screen.queryByText(/ds-a/)).toBeNull();
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it("Deselect All clears the picked collection", async () => {
+    api.queryDatasets = vi.fn().mockResolvedValue({
+      items: [{ id: "ds-a", name: "A", permissions: ["searchdataset"] }],
+    });
+    render(<StatefulChat />);
+    await click("Pick collection");
+    await screen.findAllByText("Collection: Weather");
+
+    await click("Deselect All");
+
+    expect(screen.queryByText("Collection: Weather")).toBeNull();
+  });
+
+  it("removing the last handed-over dataset drops it from the address, but not before", async () => {
+    address.params = new URLSearchParams("datasets=ds-a,ds-b");
+    render(<StatefulChat selectedDatasets={["ds-a", "ds-b"]} />);
+
+    await click("Remove ds-a");
+    expect(router.replace).not.toHaveBeenCalled();
+
+    await click("Remove ds-b");
+    expect(router.replace).toHaveBeenCalledExactlyOnceWith("/chat");
+  });
+
+  it("offers no Deselect All in the Sources view", async () => {
+    api.persistConversation.mockResolvedValue({ id: "conv-1" });
+    api.searchCrossDataset.mockResolvedValue(crossDatasetResult);
+    render(<StatefulChat />);
+    fireEvent.change(screen.getByLabelText("Message"), {
+      target: { value: "rain" },
+    });
+    await click("Send");
+    expect(
+      screen.getAllByRole("button", { name: "Deselect All" }),
+    ).not.toHaveLength(0);
+
+    await click("Sources");
+
+    expect(screen.queryByRole("button", { name: "Deselect All" })).toBeNull();
+  });
 });
