@@ -16,7 +16,8 @@ type Download = (
   fileId: string,
   signal?: AbortSignal,
 ) => Promise<Response>;
-type Status = "idle" | "pending" | "error";
+export type OriginalDownloadStatus = "idle" | "pending" | "error";
+type Status = OriginalDownloadStatus;
 
 export function useOriginalFileDownload(
   { datasetId, fileId, filename, principalId, allowed }: DownloadTarget,

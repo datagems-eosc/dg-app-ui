@@ -6,14 +6,34 @@ import { SidebarContent } from "@ui/SidebarContent";
 import { SidebarHeader } from "@ui/SidebarHeader";
 import { Toast } from "@ui/Toast";
 import { Trash } from "lucide-react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { signOut, useSession } from "next-auth/react";
 import type React from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useCollections } from "@/contexts/CollectionsContext";
 import { useApi } from "@/hooks/useApi";
 import { logError } from "@/lib/logger";
 import CollectionSettingsModal from "../CollectionSettingsModal";
+
+// Below this width the open navigation (20rem) would take too much of the
+// content column, so it starts collapsed; the user can still open it.
+const NAVIGATION_OPEN_BY_DEFAULT_MIN_WIDTH = 1280;
+const TABLET_MIN_WIDTH = 640;
+const TABLET_MAX_WIDTH = 1024;
+const MAIN_CONTENT_ID = "main-content";
+
+type WidthRange = "mobile" | "compact" | "wide";
+
+const widthRangeOf = (width: number): WidthRange => {
+  if (width < TABLET_MIN_WIDTH) return "mobile";
+  if (width < NAVIGATION_OPEN_BY_DEFAULT_MIN_WIDTH) return "compact";
+  return "wide";
+};
+
+// The layout renders only on the client (behind the session check), so the
+// first width is measured before paint and the navigation does not flash open.
+const useIsomorphicLayoutEffect =
+  typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 interface DashboardLayoutProps {
   children: React.ReactNode;
@@ -21,8 +41,8 @@ interface DashboardLayoutProps {
 
 export default function DashboardLayout({ children }: DashboardLayoutProps) {
   const api = useApi();
-  const router = useRouter();
   const pathname = usePathname();
+  const mainRef = useRef<HTMLElement>(null);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isMobile, setIsMobile] = useState(false);
   const [isTablet, setIsTablet] = useState(false);
@@ -60,19 +80,22 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
     }
   };
 
-  // Handle mobile detection and sidebar state
-  useEffect(() => {
+  // The navigation follows the default for the width range (open only on
+  // wide screens) and keeps the user's own open/close choice until the width
+  // moves into another range.
+  const widthRangeRef = useRef<WidthRange | null>(null);
+  useIsomorphicLayoutEffect(() => {
     const handleResize = () => {
-      const mobile = window.innerWidth < 640;
-      const tablet = window.innerWidth >= 640 && window.innerWidth < 1024;
-      setIsMobile(mobile);
-      setIsTablet(tablet);
-      if (mobile) {
-        setIsSidebarOpen(false);
+      const width = window.innerWidth;
+      const range = widthRangeOf(width);
+      setIsMobile(range === "mobile");
+      setIsTablet(width >= TABLET_MIN_WIDTH && width < TABLET_MAX_WIDTH);
+      if (range !== widthRangeRef.current) {
+        widthRangeRef.current = range;
+        setIsSidebarOpen(range === "wide");
       }
     };
 
-    // Set initial state
     handleResize();
 
     window.addEventListener("resize", handleResize);
@@ -204,8 +227,26 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
       className="min-h-screen bg-gray-50 flex"
       style={{ ["--sidebar-offset" as any]: isSidebarOpen ? "20rem" : "0" }}
     >
-      {/* Sidebar */}
+      <a
+        href={`#${MAIN_CONTENT_ID}`}
+        onClick={() => {
+          // The open phone sidebar covers main content completely.
+          if (isMobile) setIsSidebarOpen(false);
+          // Let the fragment jump use main's sticky-header scroll margin.
+          mainRef.current?.focus({ preventScroll: true });
+        }}
+        className={`sr-only rounded-full border border-slate-350 bg-white text-sm font-medium text-gray-750 shadow-s3 focus-visible:not-sr-only focus-visible:fixed focus-visible:z-[60] focus-visible:inline-flex focus-visible:h-10 focus-visible:w-auto focus-visible:items-center focus-visible:px-4 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-blue-850 focus-visible:top-20 ${
+          isSidebarOpen && !isMobile
+            ? "xl:focus-visible:top-4 focus-visible:left-[calc(var(--sidebar-offset)+1rem)] md:focus-visible:left-[calc(var(--sidebar-offset)+1.5rem)]"
+            : "focus-visible:left-1/2 focus-visible:-translate-x-1/2"
+        }`}
+      >
+        Skip to main content
+      </a>
+      {/* Sidebar: while collapsed it is off screen, so nothing in it takes
+          focus or is read out. */}
       <aside
+        inert={!isSidebarOpen}
         className={`fixed top-0 left-0 z-50 bg-white border-r border-gray-200 h-screen flex flex-col transition-all duration-300 ease-in-out ${
           isSidebarOpen
             ? isMobile
@@ -241,7 +282,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
 
       {/* Main content area */}
       <div
-        className={`flex-1 transition-all duration-300 ${
+        className={`flex-1 min-w-0 transition-all duration-300 ${
           isSidebarOpen && !isMobile ? "ml-80" : "ml-0"
         }`}
       >
@@ -255,7 +296,14 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
         />
 
         {/* Main Content */}
-        <main className="bg-white min-h-[calc(100vh-56px)]">{children}</main>
+        <main
+          ref={mainRef}
+          id={MAIN_CONTENT_ID}
+          tabIndex={-1}
+          className="min-h-[calc(100vh-56px)] overflow-x-clip scroll-mt-18 bg-white focus:outline-none"
+        >
+          {children}
+        </main>
       </div>
 
       {/* Collection Settings Modal */}

@@ -36,6 +36,16 @@ $chip-sm-height: 32px;
     margin: 0;
   }
 
+  &__body {
+    display: grid;
+
+    > * {
+      grid-area: 1 / 1;
+      min-width: 0;
+      align-self: start;
+    }
+  }
+
   &__grid {
     display: grid;
     // minmax(0, 1fr) (not 1fr) so non-shrinkable card content can't widen a
@@ -129,6 +139,18 @@ $chip-sm-height: 32px;
   &__skeletonCard {
     cursor: default;
     pointer-events: none;
+
+    @media (max-width: $breakpoint-xl - 1px) {
+      &:nth-child(n + 3) {
+        display: none;
+      }
+    }
+
+    @media (max-width: $breakpoint-md - 1px) {
+      &:nth-child(n + 2) {
+        display: none;
+      }
+    }
   }
 
   &__skeletonBar {
@@ -143,7 +165,7 @@ $chip-sm-height: 32px;
   }
 
   // Two bars fill the description's two lines, so a placeholder card is as
-  // tall as a real one and nothing jumps when the answer arrives.
+  // tall as a real one.
   &__skeletonDescription {
     @include flex-column;
     gap: $spacing-xs;

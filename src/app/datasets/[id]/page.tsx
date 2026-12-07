@@ -2,7 +2,7 @@
 
 import { Button } from "@ui/Button";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import DashboardLayout from "@/components/DashboardLayout";
 import DatasetDetailsPageContent from "@/components/DatasetDetailsPage/DatasetDetailsPageContent";
 import { APP_ROUTES } from "@/config/appUrls";
@@ -51,7 +51,20 @@ export default function DatasetDetailsPage() {
   const searchParams = useSearchParams();
   const api = useApi();
   const principalId = api.datasetPermissions.scope?.principalId ?? null;
-  const { readGlobalPermissions } = api.datasetPermissions.gateway;
+  // Reload on a dataset or account change, or on Try again. Keep the current
+  // readers available without binding file selection or scroll to callbacks.
+  const getDatasetByIdRef = useRef(api.getDatasetById);
+  const readGlobalPermissionsRef = useRef(
+    api.datasetPermissions.gateway.readGlobalPermissions,
+  );
+  useEffect(() => {
+    getDatasetByIdRef.current = api.getDatasetById;
+    readGlobalPermissionsRef.current =
+      api.datasetPermissions.gateway.readGlobalPermissions;
+  }, [
+    api.getDatasetById,
+    api.datasetPermissions.gateway.readGlobalPermissions,
+  ]);
   const [read, setRead] = useState<DatasetReadState>({
     owner: null,
     status: "loading",
@@ -104,34 +117,41 @@ export default function DatasetDetailsPage() {
 
       try {
         const [apiDataset, global] = await Promise.all([
-          api.getDatasetById(datasetId, [
-            "id",
-            "code",
-            "name",
-            "headline",
-            "description",
-            "license",
-            "url",
-            "version",
-            "fieldOfScience",
-            "keywords",
-            "datePublished",
-            "collections.id",
-            "collections.code",
-            "collections.name",
-            "permissions.browseDataset",
-            "permissions.searchDataset",
-            "permissions.editDataset",
-            "permissions.downloadDatasetFile",
-            ...MANAGEMENT_PERMISSIONS.map(
-              (name) => `permissions.${name[0].toLowerCase()}${name.slice(1)}`,
-            ),
-            "language",
-            "country",
-            "citeAs",
-            "profileRaw",
-          ]),
-          readGlobalPermissions(controller.signal).catch(() => ({
+          getDatasetByIdRef.current(
+            datasetId,
+            [
+              "id",
+              "code",
+              "name",
+              "headline",
+              "description",
+              "license",
+              "url",
+              "version",
+              "fieldOfScience",
+              "keywords",
+              "datePublished",
+              "collections.id",
+              "collections.code",
+              "collections.name",
+              "permissions.browseDataset",
+              "permissions.searchDataset",
+              "permissions.editDataset",
+              "permissions.downloadDatasetFile",
+              ...MANAGEMENT_PERMISSIONS.map(
+                (name) =>
+                  `permissions.${name[0].toLowerCase()}${name.slice(1)}`,
+              ),
+              "language",
+              "country",
+              "citeAs",
+              "profileRaw",
+            ],
+            // A late 401 is replayed only for this principal, and never after
+            // the read was cancelled (a new user, dataset or unmount).
+            { signal: controller.signal, principalId },
+          ),
+          readGlobalPermissionsRef.current(controller.signal).catch(() => ({
             evidence: PERMISSIONS_FAILED,
           })),
         ]);
@@ -189,15 +209,7 @@ export default function DatasetDetailsPage() {
       isCancelled = true;
       controller.abort();
     };
-  }, [
-    attempt,
-    datasetId,
-    principalId,
-    owner,
-    api.hasToken,
-    api.getDatasetById,
-    readGlobalPermissions,
-  ]);
+  }, [attempt, datasetId, principalId, owner, api.hasToken]);
 
   const errorKind: DatasetErrorKind | null = !datasetId
     ? "missing-id"

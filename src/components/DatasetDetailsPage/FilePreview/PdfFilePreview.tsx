@@ -5,7 +5,8 @@ import "react-pdf/dist/Page/AnnotationLayer.css";
 import "react-pdf/dist/Page/TextLayer.css";
 import { Button } from "@ui/Button";
 import { Download } from "lucide-react";
-import { useCallback, useState } from "react";
+import { useRef, useState } from "react";
+import { useResize } from "@/components/ui/folding";
 import type { PdfFilePreviewData } from "@/types/filePreview";
 import FilePreviewMetadata from "./FilePreviewMetadata";
 import styles from "./PdfFilePreview.module.scss";
@@ -24,29 +25,30 @@ export default function PdfFilePreview({
   onDownload,
 }: PdfFilePreviewProps) {
   const [containerWidth, setContainerWidth] = useState<number>(600);
+  const containerRef = useRef<HTMLDivElement>(null);
 
-  const { filename, fileSize, description, keywords, fileUrl, totalPages } =
-    data;
+  const { description, keywords, fileUrl, totalPages } = data;
   // profileRaw has no page count, so prefer the count from the loaded document.
   const [numPages, setNumPages] = useState<number>(totalPages);
 
   const effectivePages = numPages || totalPages;
   const remainingPages = Math.max(0, effectivePages - PREVIEW_PAGE_LIMIT);
 
-  const containerRef = useCallback((node: HTMLDivElement | null) => {
-    if (node) {
-      const width = node.getBoundingClientRect().width;
-      setContainerWidth(width);
-    }
-  }, []);
+  useResize(
+    containerRef,
+    (node) => {
+      const { paddingLeft, paddingRight } = getComputedStyle(node);
+      const width =
+        node.clientWidth -
+        (Number.parseFloat(paddingLeft) || 0) -
+        (Number.parseFloat(paddingRight) || 0);
+      if (width > 0) setContainerWidth(width);
+    },
+    [],
+  );
 
   return (
     <div className={styles.pdfFilePreview}>
-      <div className={styles.pdfFilePreview__header}>
-        <h3 className={styles.pdfFilePreview__filename}>{filename}</h3>
-        <span className={styles.pdfFilePreview__filesize}>({fileSize})</span>
-      </div>
-
       <FilePreviewMetadata description={description} keywords={keywords} />
 
       <div

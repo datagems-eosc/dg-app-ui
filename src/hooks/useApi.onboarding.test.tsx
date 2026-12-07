@@ -190,7 +190,8 @@ describe("the onboarding binding", () => {
     expect(typeof binding.readDataset).toBe("function");
   });
 
-  it("stays the same member across renders and follows a token refresh", () => {
+  it("keeps the same binding and uses the refreshed credential for reads", async () => {
+    const { calls } = createFetch(() => json(runningProcess));
     const { result, rerender } = renderApi();
     const first = result.current.datasetOnboarding;
 
@@ -199,10 +200,11 @@ describe("the onboarding binding", () => {
 
     mockUseSession.mockReturnValue(session({ accessToken: "token-2" }));
     rerender();
-    // A new transport for the same principal: a different binding object, but
-    // the same scope, so consumers keyed on scope do not restart.
-    expect(result.current.datasetOnboarding).not.toBe(first);
-    expect(result.current.datasetOnboarding.scope).toEqual(first.scope);
+    expect(result.current.datasetOnboarding).toBe(first);
+    await first.gateway.getProcess(PROCESS);
+    expect(new Headers(calls[0].init?.headers).get("Authorization")).toBe(
+      "Bearer token-2",
+    );
   });
 
   it("refuses an operation without a resolved identity, before reaching fetch", async () => {

@@ -18,8 +18,7 @@ const ALL: Vocabulary[] = ["fieldsOfScience", "licenses"];
  */
 export function useDatasetVocabularies() {
   const { hasToken, getFieldsOfScience, getLicenses } = useApi();
-  // useApi rebuilds its calls whenever the access token is refreshed. Read
-  // the latest ones through a ref so a refresh does not load again.
+  // The retry callback reads the current vocabulary readers when invoked.
   const calls = useRef({ getFieldsOfScience, getLicenses });
   calls.current = { getFieldsOfScience, getLicenses };
   const [fieldsOfScienceCategories, setFieldsOfScienceCategories] = useState<

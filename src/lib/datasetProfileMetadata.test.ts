@@ -67,6 +67,20 @@ describe("profile formats", () => {
   });
 });
 
+it("returns metadata for labelled FileObjects without inferring content counts", () => {
+  const table = file("table", { encodingFormat: "text/sql" });
+  const sheet = file("sheet", {});
+  const raw = profile(
+    { ...table, labels: [...table.labels, "Table"] },
+    { ...sheet, labels: [...sheet.labels, "Sheet"] },
+  );
+  expect(deriveProfileMetadata(raw)).toEqual({
+    formats: ["SQL database"],
+    size: { kind: "unavailable" },
+    profiling: [],
+  });
+});
+
 it("reads file metadata without requiring a file ID", () => {
   expect(
     deriveProfileMetadata(

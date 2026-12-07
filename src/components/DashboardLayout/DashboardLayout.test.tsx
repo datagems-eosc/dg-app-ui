@@ -1,5 +1,7 @@
-import { render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { tabbableWithin } from "@/hooks/useModalFocus";
 import DashboardLayout from "./DashboardLayout";
 
 let session: { user: { name: string } } | null = { user: { name: "Test" } };
@@ -21,8 +23,25 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/browse",
 }));
 vi.mock("@ui/SidebarContent", () => ({ SidebarContent: () => null }));
-vi.mock("@ui/SidebarHeader", () => ({ SidebarHeader: () => null }));
-vi.mock("@ui/MainHeader", () => ({ MainHeader: () => null }));
+vi.mock("@ui/SidebarHeader", () => ({
+  SidebarHeader: () => <button type="button">New chat</button>,
+}));
+vi.mock("@ui/MainHeader", () => ({
+  MainHeader: ({
+    isSidebarOpen,
+    onToggleSidebar,
+  }: {
+    isSidebarOpen: boolean;
+    onToggleSidebar: () => void;
+  }) => (
+    <button
+      type="button"
+      aria-label="Navigation"
+      aria-expanded={isSidebarOpen}
+      onClick={onToggleSidebar}
+    />
+  ),
+}));
 vi.mock("../CollectionSettingsModal", () => ({ default: () => null }));
 
 describe("DashboardLayout", () => {
@@ -53,5 +72,224 @@ describe("DashboardLayout", () => {
     render(<DashboardLayout>page</DashboardLayout>);
 
     expect(collections.refreshAllCollections).not.toHaveBeenCalled();
+  });
+
+  describe("app navigation", () => {
+    const initialWidth = window.innerWidth;
+
+    const setWidth = (width: number) => {
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        writable: true,
+        value: width,
+      });
+    };
+
+    const resizeTo = (width: number) => {
+      act(() => {
+        setWidth(width);
+        window.dispatchEvent(new Event("resize"));
+      });
+    };
+
+    const navigation = () => screen.getByRole("button", { name: "Navigation" });
+
+    afterEach(() => {
+      setWidth(initialWidth);
+    });
+
+    it.each([
+      [1440, true],
+      [1280, true],
+      [1279, false],
+      [1024, false],
+      [768, false],
+      [390, false],
+    ])("at %i px starts open: %s", (width, open) => {
+      setWidth(width);
+
+      render(<DashboardLayout>page</DashboardLayout>);
+
+      expect(navigation()).toHaveAttribute("aria-expanded", String(open));
+    });
+
+    it("places the fixed skip link in the header only with wide, open navigation", () => {
+      setWidth(1024);
+      render(<DashboardLayout>page</DashboardLayout>);
+      const link = screen.getByRole("link", { name: "Skip to main content" });
+      expect(link).toHaveClass(
+        "focus-visible:fixed",
+        "focus-visible:top-20",
+        "focus-visible:left-1/2",
+      );
+
+      for (const width of [1024, 1279, 900]) {
+        resizeTo(width);
+        expect(link).toHaveClass(
+          "focus-visible:top-20",
+          "focus-visible:left-1/2",
+        );
+
+        fireEvent.click(navigation());
+        expect(link).toHaveClass(
+          "focus-visible:top-20",
+          "md:focus-visible:left-[calc(var(--sidebar-offset)+1.5rem)]",
+        );
+        fireEvent.click(navigation());
+      }
+
+      resizeTo(1280);
+      expect(link).toHaveClass(
+        "xl:focus-visible:top-4",
+        "md:focus-visible:left-[calc(var(--sidebar-offset)+1.5rem)]",
+      );
+
+      fireEvent.click(navigation());
+      expect(link).toHaveClass(
+        "focus-visible:top-20",
+        "focus-visible:left-1/2",
+      );
+      expect(link).not.toHaveClass("xl:focus-visible:top-4");
+
+      resizeTo(390);
+      fireEvent.click(navigation());
+      expect(link).toHaveClass(
+        "focus-visible:top-20",
+        "focus-visible:left-1/2",
+      );
+      expect(link).not.toHaveClass("xl:focus-visible:top-4");
+    });
+
+    it("offers the skip link as the first Tab stop before the open navigation", async () => {
+      setWidth(1440);
+      const user = userEvent.setup();
+      render(<DashboardLayout>page</DashboardLayout>);
+
+      await user.tab();
+      expect(
+        screen.getByRole("link", { name: "Skip to main content" }),
+      ).toHaveFocus();
+      await user.tab();
+      expect(screen.getByRole("button", { name: "New chat" })).toHaveFocus();
+    });
+
+    it("moves focus into main content when the skip link is activated", async () => {
+      setWidth(1440);
+      const user = userEvent.setup();
+      render(
+        <DashboardLayout>
+          <button type="button">Page action</button>
+        </DashboardLayout>,
+      );
+      const main = screen.getByRole("main");
+      const skipLink = screen.getByRole<HTMLAnchorElement>("link", {
+        name: "Skip to main content",
+      });
+      expect(document.getElementById(skipLink.hash.slice(1))).toBe(main);
+
+      await user.tab();
+      await user.keyboard("{Enter}");
+      expect(main).toHaveFocus();
+      expect(navigation()).toHaveAttribute("aria-expanded", "true");
+      await user.tab();
+      expect(screen.getByRole("button", { name: "Page action" })).toHaveFocus();
+    });
+
+    it("closes the full-screen phone navigation when skipping to main content", async () => {
+      setWidth(390);
+      const user = userEvent.setup();
+      render(<DashboardLayout>page</DashboardLayout>);
+
+      fireEvent.click(navigation());
+      expect(navigation()).toHaveAttribute("aria-expanded", "true");
+      await user.tab();
+      await user.keyboard("{Enter}");
+
+      expect(screen.getByRole("main")).toHaveFocus();
+      expect(navigation()).toHaveAttribute("aria-expanded", "false");
+    });
+
+    it("keeps a collapsed navigation out of the tab order", () => {
+      setWidth(1024);
+      const { container } = render(<DashboardLayout>page</DashboardLayout>);
+      // jsdom does not apply `inert`; the app's own tab-order helper does.
+      const tabOrder = () =>
+        tabbableWithin(container).map(
+          (element) =>
+            element.getAttribute("aria-label") ?? element.textContent,
+        );
+
+      expect(tabOrder()).toEqual(["Skip to main content", "Navigation"]);
+
+      fireEvent.click(navigation());
+      expect(tabOrder()).toEqual([
+        "Skip to main content",
+        "New chat",
+        "Navigation",
+      ]);
+
+      fireEvent.click(navigation());
+      expect(tabOrder()).toEqual(["Skip to main content", "Navigation"]);
+    });
+
+    it("keeps the user's choice while the width stays in the same range", () => {
+      setWidth(768);
+      render(<DashboardLayout>page</DashboardLayout>);
+
+      fireEvent.click(navigation());
+      resizeTo(800);
+
+      expect(navigation()).toHaveAttribute("aria-expanded", "true");
+
+      resizeTo(1440);
+      fireEvent.click(navigation());
+      resizeTo(1500);
+
+      expect(navigation()).toHaveAttribute("aria-expanded", "false");
+    });
+
+    it("keeps the navigation open on a phone while the keyboard resizes the window", () => {
+      setWidth(390);
+      render(<DashboardLayout>page</DashboardLayout>);
+
+      fireEvent.click(navigation());
+      resizeTo(389);
+
+      expect(navigation()).toHaveAttribute("aria-expanded", "true");
+    });
+
+    it("returns to the default for the new width when the width crosses a breakpoint", () => {
+      setWidth(1440);
+      render(<DashboardLayout>page</DashboardLayout>);
+
+      resizeTo(1024);
+      expect(navigation()).toHaveAttribute("aria-expanded", "false");
+
+      fireEvent.click(navigation());
+      resizeTo(390);
+      expect(navigation()).toHaveAttribute("aria-expanded", "false");
+
+      resizeTo(1440);
+      expect(navigation()).toHaveAttribute("aria-expanded", "true");
+    });
+  });
+
+  it("lets the page column shrink so wide page content cannot widen the window", () => {
+    render(
+      <DashboardLayout>
+        <div data-testid="page" />
+      </DashboardLayout>,
+    );
+
+    const main = screen.getByRole("main");
+    const column = main.parentElement as HTMLElement;
+
+    expect(main).toContainElement(screen.getByTestId("page"));
+    // The column is the flex item next to the fixed navigation. A flex item
+    // defaults to `min-width: auto`, which lets a wide table or PDF stretch it
+    // and the whole page past the viewport (UI 374).
+    expect(column.parentElement).toHaveClass("flex");
+    expect(column).toHaveClass("flex-1", "min-w-0");
+    expect(main).toHaveClass("overflow-x-clip");
   });
 });

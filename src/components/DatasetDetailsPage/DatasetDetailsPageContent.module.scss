@@ -12,6 +12,11 @@
     @media (max-width: $breakpoint-md - 1px) {
       padding: $spacing-xl $spacing-lg;
     }
+
+    // The phone design starts the page 16 px below the header.
+    @media (max-width: $breakpoint-sm - 1px) {
+      padding-top: $spacing-lg;
+    }
   }
 
   &__wrapper {
@@ -46,6 +51,10 @@
   &__backButton {
     @include button-base;
 
+    @media (width < $breakpoint-lg) {
+      min-height: 44px;
+    }
+
     @media (max-width: $breakpoint-sm - 1px) {
       width: 100%;
       justify-content: center;
@@ -54,113 +63,5 @@
 
   &__backIcon {
     @include icon-base;
-  }
-
-  &__actionButtons {
-    @include flex-center;
-    gap: $spacing-sm;
-    flex-wrap: wrap;
-
-    @media (max-width: $breakpoint-sm - 1px) {
-      width: 100%;
-      justify-content: stretch;
-
-      > * {
-        flex: 1;
-        min-width: 0;
-      }
-    }
-  }
-
-  &__statusText {
-    @include section-content;
-  }
-
-  &__downloadError {
-    @include section-content;
-    color: $color-error;
-  }
-
-  &__previewState {
-    @include flex-column;
-    gap: $spacing-md;
-    padding: $spacing-lg;
-  }
-
-  &__previewTitle {
-    @include section-title;
-    overflow-wrap: anywhere;
-  }
-
-  &__previewMeta {
-    @include text-xs;
-    @include text-secondary;
-  }
-
-  &__sectionTitle {
-    @include text-2xl;
-    @include text-primary;
-    margin-bottom: $spacing-2xl;
-
-    @media (max-width: $breakpoint-md - 1px) {
-      font-size: $font-size-xl;
-      margin-bottom: $spacing-xl;
-    }
-  }
-
-  &__row {
-    display: flex;
-    gap: $spacing-2xl;
-    align-items: flex-start;
-    margin-bottom: $spacing-3xl;
-
-    @media (max-width: $breakpoint-lg - 1px) {
-      flex-direction: column;
-      margin-bottom: $spacing-2xl;
-    }
-
-    @media (max-width: $breakpoint-md - 1px) {
-      margin-bottom: $spacing-xl;
-    }
-
-    &:last-child {
-      margin-bottom: 0;
-    }
-  }
-
-  &__rowLeft {
-    flex: 1;
-    @include flex-column;
-    gap: 0;
-    min-width: 0;
-
-    @media (max-width: $breakpoint-lg - 1px) {
-      width: 100%;
-    }
-  }
-
-  &__rowRight {
-    width: 330px;
-    flex-shrink: 0;
-    @include flex-column;
-    gap: 0;
-
-    @media (max-width: $breakpoint-lg - 1px) {
-      width: 100%;
-    }
-  }
-
-  &__sections {
-    @include flex-column;
-    gap: $spacing-2xl;
-    background: $color-background;
-    @include border-base;
-    @include border-radius-lg;
-    padding: $spacing-xl;
-
-    @media (max-width: $breakpoint-md - 1px) {
-      gap: $spacing-xl;
-      padding: $spacing-lg;
-    }
   }
 }
