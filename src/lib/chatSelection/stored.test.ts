@@ -61,6 +61,16 @@ describe("reopenedSelectionIds", () => {
     ).resolves.toEqual([]);
   });
 
+  it("adds stored results without own grant when the user may search globally", async () => {
+    const api = gatewayWith({ id: B }, { id: C, permissions: [] });
+
+    await expect(
+      reopenedSelectionIds(api, [A], results(stored(B), stored(C), stored(D)), [
+        "SearchDataset",
+      ]),
+    ).resolves.toEqual([A, B, C]);
+  });
+
   it("keeps only the conversation's own datasets when the lookup fails", async () => {
     const api = { queryDatasets: vi.fn().mockRejectedValue(new Error("502")) };
 

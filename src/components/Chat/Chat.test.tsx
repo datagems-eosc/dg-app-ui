@@ -17,6 +17,7 @@ const api: Record<string, unknown> & {
   searchInDataExplore: ReturnType<typeof vi.fn>;
 } = {
   hasToken: true,
+  sessionPrincipalId: null,
   persistConversation: vi.fn(),
   searchCrossDataset: vi.fn(),
   searchInDataExplore: vi.fn(),
@@ -159,6 +160,7 @@ vi.mock("../SelectedDatasetsPanel", () => ({
 }));
 vi.mock("../AddDatasetsModal", () => ({ default: () => null }));
 
+import { forgetGlobalPermissions } from "@/lib/chatSelection/globalPermissions";
 import { handoffStore } from "@/lib/intentRouting/handoffStore";
 import Chat from "./Chat";
 
@@ -278,6 +280,38 @@ describe("Chat – first question without datasets", () => {
     expect(screen.queryByText("Proposed: Browse only")).toBeNull();
     expect(screen.queryByText("Proposed: No grant data")).toBeNull();
     expect(onSelectedDatasetsChange).toHaveBeenLastCalledWith(["ds-1"]);
+  });
+
+  it("proposes datasets without own grant when the user may search globally", async () => {
+    forgetGlobalPermissions();
+    api.sessionPrincipalId = "user-1";
+    api.getPrincipalPermissions = vi.fn().mockResolvedValue(["SearchDataset"]);
+    api.searchCrossDataset.mockResolvedValue({
+      result: [
+        { dataset: { id: "ds-none", name: "No grant data" } },
+        {
+          dataset: {
+            id: "ds-browse",
+            name: "Browse only",
+            permissions: ["browsedataset"],
+          },
+        },
+      ],
+    });
+    const onSelectedDatasetsChange = vi.fn();
+    try {
+      renderChat({ onSelectedDatasetsChange });
+      await ask();
+
+      expect(await screen.findByText("Proposed: No grant data")).toBeVisible();
+      expect(screen.getByText("Proposed: Browse only")).toBeVisible();
+      expect(onSelectedDatasetsChange).toHaveBeenLastCalledWith([
+        "ds-none",
+        "ds-browse",
+      ]);
+    } finally {
+      api.sessionPrincipalId = null;
+    }
   });
 
   it("says no datasets were found when none of them may be searched", async () => {

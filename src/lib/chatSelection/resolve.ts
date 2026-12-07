@@ -3,7 +3,7 @@
  * Chat keeps, their names, and the notices for what it could not keep.
  */
 
-import { canChatWithDataset } from "./permission";
+import { canChatWithDataset, type GlobalPermissions } from "./permission";
 
 /** Notice under the Selected Datasets header (placeholder wording, HI-06). */
 export function droppedDatasetsNotice(count: number): string {
@@ -40,6 +40,7 @@ export interface ResolvedHandover {
 export function resolveHandover(
   handedOver: readonly string[],
   returned: readonly HandoverDataset[],
+  globalPermissions?: GlobalPermissions,
 ): ResolvedHandover {
   const byId = new Map<string, HandoverDataset>();
   for (const dataset of returned) {
@@ -51,7 +52,7 @@ export function resolveHandover(
   const names: Record<string, string> = {};
   for (const id of handedOver) {
     const dataset = byId.get(id.toLowerCase());
-    if (!dataset || !canChatWithDataset(dataset)) continue;
+    if (!dataset || !canChatWithDataset(dataset, globalPermissions)) continue;
     ids.push(id);
     if (dataset.name) names[id] = dataset.name;
   }

@@ -1,12 +1,20 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { forgetGlobalPermissions } from "@/lib/chatSelection/globalPermissions";
 import { CHAT_SELECT_DISABLED_REASON } from "@/lib/chatSelection/permission";
 import Browse from "./Browse";
+
+const principal = vi.hoisted(() => ({
+  id: null as string | null,
+  getPrincipalPermissions: vi.fn(),
+}));
 
 vi.mock("@/hooks/useApi", () => ({
   useApi: () => ({
     hasToken: false,
+    sessionPrincipalId: principal.id,
+    getPrincipalPermissions: principal.getPrincipalPermissions,
     getCollectionGrants: vi.fn(),
     getFieldsOfScience: vi.fn(),
     getLicenses: vi.fn(),
@@ -69,6 +77,8 @@ describe("Browse – Select for chat follows the search grant", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    forgetGlobalPermissions();
+    principal.id = null;
   });
 
   const renderBrowse = (selected: string[] = []) =>
@@ -112,5 +122,52 @@ describe("Browse – Select for chat follows the search grant", () => {
     await userEvent.click(screen.getByRole("button", { name: "Select All" }));
 
     expect(onChange).toHaveBeenLastCalledWith(["a", "d"]);
+  });
+
+  describe("with a global search permission", () => {
+    beforeEach(() => {
+      principal.id = "user-1";
+      principal.getPrincipalPermissions.mockResolvedValue(["SearchDataset"]);
+    });
+
+    it("enables Select for datasets without own search grant", async () => {
+      renderBrowse();
+
+      for (const title of ["Census", "Soil"]) {
+        await waitFor(() =>
+          expect(
+            within(cardOf(title)).getByRole("button", { name: "Select" }),
+          ).toBeEnabled(),
+        );
+      }
+    });
+
+    it("selects all listed datasets", async () => {
+      renderBrowse(["a"]);
+      await waitFor(() =>
+        expect(
+          within(cardOf("Soil")).getByRole("button", { name: "Select" }),
+        ).toBeEnabled(),
+      );
+
+      await userEvent.click(
+        screen.getByRole("button", { name: "Selected dataset actions" }),
+      );
+      await userEvent.click(screen.getByRole("button", { name: "Select All" }));
+
+      expect(onChange).toHaveBeenLastCalledWith(["a", "b", "c", "d"]);
+    });
+
+    it("keeps the per-dataset check when the global permissions fail", async () => {
+      principal.getPrincipalPermissions.mockRejectedValue(new Error("down"));
+      renderBrowse();
+      await waitFor(() =>
+        expect(principal.getPrincipalPermissions).toHaveBeenCalled(),
+      );
+
+      expect(
+        within(cardOf("Soil")).getByRole("button", { name: "Select" }),
+      ).toBeDisabled();
+    });
   });
 });

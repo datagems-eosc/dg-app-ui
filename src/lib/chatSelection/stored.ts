@@ -5,6 +5,7 @@
 
 import { queryDatasetsByIds } from "@/lib/datasetLookup";
 import { logWarn } from "@/lib/logger";
+import type { GlobalPermissions } from "./permission";
 import {
   HANDOVER_DATASET_FIELDS,
   type HandoverDataset,
@@ -50,6 +51,7 @@ export async function reopenedSelectionIds(
   api: DatasetQueryApi,
   known: readonly string[],
   messages: readonly StoredMessage[],
+  globalPermissions?: GlobalPermissions,
 ): Promise<string[]> {
   const candidates = storedResultIds(known, messages);
   if (candidates.length === 0) return [...known];
@@ -59,7 +61,10 @@ export async function reopenedSelectionIds(
       candidates,
       HANDOVER_DATASET_FIELDS,
     );
-    return [...known, ...resolveHandover(candidates, items).ids];
+    return [
+      ...known,
+      ...resolveHandover(candidates, items, globalPermissions).ids,
+    ];
   } catch {
     logWarn("Stored discovery results could not be checked", {
       count: candidates.length,

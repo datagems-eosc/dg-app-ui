@@ -27,4 +27,25 @@ describe("canChatWithDataset", () => {
   ])("refuses %s (fail closed)", (_label, permissions) => {
     expect(canChatWithDataset(dataset(permissions))).toBe(false);
   });
+
+  describe("with the user's global permissions", () => {
+    it.each([
+      ["Pascal case", ["CreateCollection", "SearchDataset"]],
+      ["lower case", ["searchdataset"]],
+      ["upper case", ["SEARCHDATASET"]],
+    ])("allows a dataset without own grant (%s)", (_label, global) => {
+      expect(canChatWithDataset(dataset(undefined), global)).toBe(true);
+      expect(canChatWithDataset(dataset(["browsedataset"]), global)).toBe(true);
+    });
+
+    it.each([
+      ["unavailable", null],
+      ["not loaded", undefined],
+      ["empty", []],
+      ["without SearchDataset", ["BrowseDataset", "PowerSearchDataset"]],
+    ])("falls back to the dataset's own grant when %s", (_label, global) => {
+      expect(canChatWithDataset(dataset(undefined), global)).toBe(false);
+      expect(canChatWithDataset(dataset(["searchdataset"]), global)).toBe(true);
+    });
+  });
 });

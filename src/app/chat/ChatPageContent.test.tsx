@@ -1,6 +1,6 @@
 import { act, render, waitFor } from "@testing-library/react";
 import type React from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GatewayError, GatewayErrorKind } from "@/lib/gatewayError";
 
 let params: Record<string, string> = {};
@@ -8,6 +8,8 @@ let searchParams = new URLSearchParams();
 const chatProps = vi.fn();
 const api = {
   hasToken: false,
+  sessionPrincipalId: null as string | null,
+  getPrincipalPermissions: vi.fn(),
   queryDatasets: vi.fn().mockResolvedValue({ items: [] }),
   getConversation: vi.fn().mockResolvedValue({}),
   queryMessages: vi.fn().mockResolvedValue({ items: [] }),
@@ -35,6 +37,7 @@ vi.mock("@/components/ProtectedPage", () => ({
   ),
 }));
 
+import { forgetGlobalPermissions } from "@/lib/chatSelection/globalPermissions";
 import { handoffStore } from "@/lib/intentRouting/handoffStore";
 import { ChatPageContent } from "./ChatPageContent";
 
@@ -518,5 +521,86 @@ describe("ChatPageContent – dataset hand-over", () => {
     expect(lastChatProps().selectedDatasets).toEqual([]);
     expect(lastChatProps().selectionNotice).toBeUndefined();
     expect(lastChatProps().isSelectionLoading).toBe(false);
+  });
+});
+
+describe("ChatPageContent – global search permission", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    forgetGlobalPermissions();
+    params = {};
+    searchParams = new URLSearchParams();
+    api.hasToken = true;
+    api.sessionPrincipalId = "user-1";
+    api.getPrincipalPermissions.mockResolvedValue(["SearchDataset"]);
+    api.queryDatasets.mockResolvedValue({
+      items: [{ id: NO_PERMISSIONS, name: "Soil" }],
+    });
+  });
+
+  afterEach(() => {
+    api.sessionPrincipalId = null;
+  });
+
+  it("keeps a handed-over dataset without own grant", async () => {
+    searchParams = new URLSearchParams({
+      datasets: `${NO_PERMISSIONS},${UNKNOWN}`,
+    });
+    render(<ChatPageContent />);
+
+    await waitFor(() =>
+      expect(lastChatProps().selectedDatasets).toEqual([NO_PERMISSIONS]),
+    );
+    expect(lastChatProps().selectedDatasetNames).toEqual({
+      [NO_PERMISSIONS]: "Soil",
+    });
+  });
+
+  it("keeps the hand-over loading until the global permissions answer", async () => {
+    let answer: (permissions: string[]) => void = () => {};
+    api.getPrincipalPermissions.mockReturnValue(
+      new Promise<string[]>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    searchParams = new URLSearchParams({ datasets: NO_PERMISSIONS });
+    render(<ChatPageContent />);
+
+    await waitFor(() => expect(api.queryDatasets).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(lastChatProps().selectedDatasets).toEqual([]);
+    expect(lastChatProps().isSelectionLoading).toBe(true);
+    expect(lastChatProps().selectionNotice).toBeUndefined();
+
+    await act(async () => answer(["SearchDataset"]));
+    await waitFor(() =>
+      expect(lastChatProps().selectedDatasets).toEqual([NO_PERMISSIONS]),
+    );
+    expect(lastChatProps().isSelectionLoading).toBe(false);
+  });
+
+  it("falls back to the dataset's own grant when the global permissions fail", async () => {
+    api.getPrincipalPermissions.mockRejectedValue(new Error("down"));
+    searchParams = new URLSearchParams({ datasets: NO_PERMISSIONS });
+    render(<ChatPageContent />);
+
+    await waitFor(() => expect(lastChatProps().isSelectionLoading).toBe(false));
+    expect(lastChatProps().selectedDatasets).toEqual([]);
+    expect(lastChatProps().selectionNotice).toMatch(/1 dataset was removed/);
+  });
+
+  it("reselects stored discovery results without own grant in a reopened conversation", async () => {
+    api.getConversation.mockResolvedValue({
+      datasets: [],
+      messages: [
+        { kind: 1, data: { payload: [{ dataset: { id: NO_PERMISSIONS } }] } },
+      ],
+    });
+    params = { conversationId: "conv-3" };
+    render(<ChatPageContent />);
+
+    await waitFor(() =>
+      expect(lastChatProps().selectedDatasets).toEqual([NO_PERMISSIONS]),
+    );
   });
 });

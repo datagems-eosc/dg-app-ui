@@ -19,6 +19,7 @@ import { useCollections } from "@/contexts/CollectionsContext";
 import { useApi } from "@/hooks/useApi";
 import { useDatasetDetails } from "@/hooks/useDatasetDetails";
 import { ApiErrorMessage } from "@/lib/apiErrors";
+import { loadGlobalPermissions } from "@/lib/chatSelection/globalPermissions";
 import { canChatWithDataset } from "@/lib/chatSelection/permission";
 import { handoffStore } from "@/lib/intentRouting/handoffStore";
 import { logError } from "@/lib/logger";
@@ -720,15 +721,22 @@ export default function Chat({
           query: text,
           resultCount: 100,
         };
-        const data = await api.searchCrossDataset(payload);
+        const [data, globalPermissions] = await Promise.all([
+          api.searchCrossDataset(payload),
+          loadGlobalPermissions(api, api.sessionPrincipalId),
+        ]);
         // Discovery filters by browse only; chat needs search, so keep the
-        // datasets whose own grant allows it (fail closed, as Select does).
+        // datasets the user may search, globally or through their own grant
+        // (fail closed, as Select does).
         const results = (
           Array.isArray(data.result)
             ? (data.result as CrossDatasetSearchResult[])
             : []
         ).filter((item) =>
-          canChatWithDataset({ permissions: item.dataset?.permissions }),
+          canChatWithDataset(
+            { permissions: item.dataset?.permissions },
+            globalPermissions,
+          ),
         );
         if (results.length > 0) {
           newSelectedDatasets = results

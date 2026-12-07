@@ -34,6 +34,20 @@ describe("resolveHandover", () => {
     });
   });
 
+  it("keeps a returned dataset without own grant when the user may search globally, but not a missing one", () => {
+    const resolved = resolveHandover(
+      [A, B],
+      [{ id: A, name: "Air quality" }],
+      ["SearchDataset"],
+    );
+
+    expect(resolved).toEqual({
+      ids: [A],
+      names: { [A]: "Air quality" },
+      dropped: 1,
+    });
+  });
+
   it("matches IDs whatever their letter case", () => {
     const resolved = resolveHandover(
       [A.toUpperCase()],

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useApi } from "@/hooks/useApi";
+import { loadGlobalPermissions } from "@/lib/chatSelection/globalPermissions";
 import {
   readChatSelection,
   type SearchParamsLike,
@@ -71,15 +72,20 @@ export function useHandedOverSelection(
     if (!key || !api.hasToken) return;
     const ids = key.split(",");
     let cancelled = false;
-    queryDatasetsByIds<HandoverDataset>(
-      apiRef.current,
-      ids,
-      HANDOVER_DATASET_FIELDS,
-    )
-      .then((items) => {
+    // Decided only once the user's global permissions have answered too, so
+    // a dataset searchable through them is not dropped while they load (D9).
+    Promise.all([
+      queryDatasetsByIds<HandoverDataset>(
+        apiRef.current,
+        ids,
+        HANDOVER_DATASET_FIELDS,
+      ),
+      loadGlobalPermissions(apiRef.current, apiRef.current.sessionPrincipalId),
+    ])
+      .then(([items, globalPermissions]) => {
         if (cancelled) return;
         // resolveHandover keeps the handed-over order, not the Gateway's.
-        const resolved = resolveHandover(ids, items);
+        const resolved = resolveHandover(ids, items, globalPermissions);
         answeredKeyRef.current = key;
         setResult({
           key,

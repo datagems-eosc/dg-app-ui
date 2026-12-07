@@ -823,6 +823,27 @@ export function useApi() {
     return Array.isArray(data) ? data : [];
   }, [makeRequest]);
 
+  /**
+   * The caller's global permissions (`/principal/me`), e.g. `SearchDataset`.
+   * Only `permissions` is requested; deferred (context-dependent) permissions
+   * are not read.
+   */
+  const getPrincipalPermissions = useCallback(async (): Promise<string[]> => {
+    logApiRequest("getPrincipalPermissions", { endpoint: "/principal/me" });
+    const response = await makeRequest("/principal/me?f=permissions", {
+      method: "GET",
+    });
+    if (!response.ok) {
+      throw await failedRequest("getPrincipalPermissions", response);
+    }
+    const data = await response.json();
+    const permissions: unknown[] = Array.isArray(data?.permissions)
+      ? data.permissions
+      : [];
+    logApiResponse("getPrincipalPermissions", { count: permissions.length });
+    return permissions.filter((p): p is string => typeof p === "string");
+  }, [makeRequest]);
+
   const grantCollectionPermission = useCallback(
     async (
       userId: string,
@@ -1893,6 +1914,7 @@ export function useApi() {
     grantCollectionPermission,
     deleteCollection,
     getCurrentUserContextGrants,
+    getPrincipalPermissions,
     getUserDatasetGrants,
     getGroupDatasetGrants,
     getUserCollectionGrants,

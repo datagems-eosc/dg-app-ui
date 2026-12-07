@@ -7,6 +7,7 @@ import DashboardLayout from "@/components/DashboardLayout";
 import ProtectedPage from "@/components/ProtectedPage";
 import { useApi } from "@/hooks/useApi";
 import { useHandedOverSelection } from "@/hooks/useHandedOverSelection";
+import { loadGlobalPermissions } from "@/lib/chatSelection/globalPermissions";
 import { reopenedSelectionIds } from "@/lib/chatSelection/stored";
 import { handoffStore } from "@/lib/intentRouting/handoffStore";
 import { logError } from "@/lib/logger";
@@ -146,6 +147,7 @@ export function ChatPageContent({
               api,
               datasetIds,
               Array.isArray(data.messages) ? data.messages : [],
+              await loadGlobalPermissions(api, api.sessionPrincipalId),
             )),
         );
       };
