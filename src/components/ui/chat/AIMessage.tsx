@@ -14,6 +14,9 @@ interface AIMessageProps {
   onSourcesClick?: () => void;
   onRecommendationClick?: (recommendation: string) => void;
   onDatasetProposalConfirm?: () => void;
+  onDatasetProposalReselect?: () => void;
+  /** Datasets in the chat selection now; the proposal button follows it. */
+  selectedCount?: number;
   isLastAIMessage?: boolean;
 }
 
@@ -22,6 +25,8 @@ export function AIMessage({
   onSourcesClick,
   onRecommendationClick,
   onDatasetProposalConfirm,
+  onDatasetProposalReselect,
+  selectedCount,
   isLastAIMessage = false,
 }: AIMessageProps) {
   const questionRecommendationEnabled = useFeatureFlag(
@@ -43,7 +48,9 @@ export function AIMessage({
       message.datasetProposal.length > 0 ? (
         <DatasetProposalBlock
           datasets={message.datasetProposal}
+          selectedCount={selectedCount}
           onConfirm={onDatasetProposalConfirm ?? (() => {})}
+          onReselect={onDatasetProposalReselect}
           isSubmitting={message.datasetProposalSubmitting}
           isResolved={message.datasetProposalResolved}
         />

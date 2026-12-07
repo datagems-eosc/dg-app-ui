@@ -315,6 +315,18 @@ export default function Chat({
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
+  // Show the Selected Datasets panel (not Sources), sliding in if closed.
+  const openSelectionPanel = useCallback(() => {
+    setIsSourcesPanel(false);
+    if (showSelectedPanel) return;
+    setShowSelectedPanel(true);
+    setIsPanelAnimating(true);
+    setTimeout(() => setIsPanelAnimating(false), 50);
+    if (isTablet) {
+      window.dispatchEvent(new CustomEvent("requestCloseSidebarForTablet"));
+    }
+  }, [showSelectedPanel, isTablet]);
+
   // Only the latest collection pick applies; the question box waits for it.
   const collectionPickRef = useRef(0);
   const [isCollectionLoading, setIsCollectionLoading] = useState(false);
@@ -359,23 +371,13 @@ export default function Chat({
       );
       onSelectedDatasetsChange(ids);
 
-      // Open the selected datasets panel if it's not already open
-      if (ids.length > 0 && !showSelectedPanel) {
-        setShowSelectedPanel(true);
-        setIsSourcesPanel(false);
-        setIsPanelAnimating(true);
-        setTimeout(() => setIsPanelAnimating(false), 50);
-        if (isTablet) {
-          window.dispatchEvent(new CustomEvent("requestCloseSidebarForTablet"));
-        }
-      }
+      if (ids.length > 0) openSelectionPanel();
     },
     [
       selectedDatasets,
       api,
       onSelectedDatasetsChange,
-      showSelectedPanel,
-      isTablet,
+      openSelectionPanel,
       raiseNotice,
     ],
   );
@@ -1031,7 +1033,9 @@ export default function Chat({
       return;
     }
 
-    const datasetIds = proposalMessage.datasetProposal.map((d) => d.id);
+    // The button answers from the chat selection as it is now (D14); the
+    // proposal only offered a starting point.
+    const datasetIds = [...selectedDatasets];
 
     if (!conversationId || datasetIds.length === 0) {
       setError("Conversation or dataset context is missing.");
@@ -1108,6 +1112,21 @@ export default function Chat({
       setIsLoading(false);
       setIsGeneratingAIResponse(false);
     }
+  };
+
+  // With nothing selected, the proposal button puts its datasets back,
+  // named, without answering (D14). They were filtered for search already.
+  const handleDatasetProposalReselect = (proposalMessageId: string) => {
+    const proposal = messages.find(
+      (m) => m.id === proposalMessageId,
+    )?.datasetProposal;
+    if (!proposal || proposal.length === 0) return;
+    setSelectedCollection(null);
+    setSelectedDatasetNamesMap(
+      Object.fromEntries(proposal.map((d) => [d.id, d.title])),
+    );
+    onSelectedDatasetsChange(proposal.map((d) => d.id));
+    openSelectionPanel();
   };
 
   const fetchRecommendationsForMessage = async (
@@ -1263,6 +1282,8 @@ export default function Chat({
                   onSourcesClick={handleSourcesClick}
                   onRecommendationClick={handleRecommendationClick}
                   onDatasetProposalConfirm={handleDatasetProposalConfirm}
+                  onDatasetProposalReselect={handleDatasetProposalReselect}
+                  selectedCount={selectedDatasets.length}
                   showSelectedPanel={showSelectedPanel}
                 />
               </div>

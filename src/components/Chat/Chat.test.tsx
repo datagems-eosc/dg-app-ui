@@ -90,6 +90,8 @@ vi.mock("@ui/chat/ChatMessages", () => ({
     messages,
     pendingStep,
     onDatasetProposalConfirm,
+    onDatasetProposalReselect,
+    selectedCount,
     onSourcesClick,
   }: {
     messages: {
@@ -101,9 +103,12 @@ vi.mock("@ui/chat/ChatMessages", () => ({
     }[];
     pendingStep?: string;
     onDatasetProposalConfirm?: (id: string) => void;
+    onDatasetProposalReselect?: (id: string) => void;
+    selectedCount?: number;
     onSourcesClick?: (id: string) => void;
   }) => (
     <ul>
+      <li>Selected count: {selectedCount}</li>
       {messages.map((m) => (
         <li key={m.id}>
           {m.content}
@@ -120,6 +125,14 @@ vi.mock("@ui/chat/ChatMessages", () => ({
               onClick={() => onDatasetProposalConfirm?.(m.id)}
             >
               Use these datasets
+            </button>
+          ) : null}
+          {m.datasetProposal ? (
+            <button
+              type="button"
+              onClick={() => onDatasetProposalReselect?.(m.id)}
+            >
+              Put proposal back
             </button>
           ) : null}
           {m.sources ? (
@@ -529,7 +542,11 @@ describe("Chat – working status", () => {
   it("answers from the offered datasets once the user confirms them", async () => {
     const answer = pending();
     api.searchInDataExplore.mockReturnValue(answer.promise);
-    renderChat({ conversationId: "conv-1", initialMessages: proposalHistory });
+    renderChat({
+      selectedDatasets: ["ds-1"],
+      conversationId: "conv-1",
+      initialMessages: proposalHistory,
+    });
     const confirm = await screen.findByRole("button", {
       name: "Use these datasets",
     });
@@ -576,7 +593,11 @@ describe("Chat – working status", () => {
   it("removes the working status when answering from confirmed datasets fails", async () => {
     const answer = pending();
     api.searchInDataExplore.mockReturnValue(answer.promise);
-    renderChat({ conversationId: "conv-1", initialMessages: proposalHistory });
+    renderChat({
+      selectedDatasets: ["ds-1"],
+      conversationId: "conv-1",
+      initialMessages: proposalHistory,
+    });
     const confirm = await screen.findByRole("button", {
       name: "Use these datasets",
     });
@@ -1110,5 +1131,99 @@ describe("Chat – clearing the selection", () => {
     await click("Sources");
 
     expect(screen.queryByRole("button", { name: "Deselect All" })).toBeNull();
+  });
+});
+
+describe("Chat – proposal follows the selection", () => {
+  const proposalHistory = [
+    {
+      kind: 0,
+      data: { payload: { query: "average rainfall in Basel" } },
+      createdAt: "2026-11-20T10:00:00Z",
+    },
+    {
+      kind: 1,
+      data: {
+        payload: [
+          { dataset: { id: "ds-1", name: "Basel weather" } },
+          { dataset: { id: "ds-2", name: "Basel rain" } },
+        ],
+      },
+      createdAt: "2026-11-20T10:00:01Z",
+    },
+  ] as unknown as React.ComponentProps<typeof Chat>["initialMessages"];
+
+  const width = window.innerWidth;
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.matchMedia = vi.fn().mockReturnValue({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+    api.queryDatasets = vi.fn().mockReturnValue(new Promise(() => {}));
+    api.searchInDataExplore.mockReturnValue(new Promise(() => {}));
+  });
+  afterEach(() => {
+    window.innerWidth = width;
+  });
+
+  const click = async (name: string) => {
+    await act(async () => {
+      fireEvent.click(await screen.findByRole("button", { name }));
+    });
+  };
+
+  it("tells the proposal how many datasets are selected", async () => {
+    render(
+      <StatefulChat
+        selectedDatasets={["ds-9"]}
+        conversationId="conv-1"
+        initialMessages={proposalHistory}
+      />,
+    );
+
+    expect(await screen.findByText("Selected count: 1")).toBeInTheDocument();
+  });
+
+  it("answers from the current selection, not the proposal", async () => {
+    render(
+      <StatefulChat
+        selectedDatasets={["ds-9"]}
+        conversationId="conv-1"
+        initialMessages={proposalHistory}
+      />,
+    );
+
+    await click("Use these datasets");
+
+    expect(api.searchInDataExplore).toHaveBeenCalledOnce();
+    expect(api.searchInDataExplore.mock.calls[0][0].datasetIds).toEqual([
+      "ds-9",
+    ]);
+  });
+
+  it("puts the proposal's datasets back, named, and opens the panel without answering", async () => {
+    window.innerWidth = 800;
+    render(
+      <StatefulChat
+        selectedDatasets={[]}
+        conversationId="conv-1"
+        initialMessages={proposalHistory}
+      />,
+    );
+    expect(
+      screen.queryByRole("list", { name: "Selected datasets panel" }),
+    ).toBeNull();
+
+    await click("Put proposal back");
+
+    expect(screen.getByText("Selected count: 2")).toBeInTheDocument();
+    const panel = screen.getAllByRole("list", {
+      name: "Selected datasets panel",
+    })[0];
+    expect(panel).toHaveTextContent("ds-1 Named: Basel weather");
+    expect(panel).toHaveTextContent("ds-2 Named: Basel rain");
+    expect(api.searchInDataExplore).not.toHaveBeenCalled();
   });
 });

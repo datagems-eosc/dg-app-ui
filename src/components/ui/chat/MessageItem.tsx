@@ -9,6 +9,8 @@ interface MessageItemProps {
   onSourcesClick?: (messageId: string) => void;
   onRecommendationClick?: (recommendation: string) => void;
   onDatasetProposalConfirm?: (messageId: string) => void;
+  onDatasetProposalReselect?: (messageId: string) => void;
+  selectedCount?: number;
   isLastAIMessage?: boolean;
 }
 
@@ -17,6 +19,8 @@ export default function MessageItem({
   onSourcesClick,
   onRecommendationClick,
   onDatasetProposalConfirm,
+  onDatasetProposalReselect,
+  selectedCount,
   isLastAIMessage = false,
 }: MessageItemProps) {
   return (
@@ -31,6 +35,10 @@ export default function MessageItem({
           onDatasetProposalConfirm={() =>
             onDatasetProposalConfirm?.(message.id)
           }
+          onDatasetProposalReselect={() =>
+            onDatasetProposalReselect?.(message.id)
+          }
+          selectedCount={selectedCount}
           isLastAIMessage={isLastAIMessage}
         />
       )}

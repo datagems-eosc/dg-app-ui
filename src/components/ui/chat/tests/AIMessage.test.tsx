@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Message } from "@/types/chat";
 import { AIMessage } from "../AIMessage";
 
@@ -142,6 +142,56 @@ describe("AIMessage", () => {
     expect(
       screen.queryByRole("button", { name: /sources?$/i }),
     ).not.toBeInTheDocument();
+  });
+
+  describe("dataset proposal follows the chat selection", () => {
+    const proposal: Message = {
+      ...defaultMessage,
+      datasetProposal: [
+        { id: "d1", title: "Rainfall" },
+        { id: "d2", title: "Stations" },
+      ],
+    };
+
+    afterEach(() => {
+      flags.datasetRecommendation = true;
+    });
+
+    it("offers to put the proposal back when nothing is selected", async () => {
+      const onReselect = vi.fn();
+      render(
+        <AIMessage
+          message={proposal}
+          selectedCount={0}
+          onDatasetProposalReselect={onReselect}
+        />,
+      );
+
+      await userEvent.click(
+        screen.getByRole("button", { name: "Select these datasets" }),
+      );
+
+      expect(onReselect).toHaveBeenCalledOnce();
+    });
+
+    it("offers to answer from the selection otherwise", () => {
+      render(<AIMessage message={proposal} selectedCount={1} />);
+
+      expect(
+        screen.getByRole("button", {
+          name: "Answer from the selected dataset",
+        }),
+      ).toBeEnabled();
+    });
+
+    it("renders no proposal button with the flag off", () => {
+      flags.datasetRecommendation = false;
+      render(<AIMessage message={proposal} selectedCount={0} />);
+
+      expect(
+        screen.queryByRole("button", { name: /^(Answer|Select)/ }),
+      ).toBeNull();
+    });
   });
 
   it("places the suggestions after the Sources row", () => {
