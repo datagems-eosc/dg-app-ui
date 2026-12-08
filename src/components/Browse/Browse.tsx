@@ -729,38 +729,16 @@ export default function Browse({
     isSmartSearchEnabled &&
     (searchTerm ?? "").trim().length === 0;
 
-  const datasetsWithMockFallback = useMemo(() => {
-    const byId = new Map(
-      datasets.map((d) => [d.id, d as DatasetWithCollections]),
-    );
-    for (const m of mockDatasets) {
-      if (!byId.has(m.id)) {
-        byId.set(m.id, m as DatasetWithCollections);
-      }
-    }
-    return Array.from(byId.values());
-  }, [datasets]);
-
   const filteredPackages = useMemo(() => {
     const term = (searchTerm ?? "").trim();
-    if (term.length === 0) return [];
-    const nameById = new Map<string, string>(
-      datasetsWithMockFallback.map((d) => {
-        const name =
-          "title" in d && d.title
-            ? String(d.title)
-            : "name" in d && d.name
-              ? String(d.name)
-              : d.id;
-        return [d.id, name];
-      }),
-    );
+    if (!datasetPackagingEnabled || term.length === 0) return [];
+    const nameById = new Map(mockDatasets.map(({ id, title }) => [id, title]));
     return filterPackagesBySearchTerm(
       mockPackages,
       term,
       (id): string => nameById.get(id) ?? id,
     );
-  }, [searchTerm, datasetsWithMockFallback]);
+  }, [datasetPackagingEnabled, searchTerm]);
 
   const shouldShowPackageCarousel =
     datasetPackagingEnabled &&
@@ -1104,7 +1082,7 @@ export default function Browse({
             <div
               className="overflow-hidden px-4 sm:px-6 mb-4 animate-in"
               role="region"
-              aria-label="Dataset packages suggestions"
+              aria-label="Example package suggestions"
             >
               <button
                 type="button"
@@ -1115,7 +1093,7 @@ export default function Browse({
                 aria-expanded={!isPackageCarouselCollapsed}
               >
                 <h3 className="text-body-16-semibold text-gray-750">
-                  Dataset Packages
+                  Example packages
                 </h3>
                 {isPackageCarouselCollapsed ? (
                   <ChevronDown
@@ -1132,7 +1110,7 @@ export default function Browse({
               {!isPackageCarouselCollapsed && (
                 <PackageCarousel
                   packages={filteredPackages}
-                  datasets={datasetsWithMockFallback}
+                  datasets={mockDatasets}
                   selectedPackageIds={selectedPackageIds}
                   onSelectPackage={onPackageSelect ?? (() => {})}
                   onDeselectPackage={onPackageDeselect ?? (() => {})}
@@ -1434,9 +1412,12 @@ export default function Browse({
           >
             <SelectedDatasetsPanel
               selectedDatasetIds={currentSelectedDatasets}
-              datasets={datasetsWithMockFallback}
-              selectedPackageIds={selectedPackageIds}
+              datasets={datasets}
+              selectedPackageIds={
+                datasetPackagingEnabled ? selectedPackageIds : []
+              }
               packages={mockPackages}
+              packageDatasets={mockDatasets}
               onRemoveDataset={(id: string) => handleDatasetSelect(id, false)}
               onChatWithData={onChatWithData}
               onClose={handleClosePanel}

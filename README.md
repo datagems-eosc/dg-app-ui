@@ -154,10 +154,10 @@ This project uses [NextAuth.js](https://next-auth.js.org/) with the Keycloak pro
 Add these to your `frontend/.env.local`:
 
 ```
-NEXT_PUBLIC_DATAGEMS_API_BASE_URL=https://datagems-dev.scayle.es
+PUBLIC_DATAGEMS_API_BASE_URL=https://gateway.example.org
 KEYCLOAK_CLIENT_ID=dg-app-ui
 KEYCLOAK_CLIENT_SECRET="" # Not used for PKCE public client, but required by next-auth types
-KEYCLOAK_ISSUER=https://datagems-dev.scayle.es/oauth/realms/dev
+KEYCLOAK_ISSUER=https://identity.example.org/realms/datagems
 ```
 
 ### Token Refresh Configuration

@@ -8,6 +8,7 @@ import {
   useContext,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -67,44 +68,64 @@ export function CollectionsProvider({
   children: React.ReactNode;
 }) {
   const api = useApi();
-  const apiRef = useRef(api);
+  const { sessionPrincipalId } = api;
+  const sessionScope = useMemo(
+    () => ({ sessionPrincipalId }),
+    [sessionPrincipalId],
+  );
+  const activeSession = useRef<{
+    api: typeof api;
+    scope: typeof sessionScope;
+  } | null>(null);
   useLayoutEffect(() => {
-    apiRef.current = api;
-  }, [api]);
+    activeSession.current = { api, scope: sessionScope };
+    return () => {
+      activeSession.current = null;
+    };
+  }, [api, sessionScope]);
+  const [listScope, setListScope] = useState(sessionScope);
   const [apiCollections, setApiCollections] = useState<ApiCollection[]>([]);
   const [extraCollections, setExtraCollections] = useState<ApiCollection[]>([]);
-  const [isLoadingApiCollections, setIsLoadingApiCollections] = useState(true);
-  const [isLoadingExtraCollections, setIsLoadingExtraCollections] =
-    useState(true);
+  const [isLoadingApiCollections, setIsLoadingApiCollections] = useState(
+    Boolean(sessionPrincipalId),
+  );
+  const [isLoadingExtraCollections, setIsLoadingExtraCollections] = useState(
+    Boolean(sessionPrincipalId),
+  );
   // Which list failed its last load; opening another page asks again.
   const [failed, setFailed] = useState({ api: false, extra: false });
   const pathname = usePathname();
 
+  if (listScope !== sessionScope) {
+    setListScope(sessionScope);
+    setApiCollections([]);
+    setExtraCollections([]);
+    setIsLoadingApiCollections(Boolean(sessionPrincipalId));
+    setIsLoadingExtraCollections(Boolean(sessionPrincipalId));
+    setFailed({ api: false, extra: false });
+  }
+
   useEffect(() => {
-    if (api.hasToken) {
-      fetchApiCollections();
-      fetchExtraCollections();
-    }
-  }, [api.hasToken]);
+    fetchApiCollections();
+    fetchExtraCollections();
+  }, [sessionScope]);
 
   // A page change (including a tab inside a use-case workspace, whose layout
   // stays mounted) asks again only for a list whose last load failed. Only
   // the page decides; a failure does not trigger its own retry.
   useEffect(() => {
-    if (!api.hasToken) return;
     if (failed.api) fetchApiCollections();
     if (failed.extra) fetchExtraCollections();
   }, [pathname]);
 
   async function fetchApiCollections() {
-    const api = apiRef.current;
+    const request = activeSession.current;
+    if (!sessionScope.sessionPrincipalId || request?.scope !== sessionScope)
+      return;
     setIsLoadingApiCollections(true);
     try {
-      if (!api.hasToken) {
-        logger.debug("Skipping fetchApiCollections - no token available");
-        return;
-      }
-      const data = await api.queryCollections(COLLECTIONS_API_PAYLOAD);
+      const data = await request.api.queryCollections(COLLECTIONS_API_PAYLOAD);
+      if (activeSession.current?.scope !== sessionScope) return;
       const items = Array.isArray(data.items) ? data.items : [];
       setApiCollections(items);
       setFailed((current) => ({ ...current, api: false }));
@@ -113,21 +134,21 @@ export function CollectionsProvider({
         "Successfully fetched API collections",
       );
     } catch (err: unknown) {
+      if (activeSession.current?.scope !== sessionScope) return;
       logApiError("fetchApiCollections", err);
       setFailed((current) => ({ ...current, api: true }));
     } finally {
-      setIsLoadingApiCollections(false);
+      if (activeSession.current?.scope === sessionScope)
+        setIsLoadingApiCollections(false);
     }
   }
 
   async function fetchExtraCollections() {
-    const api = apiRef.current;
+    const request = activeSession.current;
+    if (!sessionScope.sessionPrincipalId || request?.scope !== sessionScope)
+      return;
     setIsLoadingExtraCollections(true);
     try {
-      if (!api.hasToken) {
-        logger.debug("Skipping fetchExtraCollections - no token available");
-        return;
-      }
       const extraCollectionsPayload = {
         project: {
           fields: [
@@ -166,7 +187,10 @@ export function CollectionsProvider({
         _timestamp: Date.now(),
         _cacheBust: Math.random().toString(36).substring(7),
       };
-      const data = await api.queryUserCollections(extraCollectionsPayload);
+      const data = await request.api.queryUserCollections(
+        extraCollectionsPayload,
+      );
+      if (activeSession.current?.scope !== sessionScope) return;
       const items = Array.isArray(data.items) ? data.items : [];
       setExtraCollections(items);
       setFailed((current) => ({ ...current, extra: false }));
@@ -175,24 +199,26 @@ export function CollectionsProvider({
         "Successfully fetched extra collections",
       );
     } catch (err: unknown) {
+      if (activeSession.current?.scope !== sessionScope) return;
       logApiError("fetchExtraCollections", err);
       setFailed((current) => ({ ...current, extra: true }));
     } finally {
-      setIsLoadingExtraCollections(false);
+      if (activeSession.current?.scope === sessionScope)
+        setIsLoadingExtraCollections(false);
     }
   }
 
   const refreshApiCollections = useCallback(async () => {
     await fetchApiCollections();
-  }, [api.hasToken]);
+  }, [sessionScope]);
 
   const refreshExtraCollections = useCallback(async () => {
     await fetchExtraCollections();
-  }, [api.hasToken]);
+  }, [sessionScope]);
 
   const refreshAllCollections = useCallback(async () => {
     await Promise.all([fetchApiCollections(), fetchExtraCollections()]);
-  }, [api.hasToken]);
+  }, [sessionScope]);
 
   const notifyCollectionModified = useCallback(() => {
     setTimeout(() => {

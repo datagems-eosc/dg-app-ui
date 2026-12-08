@@ -144,6 +144,18 @@ test("env.sh - uses defaults when no environment file exists", { skip }, () => {
   assert.equal(result.values.PROBE, undefined);
 });
 
+test(
+  "env.sh does not point unconfigured deployments at a Gateway or AAI",
+  { skip },
+  () => {
+    const result = runEnvScript({});
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.values.DATAGEMS_API_BASE_URL, undefined);
+    assert.equal(result.values.AAI_ACCOUNT_URL, undefined);
+  },
+);
+
 test("env.sh - lets the selected file override a default", { skip }, () => {
   const result = runEnvScript({ ".env.local": "PUBLIC_APP_NAME=Probe\n" });
 

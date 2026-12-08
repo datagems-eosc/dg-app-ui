@@ -2,8 +2,6 @@ import { defineConfig } from "cypress";
 
 export default defineConfig({
   e2e: {
-    // Set a baseUrl matching your deployed frontend to simplify cy.visit() calls
-    baseUrl: "https://datagems-frontend.idego.io",
     setupNodeEvents(on, config) {
       // Before the browser launches, add flags to disable third-party cookie blocking
       // so the Keycloak / external auth flow can set its cookies during tests.

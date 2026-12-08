@@ -258,19 +258,33 @@ async function loadCustom(
     ids: [collectionId],
   });
   const items = Array.isArray(data.items) ? data.items : [];
-  const datasetIds = idsOf(items[0]?.datasets);
-  if (datasetIds.length === 0) return { datasets: [] };
-  const details = await orFail(
-    api.queryDatasets({
-      ...CATALOGUE_PAYLOAD,
-      ids: datasetIds,
-      page: { Offset: 0, Size: 100 },
-    }),
-    "Failed to fetch dataset details",
-    (err) => shownFor(err, ApiErrorMessage.FETCH_DATASET_DETAILS_FAILED),
+  const collection = items.find(
+    (item: unknown) => asRecord(item)?.id === collectionId,
   );
-  const found = Array.isArray(details.items) ? details.items : [];
-  return { datasets: uniqueById(found.map(mapApiDatasetToDataset)) };
+  const datasetIds = [...new Set(idsOf(collection?.datasets))].filter(Boolean);
+  const datasets: DatasetPlus[] = [];
+  // The Gateway limits a dataset response to 100 records per request.
+  const batchSize = 100;
+  for (let offset = 0; offset < datasetIds.length; offset += batchSize) {
+    const ids = datasetIds.slice(offset, offset + batchSize);
+    const details = await orFail(
+      api.queryDatasets({
+        ...CATALOGUE_PAYLOAD,
+        ids,
+        page: { Offset: 0, Size: batchSize },
+      }),
+      "Failed to fetch dataset details",
+      (err) => shownFor(err, ApiErrorMessage.FETCH_DATASET_DETAILS_FAILED),
+    );
+    const found: unknown[] = Array.isArray(details.items) ? details.items : [];
+    const members = new Set(ids);
+    datasets.push(
+      ...found
+        .map(mapApiDatasetToDataset)
+        .filter((dataset) => members.has(dataset.id)),
+    );
+  }
+  return { datasets: uniqueById(datasets) };
 }
 
 /**
@@ -521,6 +535,10 @@ export function useDatasetSearch({
     datasets,
     isLoading,
     error,
+    reload: () => {
+      setIsLoading(true);
+      setSearchRun((run) => run + 1);
+    },
     /** The text in the search box (submitted or not). */
     searchTerm: pendingSearchTerm,
     onSearchTermChange: setPendingSearchTerm,

@@ -16,6 +16,7 @@ let params = new URLSearchParams();
 
 const api = {
   hasToken: true,
+  sessionPrincipalId: "user-a",
   persistConversation: vi.fn(),
   searchCrossDataset: vi.fn(),
   queryDatasets: vi.fn(),
@@ -43,7 +44,20 @@ vi.mock("@/components/DashboardLayout", () => ({
   default: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 
-vi.mock("@/components/CreateCollectionModal", () => ({ default: () => null }));
+vi.mock("@/components/CreateCollectionModal", () => ({
+  default: ({
+    isVisible,
+    selectedDatasets,
+  }: {
+    isVisible: boolean;
+    selectedDatasets: string[];
+  }) =>
+    isVisible && (
+      <output aria-label="Collection dataset IDs">
+        {selectedDatasets.join(",")}
+      </output>
+    ),
+}));
 
 vi.mock("@/components/Browse", () => ({
   default: (props: {
@@ -61,10 +75,33 @@ vi.mock("@/components/Browse", () => ({
     appliedSearchTerm?: string;
     onApplyFilters?: (filters: unknown) => void;
     onSortByChange?: (value: string) => void;
+    onSelectedDatasetsChange: (ids: string[]) => void;
+    onPackageSelect: (id: string) => void;
+    onPackageDeselect: (id: string) => void;
+    onAddToCollection: () => void;
+    onChatWithData: () => void;
   }) => (
     <div>
       {props.error && <p data-testid="error">{props.error}</p>}
       <span data-testid="applied">{props.appliedSearchTerm}</span>
+      <button
+        type="button"
+        onClick={() => props.onSelectedDatasetsChange(["1"])}
+      >
+        Select returned dataset
+      </button>
+      <button type="button" onClick={() => props.onPackageSelect("pkg-1")}>
+        Preview example
+      </button>
+      <button type="button" onClick={() => props.onPackageDeselect("pkg-1")}>
+        Close example
+      </button>
+      <button type="button" onClick={props.onAddToCollection}>
+        Add to collection
+      </button>
+      <button type="button" onClick={props.onChatWithData}>
+        Chat with data
+      </button>
       {props.loadMoreError && (
         <p data-testid="load-more-error">{props.loadMoreError}</p>
       )}
@@ -136,6 +173,28 @@ vi.mock("@/components/Browse", () => ({
 import { handoffStore } from "@/lib/intentRouting/handoffStore";
 import BrowseClient from "./BrowseClient";
 
+it("keeps example package IDs out of collection and chat actions", async () => {
+  params = new URLSearchParams();
+  api.queryDatasets.mockResolvedValue({
+    items: [{ id: "1", name: "Returned dataset" }],
+  });
+  render(<BrowseClient />);
+  await waitFor(() =>
+    expect(screen.getByTestId("shown")).toHaveTextContent("1"),
+  );
+
+  fireEvent.click(
+    screen.getByRole("button", { name: "Select returned dataset" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Preview example" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add to collection" }));
+  expect(screen.getByLabelText("Collection dataset IDs").textContent).toBe("1");
+
+  fireEvent.click(screen.getByRole("button", { name: "Close example" }));
+  fireEvent.click(screen.getByRole("button", { name: "Chat with data" }));
+  expect(localStorage.getItem("chatSelectedDatasets")).toBe('["1"]');
+});
+
 const handOff = (
   retrievalQuery: string | null = "education Greece",
   originalQuery = "Do you have any datasets about education in Greece?",
@@ -157,6 +216,7 @@ describe("BrowseClient – Home handoff", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     params = new URLSearchParams();
+    api.sessionPrincipalId = "user-a";
     api.persistConversation.mockResolvedValue({ id: "conv-1" });
     api.searchCrossDataset.mockResolvedValue({ result: [] });
     api.queryDatasets.mockResolvedValue({ items: [] });
@@ -524,6 +584,92 @@ describe("BrowseClient – Home handoff", () => {
 
     expect(screen.getByTestId("shown")).toHaveTextContent("2");
   });
+
+  it("loads the current account's collection and ignores the previous account's pending reply", async () => {
+    let answerPreviousAccount: (value: unknown) => void = () => {};
+    params = new URLSearchParams({ collection: "shared", isCustom: "true" });
+    api.queryUserCollections
+      .mockResolvedValueOnce({
+        items: [{ id: "shared", datasets: [{ id: "old" }] }],
+      })
+      .mockResolvedValueOnce({
+        items: [{ id: "shared", datasets: [{ id: "new-a" }, { id: "new-b" }] }],
+      });
+    api.queryDatasets
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          answerPreviousAccount = resolve;
+        }),
+      )
+      .mockResolvedValueOnce({ items: [{ id: "new-a" }, { id: "new-b" }] });
+    const { rerender } = render(<BrowseClient />);
+    await waitFor(() => expect(api.queryDatasets).toHaveBeenCalledTimes(1));
+
+    api.sessionPrincipalId = "user-b";
+    rerender(<BrowseClient />);
+    await waitFor(() =>
+      expect(screen.getByTestId("shown")).toHaveTextContent("2"),
+    );
+    await act(async () => answerPreviousAccount({ items: [{ id: "old" }] }));
+
+    expect(screen.getByTestId("shown")).toHaveTextContent("2");
+  });
+
+  it.each(["account", "collection"])(
+    "keeps the previous %s selection out of chat and collection actions",
+    async (changedScope) => {
+      params = new URLSearchParams({ collection: "shared", isCustom: "true" });
+      api.queryUserCollections
+        .mockResolvedValueOnce({
+          items: [{ id: "shared", datasets: [{ id: "1" }] }],
+        })
+        .mockResolvedValueOnce({
+          items: [
+            {
+              id: changedScope === "collection" ? "next" : "shared",
+              datasets: [{ id: "2" }],
+            },
+          ],
+        });
+      api.queryDatasets
+        .mockResolvedValueOnce({ items: [{ id: "1" }] })
+        .mockResolvedValueOnce({ items: [{ id: "2" }] });
+      const { rerender } = render(<BrowseClient />);
+      await waitFor(() =>
+        expect(screen.getByTestId("shown")).toHaveTextContent("1"),
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "Select returned dataset" }),
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "Add to collection" }),
+      );
+      expect(screen.getByLabelText("Collection dataset IDs").textContent).toBe(
+        "1",
+      );
+
+      if (changedScope === "account") api.sessionPrincipalId = "user-b";
+      else
+        params = new URLSearchParams({ collection: "next", isCustom: "true" });
+      rerender(<BrowseClient />);
+      await waitFor(() =>
+        expect(api.queryDatasets).toHaveBeenLastCalledWith(
+          expect.objectContaining({ ids: ["2"] }),
+        ),
+      );
+      expect(
+        screen.queryByLabelText("Collection dataset IDs"),
+      ).not.toBeInTheDocument();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Add to collection" }),
+      );
+      expect(screen.getByLabelText("Collection dataset IDs").textContent).toBe(
+        "",
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Chat with data" }));
+      expect(localStorage.getItem("chatSelectedDatasets")).toBe("[]");
+    },
+  );
 
   it("claims no access for a Smart result the user can browse", async () => {
     handOff();
