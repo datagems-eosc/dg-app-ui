@@ -9,6 +9,7 @@ export function parseCsv(text: string): CsvTable {
   let record: string[] = [];
   let field = "";
   let quoted = false;
+  let recordStart = 0;
   let i = 0;
 
   const endField = () => {
@@ -16,8 +17,9 @@ export function parseCsv(text: string): CsvTable {
     field = "";
   };
   const endRecord = () => {
+    if (i === recordStart) return;
     endField();
-    if (record.length > 1 || record[0] !== "") records.push(record);
+    records.push(record);
     record = [];
   };
 
@@ -39,10 +41,11 @@ export function parseCsv(text: string): CsvTable {
     else if (char === "\n" || char === "\r") {
       endRecord();
       if (char === "\r" && text[i + 1] === "\n") i += 1;
+      recordStart = i + 1;
     } else field += char;
     i += 1;
   }
-  if (field !== "" || record.length > 0) endRecord();
+  endRecord();
 
   const [columns = [], ...rows] = records;
   return { columns, rows };

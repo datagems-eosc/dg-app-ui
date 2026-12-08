@@ -32,4 +32,11 @@ describe("parseCsv", () => {
   it("returns no columns for empty text", () => {
     expect(parseCsv("")).toEqual({ columns: [], rows: [] });
   });
+
+  it("preserves empty quoted rows, including at EOF, around a blank line", () => {
+    expect(parseCsv('note\r\n""\r\n\r\n""')).toEqual({
+      columns: ["note"],
+      rows: [[""], [""]],
+    });
+  });
 });

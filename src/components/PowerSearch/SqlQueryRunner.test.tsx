@@ -1,10 +1,12 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type {
-  EvaluateOutcome,
-  PowerSearchGateway,
-  PreviewOutcome,
+import {
+  createPowerSearchGateway,
+  type EvaluateOutcome,
+  type PowerSearchGateway,
+  type PreviewOutcome,
+  type TablesOutcome,
 } from "@/lib/powerSearch/gateway";
 import type { QueryableTable } from "@/lib/powerSearch/tables";
 import { SqlQueryRunner } from "./SqlQueryRunner";
@@ -58,10 +60,12 @@ function fakeGateway({
   return {
     readGlobalAccess: vi.fn(),
     readDatasetAccess: vi.fn(),
-    readTables: vi.fn(async (id: string) => ({
-      kind: "read" as const,
-      tables: TABLES[id] ?? [],
-    })),
+    readTables: vi.fn(
+      async (id: string): Promise<TablesOutcome> => ({
+        kind: "read",
+        tables: TABLES[id] ?? [],
+      }),
+    ),
     evaluate: vi.fn(async () => evaluate),
     preview: vi.fn(async (_id: string, _lines: number) => preview),
     download: vi.fn(async () => new Blob(["day,t2m\n"])),
@@ -390,6 +394,36 @@ describe("SqlQueryRunner", () => {
       within(row).getByText("Not found in the selected datasets."),
     ).toBeInTheDocument();
     expect(runButton()).toBeDisabled();
+  });
+
+  it("requires a deliberate choice from the readable tables when another dataset's list is unreadable", async () => {
+    const gateway = fakeGateway();
+    const unreadable = createPowerSearchGateway(async () =>
+      Response.json({ distributions: null }),
+    );
+    gateway.readTables.mockImplementation((id) =>
+      id === "meteo"
+        ? Promise.resolve({ kind: "read", tables: [STATIONS_METEO] })
+        : unreadable.readTables(id),
+    );
+    const { user } = renderRunner(
+      "SELECT * FROM stations",
+      ["meteo", "hydro"],
+      gateway,
+    );
+    const row = await screen.findByRole("group", { name: "Table stations" });
+    expect(runButton()).toBeDisabled();
+    await user.click(
+      within(row).getByRole("button", { name: "Choose a table" }),
+    );
+    await user.click(screen.getByRole("button", { name: "stations" }));
+    await user.click(runButton());
+    expect(gateway.evaluate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        arguments: [expect.objectContaining({ datasetId: "meteo" })],
+      }),
+      expect.any(AbortSignal),
+    );
   });
 
   it("explains why a query using the same file from two datasets cannot run", async () => {

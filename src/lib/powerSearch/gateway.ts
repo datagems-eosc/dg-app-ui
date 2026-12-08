@@ -199,10 +199,11 @@ export function createPowerSearchGateway(
         `/dataset/${encodeURIComponent(datasetId)}/properties${buildFieldQuery(PROPERTY_FIELDS)}`,
         signal,
       );
-      return result.ok
+      const body = result.ok ? record(result.body) : null;
+      return Array.isArray(body?.distributions)
         ? {
             kind: "read",
-            tables: decodeQueryableTables(datasetId, result.body),
+            tables: decodeQueryableTables(datasetId, body),
           }
         : { kind: "failed" };
     },

@@ -11,7 +11,7 @@ export interface QueryableTable {
   fileObjectId: string;
   name: string;
   kind: "csv" | "database";
-  /** Lower-cased names the SQL may use for this table, matched exactly. */
+  /** Case-preserving names that SQL may use for this table. */
   sqlNames: string[];
   /** Required by the Gateway for a database table until DMM adds it at runtime. */
   databaseConnectionId?: string;
@@ -77,12 +77,11 @@ export function decodeQueryableTables(
     };
 
     if (text(item.encodingFormat)?.toLowerCase() === "text/csv") {
-      const lower = name.toLowerCase();
       return [
         {
           ...base,
           kind: "csv",
-          sqlNames: unique([lower, lower.replace(/\.csv$/, "")]),
+          sqlNames: unique([name, name.replace(/\.csv$/i, "") || name]),
         },
       ];
     }
@@ -96,7 +95,7 @@ export function decodeQueryableTables(
         {
           ...base,
           kind: "database",
-          sqlNames: [name.toLowerCase()],
+          sqlNames: [name],
           databaseConnectionId: parents[0],
         },
       ];

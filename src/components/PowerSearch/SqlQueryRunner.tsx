@@ -178,7 +178,10 @@ function TableRow({
   tables: QueryableTable[];
   onChoose: (key: string) => void;
 }) {
-  const problem = bindingProblem(row);
+  const problem =
+    row.status === "needs-choice" && tables.length > 0
+      ? "Choose from the available tables."
+      : bindingProblem(row);
   const groups = useMemo(() => {
     const byDataset = new Map<string, QueryableTable[]>();
     for (const table of tables) {
@@ -455,9 +458,15 @@ export function SqlQueryRunner({
     }
   }, [revealRequest]);
 
+  const failedCount =
+    tablesState.status === "read" ? tablesState.failedDatasetIds.length : 0;
   const binding = useMemo(
-    () => bindTables(draft, tables, choices, selections, autocompleteTables),
-    [draft, tables, choices, selections, autocompleteTables],
+    () =>
+      bindTables(draft, tables, choices, selections, {
+        autocompleteTables,
+        catalogueComplete: failedCount === 0,
+      }),
+    [draft, tables, choices, selections, autocompleteTables, failedCount],
   );
   const signature = JSON.stringify([draft, binding.request]);
   const limitIssues = useMemo(() => findLimitIssues(draft), [draft]);
@@ -472,8 +481,6 @@ export function SqlQueryRunner({
   const running =
     run.status === "running" ||
     (run.status === "ran" && run.preview === "loading");
-  const failedCount =
-    tablesState.status === "read" ? tablesState.failedDatasetIds.length : 0;
 
   const start = async () => {
     if (!request || operation.current) return;
@@ -543,11 +550,13 @@ export function SqlQueryRunner({
       ? null
       : binding.pendingMention
         ? "Finish choosing a table in the SQL."
-        : binding.conflictingFile
-          ? "This query uses the same table from different sources. Use one dataset and connection for that table."
-          : binding.rows.length === 0
-            ? "No table found in the SQL."
-            : null;
+        : binding.unsupportedSource
+          ? "Use table names in FROM and JOIN, or type @ to choose a table."
+          : binding.conflictingFile
+            ? "This query uses the same table from different sources. Use one dataset and connection for that table."
+            : binding.rows.length === 0
+              ? "No table found in the SQL."
+              : null;
 
   if (access.status === "denied") {
     const lost = ACCESS_LOST[access.reason];
@@ -584,7 +593,7 @@ export function SqlQueryRunner({
             setChoices((current) => {
               if (Object.keys(current).length === 0) return current;
               const references = new Set(
-                findTableReferences(draft).map(({ name }) => name),
+                findTableReferences(draft).map(({ choiceKey }) => choiceKey),
               );
               return Object.fromEntries(
                 Object.entries(current).filter(([name]) =>

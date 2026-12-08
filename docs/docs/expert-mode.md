@@ -25,11 +25,12 @@ The editor shows the table name and keeps the selected dataset and file behind i
 
 The query service needs every table as a `{{argN}}` placeholder bound to a dataset and file object. The generated SQL has plain table names, so the panel lists each table the SQL reads (`FROM`/`JOIN`, not names a `WITH` clause defines) and binds it within the datasets the question was asked about plus the current selection:
 
-- a name that matches exactly one CSV file or database table (`GET /dataset/{id}/properties`) is bound;
+- after the table lists for all datasets load, a name with exactly one matching CSV file or database table is bound automatically;
+- if a dataset’s table list cannot be loaded, choose a source explicitly from the available tables;
 - a name found in several datasets, or in none, blocks Run until the user picks a table;
 - a database table needs exactly one parent database connection, sent as `databaseConnectionId`.
 
-Names are matched exactly, never guessed.
+Quoted table names must match the source’s capitalization. Unquoted names are compared without regard to case.
 
 ## Running
 

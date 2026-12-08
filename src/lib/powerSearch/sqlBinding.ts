@@ -1,8 +1,10 @@
 import type { QueryableTable } from "./tables";
 
 export interface TableReference {
-  /** Lower-cased, unquoted, dot-joined name, e.g. `public.tmean`. */
+  /** Dot-joined name with unquoted parts folded to lowercase. */
   name: string;
+  choiceKey: string;
+  hasQuotedPart: boolean;
   /** The last part as written, e.g. `tmean` or `"Stations"`. */
   lastPart: string;
   start: number;
@@ -125,13 +127,23 @@ function tokenize(sql: string): Token[] {
   return tokens;
 }
 
-const CLAUSE_WORDS = new Set([
+const FROM_END_WORDS = [
   "where",
   "group",
   "order",
   "having",
   "limit",
   "offset",
+  "union",
+  "intersect",
+  "except",
+  "window",
+  "fetch",
+  "for",
+];
+
+const CLAUSE_WORDS = new Set([
+  ...FROM_END_WORDS,
   "on",
   "using",
   "join",
@@ -143,14 +155,9 @@ const CLAUSE_WORDS = new Set([
   "cross",
   "natural",
   "lateral",
-  "union",
-  "intersect",
-  "except",
-  "window",
-  "fetch",
-  "for",
   "select",
   "from",
+  "tablesample",
 ]);
 
 const isWord = (token: Token | undefined, value: string) =>
@@ -193,6 +200,7 @@ function scanTables(sql: string) {
   const refs: TableReference[] = [];
   const mentions: Token[] = [];
   const defined = withNames(tokens);
+  let unsupportedSource = false;
 
   const readTable = (index: number): number => {
     const first = tokens[index];
@@ -200,12 +208,23 @@ function scanTables(sql: string) {
       mentions.push(first);
       return index + 1;
     }
-    if (!isIdentifier(first)) return index;
+    if (
+      !isIdentifier(first) ||
+      isWord(first, "only") ||
+      (isWord(first, "rows") && isWord(tokens[index + 1], "from")) ||
+      isWord(first, "with")
+    ) {
+      unsupportedSource = true;
+      return index;
+    }
     const parts = [first];
     let i = index + 1;
-    while (tokens[i]?.value === "." && isIdentifier(tokens[i + 1])) {
+    while (isPunctuation(tokens[i], ".") && isIdentifier(tokens[i + 1])) {
       parts.push(tokens[i + 1]);
       i += 2;
+    }
+    if (isPunctuation(tokens[i], "(") || isPunctuation(tokens[i], ".")) {
+      unsupportedSource = true;
     }
     const last = parts[parts.length - 1];
     let hasAlias = false;
@@ -216,8 +235,17 @@ function scanTables(sql: string) {
       hasAlias = true;
       i += 1;
     }
+    if (isWord(tokens[i], "tablesample")) unsupportedSource = true;
     refs.push({
       name: parts.map(namePart).join("."),
+      choiceKey: parts
+        .map((part) =>
+          part.kind === "quoted"
+            ? sql.slice(part.start, part.end)
+            : namePart(part),
+        )
+        .join("."),
+      hasQuotedPart: parts.some((part) => part.kind === "quoted"),
       lastPart: sql.slice(last.start, last.end),
       start: first.start,
       end: last.end,
@@ -226,25 +254,49 @@ function scanTables(sql: string) {
     return i;
   };
 
-  // One entry per open parenthesis: true when it opens a subquery, where FROM
-  // names tables; false for a call such as EXTRACT(YEAR FROM d).
-  const parens: boolean[] = [];
-  const inQuery = () => parens.length === 0 || parens[parens.length - 1];
+  const scopes: ("query" | "from" | "expression")[] = ["query"];
+  let expectSource = false;
 
   for (let i = 0; i < tokens.length; i += 1) {
-    if (tokens[i].value === "(") {
-      parens.push(isWord(tokens[i + 1], "select"));
-    } else if (tokens[i].value === ")") {
-      parens.pop();
-    } else if (inQuery() && isWord(tokens[i], "join")) {
-      i = readTable(i + 1) - 1;
-    } else if (inQuery() && isWord(tokens[i], "from")) {
-      let next = readTable(i + 1);
-      while (tokens[next]?.value === ",") next = readTable(next + 1);
-      i = next - 1;
+    const token = tokens[i];
+    if (expectSource && isWord(token, "lateral")) continue;
+    if (isPunctuation(token, "(")) {
+      const subquery = isWord(tokens[i + 1], "select");
+      scopes.push(subquery ? "query" : expectSource ? "from" : "expression");
+      expectSource = expectSource && !subquery;
+      continue;
+    }
+    if (expectSource) {
+      expectSource = false;
+      const next = readTable(i);
+      if (next > i) {
+        i = next - 1;
+        continue;
+      }
+    }
+    if (isPunctuation(token, "[")) {
+      scopes.push("expression");
+    } else if (isPunctuation(token, ")") || isPunctuation(token, "]")) {
+      if (scopes.length > 1) scopes.pop();
+    } else if (scopes.at(-1) !== "expression") {
+      if (isWord(token, "from")) {
+        scopes[scopes.length - 1] = "from";
+        expectSource = true;
+      } else if (
+        token.kind === "word" &&
+        FROM_END_WORDS.includes(token.value.toLowerCase())
+      ) {
+        scopes[scopes.length - 1] = "query";
+      } else if (scopes.at(-1) === "from") {
+        expectSource = isWord(token, "join") || isPunctuation(token, ",");
+      }
     }
   }
-  return { refs: refs.filter((ref) => !defined.has(ref.name)), mentions };
+  return {
+    refs: refs.filter((ref) => !defined.has(ref.name)),
+    mentions,
+    unsupportedSource: unsupportedSource || expectSource,
+  };
 }
 
 export function findTableReferences(sql: string): TableReference[] {
@@ -284,7 +336,7 @@ export type BindingRow = { id: string; selectedInEditor: boolean } & (
     }
   | {
       name: string;
-      status: "ambiguous" | "unmatched";
+      status: "ambiguous" | "needs-choice" | "unmatched";
       table: null;
       candidates: QueryableTable[];
     }
@@ -293,6 +345,7 @@ export type BindingRow = { id: string; selectedInEditor: boolean } & (
 export interface TableBinding {
   rows: BindingRow[];
   pendingMention: boolean;
+  unsupportedSource: boolean;
   conflictingFile: boolean;
   request: EvaluateRequest | null;
 }
@@ -307,32 +360,43 @@ export function bindTables(
   tables: QueryableTable[],
   choices: Record<string, string>,
   selections: readonly SqlTableSelection[] = [],
-  autocompleteTables: readonly QueryableTable[] = tables,
+  {
+    autocompleteTables = tables,
+    catalogueComplete = true,
+  }: {
+    autocompleteTables?: readonly QueryableTable[];
+    catalogueComplete?: boolean;
+  } = {},
 ): TableBinding {
-  const { refs, mentions } = scanTables(sql);
+  const { refs, mentions, unsupportedSource } = scanTables(sql);
   const rowsById = new Map<string, BindingRow>();
   const boundRefs = refs.map((ref) => {
-    const { name, start, end } = ref;
+    const { name, choiceKey, hasQuotedPart, start, end } = ref;
     const selection = selections.find(
       ({ from, to }) => from === start && to === end,
     );
-    const id = JSON.stringify([name, selection?.tableKey]);
+    const id = JSON.stringify([choiceKey, selection?.tableKey]);
     let row = rowsById.get(id);
     if (!row) {
       const candidates = tables.filter((table) =>
-        table.sqlNames.includes(name),
+        table.sqlNames.some(
+          (candidate) =>
+            (hasQuotedPart ? candidate : candidate.toLowerCase()) === name,
+        ),
       );
       const base = {
         id,
-        name,
+        name: choiceKey,
         candidates,
         selectedInEditor: selection !== undefined,
       };
       const chosen = selection
         ? autocompleteTables.find((table) => table.key === selection.tableKey)
-        : tables.find((table) => table.key === choices[name]);
+        : tables.find((table) => table.key === choices[choiceKey]);
       if (chosen) {
         row = { ...base, status: "chosen", table: chosen };
+      } else if (!selection && !catalogueComplete) {
+        row = { ...base, status: "needs-choice", table: null };
       } else if (!selection && candidates.length === 1) {
         row = { ...base, status: "matched", table: candidates[0] };
       } else {
@@ -353,10 +417,11 @@ export function bindTables(
   const unavailable = {
     rows,
     pendingMention,
+    unsupportedSource,
     conflictingFile: false,
     request: null,
   };
-  if (pendingMention || rows.length === 0) {
+  if (pendingMention || unsupportedSource || rows.length === 0) {
     return unavailable;
   }
 

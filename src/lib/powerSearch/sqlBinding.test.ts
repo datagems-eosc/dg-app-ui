@@ -5,7 +5,7 @@ import {
   findTableMention,
   findTableReferences,
 } from "./sqlBinding";
-import type { QueryableTable } from "./tables";
+import { decodeQueryableTables, type QueryableTable } from "./tables";
 
 describe("findTableReferences", () => {
   it("finds the tables after FROM and JOIN, with their exact position", () => {
@@ -169,6 +169,29 @@ describe("bindTables", () => {
     expect(chosen.request?.query).toBe("SELECT * FROM {{arg1}} t");
   });
 
+  it("matches the exact case of quoted names and folds unquoted names", () => {
+    const tables = decodeQueryableTables("meteo", {
+      distributions: [
+        { id: "connection-id", kind: 3 },
+        {
+          id: "rain-id",
+          name: "Rain",
+          kind: 1,
+          labels: ["Table"],
+          containedIn: ["connection-id"],
+        },
+      ],
+    });
+    const sql = 'SELECT * FROM "Rain" a JOIN RAIN b ON true';
+    expect(bindTables(sql, tables, {}).request?.query).toBe(
+      "SELECT * FROM {{arg1}} a JOIN {{arg1}} b ON true",
+    );
+    const wrongCase = 'SELECT * FROM RAIN a JOIN "rain" b ON true';
+    expect(
+      bindTables(wrongCase, tables, { rain: tables[0].key }).request,
+    ).toBeNull();
+  });
+
   it("ignores a choice for a table that is no longer selected", () => {
     const binding = bindTables(
       "SELECT * FROM stations",
@@ -190,6 +213,25 @@ describe("bindTables", () => {
       "SELECT * FROM {{arg1}} a JOIN {{arg1}} b ON true",
     );
     expect(binding.request?.arguments).toHaveLength(1);
+  });
+
+  it("binds grouped joins and every comma source after a join condition", () => {
+    const sql =
+      "SELECT * FROM (tmean a JOIN tmin b USING (day)) JOIN tmean c ON a.day IN (c.day, b.day), stations";
+    const tables = [TMEAN, TMIN, STATIONS_A];
+    expect(bindTables(sql, tables, {}).request?.query).toBe(
+      "SELECT * FROM ({{arg1}} a JOIN {{arg2}} b USING (day)) JOIN {{arg1}} c ON a.day IN (c.day, b.day), {{arg3}} AS stations",
+    );
+    const pending = sql.replace(/stations$/, "@sta");
+    expect(findTableMention(pending, pending.length)?.value).toBe("@sta");
+    expect(bindTables(pending, tables, {})).toMatchObject({
+      pendingMention: true,
+      request: null,
+    });
+    expect(
+      bindTables(sql.replace(/stations$/, "generate_series(1, 2)"), tables, {})
+        .request,
+    ).toBeNull();
   });
 
   it("has no request when the SQL names no table", () => {
@@ -316,10 +358,12 @@ it("does not reuse a selected table from the answer after it leaves the current 
   ];
   const available = [STATIONS_A, STATIONS_B];
   expect(
-    bindTables(sql, available, {}, selections, [STATIONS_A]).request,
+    bindTables(sql, available, {}, selections, {
+      autocompleteTables: [STATIONS_A],
+    }).request,
   ).toBeNull();
   expect(
-    bindTables(sql, available, { stations: STATIONS_B.key }).request
+    bindTables(sql, available, { '"stations"': STATIONS_B.key }).request
       ?.arguments[0].datasetId,
   ).toBe("hydro");
 });
