@@ -3,11 +3,9 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import Browse from "@/components/Browse";
-import CreateCollectionModal from "@/components/CreateCollectionModal";
 import DashboardLayout from "@/components/DashboardLayout";
 import { useCollections } from "@/contexts/CollectionsContext";
 import { useDataset } from "@/contexts/DatasetContext";
-import { mockDatasets } from "@/data/dataset";
 import { chatUrlForDatasets } from "@/lib/chatSelection/handover";
 import { getNavigationUrl } from "@/lib/utils";
 
@@ -16,8 +14,6 @@ export default function FavoritesPage() {
   const [selectedDatasets, setSelectedDatasets] = useState<string[]>([]);
   const [showSelectedPanel, setShowSelectedPanel] = useState(false);
   const [_isLoaded, setIsLoaded] = useState(false);
-  const [showCreateCollectionModal, setShowCreateCollectionModal] =
-    useState(false);
   const router = useRouter();
 
   useEffect(() => {
@@ -36,16 +32,6 @@ export default function FavoritesPage() {
     setShowSelectedPanel(false);
   };
 
-  // Browse asks for a selection first.
-  const handleAddToCollection = () => {
-    setShowCreateCollectionModal(true);
-  };
-
-  const handleCreateCollection = (_name: string) => {
-    // Collections are now created via API in the CreateCollectionModal
-    // This function is kept for backward compatibility but doesn't do anything
-  };
-
   return (
     <DashboardLayout>
       <div className="relative p-6">
@@ -61,19 +47,6 @@ export default function FavoritesPage() {
           onCloseSidebar={handleCloseSidebar}
           onReopenSidebar={handleReopenSidebar}
           onChatWithData={handleChatWithData}
-          onAddToCollection={handleAddToCollection}
-        />
-
-        <CreateCollectionModal
-          isVisible={showCreateCollectionModal}
-          onClose={() => setShowCreateCollectionModal(false)}
-          onDatasetsAdded={() => {
-            setSelectedDatasets([]);
-            setShowSelectedPanel(false);
-          }}
-          onCreateCollection={handleCreateCollection}
-          selectedDatasets={selectedDatasets}
-          datasets={mockDatasets}
         />
       </div>
     </DashboardLayout>

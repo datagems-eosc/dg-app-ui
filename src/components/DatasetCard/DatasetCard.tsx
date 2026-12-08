@@ -12,6 +12,7 @@ import {
   ChevronUp,
   FileCheck,
   HardDrive,
+  PackageCheck,
   PackagePlus,
   Star,
   X,
@@ -90,6 +91,8 @@ interface DatasetCardProps {
   viewMode?: "grid" | "list";
   onAddToCollection?: (dataset: Dataset) => void;
   showAddButton?: boolean; // NEW PROP
+  /** On the list to add to a collection: Add reads "Added" and takes it off. */
+  isAddedToCollection?: boolean;
   hasSidePanelOpen?: boolean; // NEW PROP to indicate if side panels are open
   isSmartSearchEnabled?: boolean; // NEW PROP for smart search functionality
   defaultExpanded?: boolean; // TEMP: opens card by default in smart test mode
@@ -109,6 +112,7 @@ export default function DatasetCard({
   viewMode = "grid",
   onAddToCollection,
   showAddButton = true, // default true for backward compatibility
+  isAddedToCollection = false,
   hasSidePanelOpen = false, // NEW PROP to indicate if side panels are open
   isSmartSearchEnabled = false, // NEW PROP for smart search functionality
   defaultExpanded = false,
@@ -375,8 +379,12 @@ export default function DatasetCard({
                 size="sm"
                 onClick={handleAddToCollectionClick}
               >
-                <PackagePlus className="w-4 h-4 mr-1 text-icon" />
-                Add
+                {isAddedToCollection ? (
+                  <PackageCheck className="w-4 h-4 mr-1 text-icon" />
+                ) : (
+                  <PackagePlus className="w-4 h-4 mr-1 text-icon" />
+                )}
+                {isAddedToCollection ? "Added" : "Add"}
               </Button>
             )}
           </div>

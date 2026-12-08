@@ -163,4 +163,31 @@ describe("DatasetCard", () => {
       expect(onSelect).toHaveBeenCalledWith(false);
     });
   });
+
+  describe("Add to a collection list", () => {
+    it("shows Add for a dataset not on the list", () => {
+      render(<DatasetCard {...defaultProps} />);
+
+      expect(screen.getByRole("button", { name: "Add" })).toBeInTheDocument();
+    });
+
+    it("shows Added for a dataset on the list, and pressing it reports the dataset again", async () => {
+      const user = userEvent.setup();
+      const onAddToCollection = vi.fn();
+      const onClick = vi.fn();
+      render(
+        <DatasetCard
+          {...defaultProps}
+          onClick={onClick}
+          onAddToCollection={onAddToCollection}
+          isAddedToCollection
+        />,
+      );
+
+      await user.click(screen.getByRole("button", { name: "Added" }));
+
+      expect(onAddToCollection).toHaveBeenCalledWith(mockDataset);
+      expect(onClick).not.toHaveBeenCalled();
+    });
+  });
 });

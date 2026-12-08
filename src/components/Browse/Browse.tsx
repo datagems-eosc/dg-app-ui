@@ -10,6 +10,7 @@ import {
   Grid2X2,
   ListChecks,
   MoreHorizontal,
+  PackagePlus,
   Search as SearchIcon,
   Settings,
   Tag,
@@ -84,7 +85,6 @@ interface BrowseProps {
   onCloseSidebar?: () => void;
   onReopenSidebar?: () => void;
   onChatWithData?: () => void;
-  onAddToCollection?: () => void;
   isModal?: boolean;
   isEditMode?: boolean;
   onRemoveDataset?: (datasetId: string) => void;
@@ -177,9 +177,6 @@ interface BrowseProps {
 
 const defaultFilters: FilterState = getDefaultFilters();
 
-export const SELECT_DATASETS_FIRST_MESSAGE =
-  "Please select some datasets first";
-
 /**
  * Browse's datasets carry no supported publication state: the shared mapper
  * leaves it unknown rather than inferring it from the caller's own Browse
@@ -213,7 +210,6 @@ export default function Browse({
   onCloseSidebar,
   onReopenSidebar,
   onChatWithData,
-  onAddToCollection,
   isModal = false,
   isEditMode = false,
   onRemoveDataset,
@@ -264,12 +260,16 @@ export default function Browse({
   const [isMounted, setIsMounted] = useState(false);
   const [showCreateCollectionModal, setShowCreateCollectionModal] =
     useState(false);
-  const [datasetsToAdd, setDatasetsToAdd] = useState<DatasetWithCollections[]>(
-    [],
-  );
-  // The panel offers one action: chat (Select, "N Selected") or adding to a
-  // collection (a card's Add).
-  const [panelMode, setPanelMode] = useState<"chat" | "collection">("chat");
+  // The datasets the collection modal opens for.
+  const [modalDatasetIds, setModalDatasetIds] = useState<string[]>([]);
+  // A card's Add builds this list, kept apart from the chat selection; it has
+  // its own Selected panel whose action is "Add to collection".
+  const [collectionDatasets, setCollectionDatasets] = useState<string[]>([]);
+  const [collectionPanel, setCollectionPanel] = useState<
+    "closed" | "entering" | "open" | "closing"
+  >("closed");
+  const isCollectionPanelOpen =
+    collectionPanel === "entering" || collectionPanel === "open";
   const {
     fieldsOfScienceCategories,
     licenses,
@@ -331,6 +331,7 @@ export default function Browse({
         if (showSelectedPanel) {
           handleClosePanel();
         }
+        closeCollectionPanel();
       }
     };
 
@@ -344,7 +345,7 @@ export default function Browse({
         handleSidebarOpenedForTablet,
       );
     };
-  }, [isTablet, showSelectedPanel, handleClosePanel]);
+  }, [isTablet, showSelectedPanel, handleClosePanel, closeCollectionPanel]);
 
   // Use controlled or local state for selected datasets
   const currentSelectedDatasets = onSelectedDatasetsChange
@@ -352,23 +353,6 @@ export default function Browse({
     : localSelectedDatasets;
   const setCurrentSelectedDatasets =
     onSelectedDatasetsChange || setLocalSelectedDatasets;
-
-  // Asked inline, never by a browser alert; gone once something is selected.
-  const [askedForSelection, setAskedForSelection] = useState(false);
-  if (askedForSelection && currentSelectedDatasets.length > 0) {
-    setAskedForSelection(false);
-  }
-  const showSelectionMessage =
-    askedForSelection && currentSelectedDatasets.length === 0;
-  const handleAddSelectedToCollection = onAddToCollection
-    ? () => {
-        if (currentSelectedDatasets.length === 0) {
-          setAskedForSelection(true);
-          return;
-        }
-        onAddToCollection();
-      }
-    : undefined;
 
   const handleDeleteCollection = async () => {
     if (!isCustomCollection || !collectionName || !collectionId) {
@@ -615,8 +599,8 @@ export default function Browse({
     };
   }, [showActionsDropdown, showTitleActionsDropdown]);
 
-  const handleOpenPanel = (mode: "chat" | "collection" = "chat") => {
-    setPanelMode(mode);
+  const handleOpenPanel = () => {
+    closeCollectionPanel();
     if (!showSelectedPanel) {
       setIsPanelAnimating(true);
       if (onReopenSidebar) {
@@ -629,6 +613,30 @@ export default function Browse({
       window.dispatchEvent(new CustomEvent("requestCloseSidebarForTablet"));
     }
   };
+
+  // Opening one Selected panel closes the other.
+  const openCollectionPanel = () => {
+    if (showSelectedPanel) handleClosePanel();
+    if (!isCollectionPanelOpen) {
+      setCollectionPanel("entering");
+      setTimeout(
+        () => setCollectionPanel((s) => (s === "entering" ? "open" : s)),
+        50,
+      );
+    }
+    if (isTablet) {
+      window.dispatchEvent(new CustomEvent("requestCloseSidebarForTablet"));
+    }
+  };
+
+  function closeCollectionPanel() {
+    if (!isCollectionPanelOpen) return;
+    setCollectionPanel("closing");
+    setTimeout(
+      () => setCollectionPanel((s) => (s === "closing" ? "closed" : s)),
+      500,
+    );
+  }
 
   function handleClosePanel() {
     setIsPanelClosing(true);
@@ -721,18 +729,27 @@ export default function Browse({
     setShowFilterModal(false);
   };
 
-  // With a page-level action, Add selects the dataset and opens the panel for
-  // a collection; the panel's button opens the modal. Without one (the
-  // Add datasets modal), Add opens the modal for that dataset.
+  // A card's Add puts the dataset on the collection list and opens that
+  // list's panel; "Added" takes it off. Inside the Add datasets modal, Add
+  // opens the collection modal for that dataset.
   const handleAddToCollection = (dataset: DatasetWithCollections) => {
-    if (onAddToCollection) {
-      if (!currentSelectedDatasets.includes(dataset.id)) {
-        setCurrentSelectedDatasets([...currentSelectedDatasets, dataset.id]);
-      }
-      handleOpenPanel("collection");
+    if (isModal) {
+      setModalDatasetIds([dataset.id]);
+      setShowCreateCollectionModal(true);
       return;
     }
-    setDatasetsToAdd([dataset]);
+    if (collectionDatasets.includes(dataset.id)) {
+      setCollectionDatasets(
+        collectionDatasets.filter((id) => id !== dataset.id),
+      );
+      return;
+    }
+    setCollectionDatasets([...collectionDatasets, dataset.id]);
+    openCollectionPanel();
+  };
+
+  const handleAddListToCollection = () => {
+    setModalDatasetIds(collectionDatasets);
     setShowCreateCollectionModal(true);
   };
 
@@ -993,6 +1010,19 @@ export default function Browse({
                   <Database className="w-4 h-4 text-icon" />
                   {currentSelectedDatasets.length} Selected
                 </Button>
+                {collectionDatasets.length > 0 && (
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      if (isCollectionPanelOpen) closeCollectionPanel();
+                      else openCollectionPanel();
+                    }}
+                    className="flex items-center gap-2 transition-all duration-200"
+                  >
+                    <PackagePlus className="w-4 h-4 text-icon" />
+                    {collectionDatasets.length} to add
+                  </Button>
+                )}
                 {/* Actions dropdown button */}
                 {currentSelectedDatasets.length > 0 && (
                   <div className="relative" data-actions-dropdown>
@@ -1219,14 +1249,6 @@ export default function Browse({
               <InlineNotice tone="caution" title={shownSelectAllNotice} />
             </div>
           )}
-          {showSelectionMessage && (
-            <p
-              role="alert"
-              className="mb-4 px-4 text-body-14-regular text-red-600 sm:px-6"
-            >
-              {SELECT_DATASETS_FIRST_MESSAGE}
-            </p>
-          )}
           {/* Results count and sorting */}
           {showSearchAndFilters !== false && (
             <div className="flex items-center justify-between mb-4 px-4 sm:px-6">
@@ -1334,8 +1356,14 @@ export default function Browse({
                     }
                     viewMode={viewMode}
                     onAddToCollection={() => handleAddToCollection(dataset)}
+                    isAddedToCollection={collectionDatasets.includes(
+                      dataset.id,
+                    )}
                     showAddButton={showAddButton}
-                    hasSidePanelOpen={showSelectedPanel && !isPanelClosing}
+                    hasSidePanelOpen={
+                      (showSelectedPanel && !isPanelClosing) ||
+                      isCollectionPanelOpen
+                    }
                     isSmartSearchEnabled={isSmartSearchEnabled}
                   />
                 ))}
@@ -1428,14 +1456,18 @@ export default function Browse({
         isVisible={showCreateCollectionModal}
         onClose={() => {
           setShowCreateCollectionModal(false);
-          setDatasetsToAdd([]);
+          setModalDatasetIds([]);
         }}
         onCreateCollection={(_name: string) => {
           // This will be handled by the modal itself
           setShowCreateCollectionModal(false);
-          setDatasetsToAdd([]);
+          setModalDatasetIds([]);
         }}
-        selectedDatasets={datasetsToAdd.map((d) => d.id)}
+        onDatasetsAdded={() => {
+          setCollectionDatasets([]);
+          closeCollectionPanel();
+        }}
+        selectedDatasets={modalDatasetIds}
         datasets={datasets}
       />
 
@@ -1485,13 +1517,8 @@ export default function Browse({
               selectedPackageIds={selectedPackageIds}
               packages={mockPackages}
               onRemoveDataset={(id: string) => handleDatasetSelect(id, false)}
-              onChatWithData={panelMode === "chat" ? onChatWithData : undefined}
+              onChatWithData={onChatWithData}
               onClose={handleClosePanel}
-              onAddToCollection={
-                panelMode === "collection"
-                  ? handleAddSelectedToCollection
-                  : undefined
-              }
               onDeselectAll={
                 onDeselectAll ?? (() => setCurrentSelectedDatasets([]))
               }
@@ -1500,6 +1527,29 @@ export default function Browse({
                   <InlineNotice tone="caution" title={shownSelectAllNotice} />
                 )
               }
+            />
+          </div>
+        </div>
+      )}
+
+      {collectionPanel !== "closed" && (
+        <div className="fixed right-0 bottom-0 top-18 z-40 w-full sm:w-[380px] will-change-transform pointer-events-none">
+          <div
+            className={`h-full transition-transform duration-500 ease-out pointer-events-auto ${
+              collectionPanel === "open" ? "translate-x-0" : "translate-x-full"
+            }`}
+          >
+            <SelectedDatasetsPanel
+              selectedDatasetIds={collectionDatasets}
+              datasets={datasetsWithMockFallback}
+              onRemoveDataset={(id: string) =>
+                setCollectionDatasets(
+                  collectionDatasets.filter((d) => d !== id),
+                )
+              }
+              onAddToCollection={handleAddListToCollection}
+              onClose={closeCollectionPanel}
+              onDeselectAll={() => setCollectionDatasets([])}
             />
           </div>
         </div>

@@ -3,7 +3,6 @@
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import React, { useCallback, useState } from "react";
 import Browse from "@/components/Browse";
-import CreateCollectionModal from "@/components/CreateCollectionModal";
 import DashboardLayout from "@/components/DashboardLayout";
 import { useCollections } from "@/contexts/CollectionsContext";
 import { mockPackages } from "@/data/package";
@@ -36,8 +35,6 @@ export default function BrowseClient() {
   const [selectedDatasets, setSelectedDatasets] = useState<string[]>([]);
   const [selectedPackageIds, setSelectedPackageIds] = useState<string[]>([]);
   const [showSelectedPanel, setShowSelectedPanel] = useState(false);
-  const [showCreateCollectionModal, setShowCreateCollectionModal] =
-    useState(false);
   const { apiCollections, extraCollections } = useCollections();
 
   const collectionDisplayName = React.useMemo(() => {
@@ -104,16 +101,6 @@ export default function BrowseClient() {
     router.push(getNavigationUrl(chatUrlForDatasets(selectedDatasets)));
   }, [router, selectedDatasets]);
 
-  // Browse asks for a selection first.
-  const handleAddToCollection = useCallback(() => {
-    setShowCreateCollectionModal(true);
-  }, []);
-
-  const handleDatasetsAdded = useCallback(() => {
-    handleDeselectAll();
-    setShowSelectedPanel(false);
-  }, [handleDeselectAll]);
-
   return (
     <DashboardLayout>
       <div className="relative">
@@ -144,7 +131,6 @@ export default function BrowseClient() {
           onCloseSidebar={handleCloseSidebar}
           onReopenSidebar={handleReopenSidebar}
           onChatWithData={handleChatWithData}
-          onAddToCollection={handleAddToCollection}
           isCustomCollection={isCustomCollection || false}
           collectionName={
             selectedCollection && isCustomCollection
@@ -154,14 +140,6 @@ export default function BrowseClient() {
           collectionId={
             selectedCollection && isCustomCollection ? selectedCollection : ""
           }
-        />
-
-        <CreateCollectionModal
-          isVisible={showCreateCollectionModal}
-          onClose={() => setShowCreateCollectionModal(false)}
-          onDatasetsAdded={handleDatasetsAdded}
-          selectedDatasets={selectedDatasets}
-          datasets={search.datasets}
         />
       </div>
     </DashboardLayout>

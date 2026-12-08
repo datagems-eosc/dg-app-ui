@@ -502,6 +502,9 @@ describe("Browse selection availability", () => {
     mockUseFeatureFlag.mockReturnValue(true);
     renderBrowse();
     await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Add to collection" }),
+    );
     expect(screen.getByText("Add to Collection")).toBeInTheDocument();
   });
 

@@ -6,7 +6,6 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import AddDatasetsModal from "@/components/AddDatasetsModal";
 import Browse from "@/components/Browse";
-import CreateCollectionModal from "@/components/CreateCollectionModal";
 import DashboardLayout from "@/components/DashboardLayout";
 import { FeatureFlagGuard } from "@/components/FeatureFlagGuard";
 import { APP_ROUTES } from "@/config/appUrls";
@@ -24,7 +23,6 @@ export default function CustomCollectionPage() {
   const {
     collections,
     extraCollections,
-    addCollection,
     updateCollection,
     removeCollection,
     notifyCollectionModified,
@@ -34,8 +32,6 @@ export default function CustomCollectionPage() {
   const [selectedDatasets, setSelectedDatasets] = useState<string[]>([]);
   const [showSelectedPanel, setShowSelectedPanel] = useState(false);
   const [_isLoaded, setIsLoaded] = useState(false);
-  const [showCreateCollectionModal, setShowCreateCollectionModal] =
-    useState(false);
   const [showAddDatasetsModal, setShowAddDatasetsModal] = useState(false);
   const [isEditMode, setIsEditMode] = useState(false);
   const [editedName, setEditedName] = useState("");
@@ -97,18 +93,6 @@ export default function CustomCollectionPage() {
 
   const handleCloseSidebar = () => {
     setShowSelectedPanel(false);
-  };
-
-  // Browse asks for a selection first.
-  const handleAddToCollection = () => {
-    setShowCreateCollectionModal(true);
-  };
-
-  const handleCreateCollection = (name: string) => {
-    addCollection(name, selectedDatasets);
-    alert(
-      `Collection "${name}" created successfully with ${selectedDatasets.length} datasets!`,
-    );
   };
 
   const handleEditClick = () => {
@@ -338,7 +322,6 @@ export default function CustomCollectionPage() {
             onCloseSidebar={handleCloseSidebar}
             onReopenSidebar={handleReopenSidebar}
             onChatWithData={!isEditMode ? handleChatWithData : undefined}
-            onAddToCollection={handleAddToCollection}
             isEditMode={isEditMode}
             onRemoveDataset={isEditMode ? handleRemoveDataset : undefined}
             onBulkRemoveDatasets={handleBulkRemoveSelectedDatasets}
@@ -346,18 +329,6 @@ export default function CustomCollectionPage() {
             isCustomCollection={true}
             collectionName={collection.name}
             collectionId={collection.id}
-          />
-
-          <CreateCollectionModal
-            isVisible={showCreateCollectionModal}
-            onClose={() => setShowCreateCollectionModal(false)}
-            onDatasetsAdded={() => {
-              setSelectedDatasets([]);
-              setShowSelectedPanel(false);
-            }}
-            onCreateCollection={handleCreateCollection}
-            selectedDatasets={selectedDatasets}
-            datasets={mockDatasets}
           />
 
           <AddDatasetsModal

@@ -3,7 +3,6 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useMemo, useState } from "react";
 import Browse from "@/components/Browse";
-import CreateCollectionModal from "@/components/CreateCollectionModal";
 import DashboardLayout from "@/components/DashboardLayout";
 import { useCollections } from "@/contexts/CollectionsContext";
 import { useDatasetSearch } from "@/hooks/useDatasetSearch";
@@ -55,22 +54,10 @@ export default function UseCasePageClient({
 
   const [selectedDatasets, setSelectedDatasets] = useState<string[]>([]);
   const [showSelectedPanel, setShowSelectedPanel] = useState(false);
-  const [showCreateCollectionModal, setShowCreateCollectionModal] =
-    useState(false);
 
   const handleChatWithData = useCallback(() => {
     router.push(getNavigationUrl(chatUrlForDatasets(selectedDatasets)));
   }, [router, selectedDatasets]);
-
-  // Browse asks for a selection first.
-  const handleAddToCollection = useCallback(() => {
-    setShowCreateCollectionModal(true);
-  }, []);
-
-  const handleDatasetsAdded = useCallback(() => {
-    setSelectedDatasets([]);
-    setShowSelectedPanel(false);
-  }, []);
 
   const content = (
     <div className="relative p-6">
@@ -86,15 +73,6 @@ export default function UseCasePageClient({
         onCloseSidebar={() => setShowSelectedPanel(false)}
         onReopenSidebar={() => setShowSelectedPanel(true)}
         onChatWithData={handleChatWithData}
-        onAddToCollection={handleAddToCollection}
-      />
-
-      <CreateCollectionModal
-        isVisible={showCreateCollectionModal}
-        onClose={() => setShowCreateCollectionModal(false)}
-        onDatasetsAdded={handleDatasetsAdded}
-        selectedDatasets={selectedDatasets}
-        datasets={search.datasets}
       />
     </div>
   );

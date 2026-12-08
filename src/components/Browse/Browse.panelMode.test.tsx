@@ -38,24 +38,46 @@ vi.mock("../CreateCollectionModal", () => ({
   default: ({
     isVisible,
     selectedDatasets,
+    onClose,
+    onDatasetsAdded,
   }: {
     isVisible: boolean;
     selectedDatasets: string[];
+    onClose: () => void;
+    onDatasetsAdded?: () => void;
   }) =>
     isVisible ? (
       <div role="dialog" aria-label="Collection modal">
-        {selectedDatasets.join(",")}
+        <span data-testid="modal-ids">{selectedDatasets.join(",")}</span>
+        <button type="button" onClick={onClose}>
+          Cancel
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            onClose();
+            onDatasetsAdded?.();
+          }}
+        >
+          Finish adding
+        </button>
       </div>
     ) : null,
 }));
-// The stub shows which footer action the panel was given.
+// The stub names each panel by its action and lists the datasets it holds.
 vi.mock("../SelectedDatasetsPanel", () => ({
   default: (props: {
+    selectedDatasetIds: string[];
+    onRemoveDataset: (id: string) => void;
     onAddToCollection?: () => void;
     onChatWithData?: () => void;
     onClose?: () => void;
+    onDeselectAll?: () => void;
   }) => (
-    <aside aria-label="Selected datasets">
+    <aside
+      aria-label={props.onAddToCollection ? "Collection panel" : "Chat panel"}
+    >
+      <span data-testid="panel-ids">{props.selectedDatasetIds.join(",")}</span>
       {props.onChatWithData && (
         <button type="button" onClick={props.onChatWithData}>
           Chat with your data
@@ -66,6 +88,15 @@ vi.mock("../SelectedDatasetsPanel", () => ({
           Add to collection
         </button>
       )}
+      <button
+        type="button"
+        onClick={() => props.onRemoveDataset(props.selectedDatasetIds[0])}
+      >
+        Remove first
+      </button>
+      <button type="button" onClick={props.onDeselectAll}>
+        Deselect All
+      </button>
       <button type="button" onClick={props.onClose}>
         Close panel
       </button>
@@ -88,25 +119,27 @@ const datasets = [dataset("a", "Rainfall"), dataset("b", "Census")];
 
 const cardOf = (title: string) => {
   let node: HTMLElement | null = screen.getByText(title);
-  while (node && !within(node).queryByRole("button", { name: "Add" })) {
+  while (node && !within(node).queryByRole("button", { name: /^Add(ed)?$/ })) {
     node = node.parentElement;
   }
   if (!node) throw new Error(`No card for ${title}`);
   return within(node);
 };
 
-const panel = () =>
-  screen.queryByRole("complementary", { name: "Selected datasets" });
+const chatPanel = () =>
+  screen.queryByRole("complementary", { name: "Chat panel" });
+const collectionPanel = () =>
+  screen.queryByRole("complementary", { name: "Collection panel" });
+const idsIn = (panel: HTMLElement | null) =>
+  within(panel as HTMLElement).getByTestId("panel-ids").textContent;
 
 function Harness({
   initial = [],
-  onAddToCollection = vi.fn(),
-  withPageAdd = true,
+  isModal = false,
   onSelection,
 }: {
   initial?: string[];
-  onAddToCollection?: () => void;
-  withPageAdd?: boolean;
+  isModal?: boolean;
   onSelection?: (ids: string[]) => void;
 }) {
   const [selected, setSelected] = useState<string[]>(initial);
@@ -125,31 +158,31 @@ function Harness({
       onReopenSidebar={() => setShowPanel(true)}
       onCloseSidebar={() => setShowPanel(false)}
       onChatWithData={vi.fn()}
-      onAddToCollection={withPageAdd ? onAddToCollection : undefined}
+      isModal={isModal}
     />
   );
 }
 
-describe("Browse – Select and Add open the panel with one action", () => {
+describe("Browse – chat selection and collection list", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it("Select opens the panel for chat only", async () => {
+  it("Select opens the chat panel with Chat with your data only", async () => {
     render(<Harness />);
 
     await userEvent.click(
       cardOf("Rainfall").getByRole("button", { name: "Select" }),
     );
 
-    const aside = within(panel() as HTMLElement);
+    expect(idsIn(chatPanel())).toBe("a");
     expect(
-      aside.getByRole("button", { name: "Chat with your data" }),
-    ).toBeInTheDocument();
-    expect(
-      aside.queryByRole("button", { name: "Add to collection" }),
+      within(chatPanel() as HTMLElement).queryByRole("button", {
+        name: "Add to collection",
+      }),
     ).toBeNull();
+    expect(collectionPanel()).toBeNull();
   });
 
-  it("Add selects the dataset and opens the panel for a collection, without the modal", async () => {
+  it("Add puts the dataset on the collection list, not in the chat selection, and opens no modal", async () => {
     const onSelection = vi.fn();
     render(<Harness onSelection={onSelection} />);
 
@@ -157,95 +190,149 @@ describe("Browse – Select and Add open the panel with one action", () => {
       cardOf("Rainfall").getByRole("button", { name: "Add" }),
     );
 
-    expect(onSelection).toHaveBeenLastCalledWith(["a"]);
-    const aside = within(panel() as HTMLElement);
+    const panel = collectionPanel();
+    expect(idsIn(panel)).toBe("a");
     expect(
-      aside.getByRole("button", { name: "Add to collection" }),
-    ).toBeInTheDocument();
-    expect(
-      aside.queryByRole("button", { name: "Chat with your data" }),
+      within(panel as HTMLElement).queryByRole("button", {
+        name: "Chat with your data",
+      }),
     ).toBeNull();
-    expect(screen.queryByRole("dialog")).toBeNull();
-  });
-
-  it("only the panel's Add to collection runs the page action", async () => {
-    const onAddToCollection = vi.fn();
-    render(<Harness onAddToCollection={onAddToCollection} />);
-
-    await userEvent.click(
-      cardOf("Rainfall").getByRole("button", { name: "Add" }),
-    );
-    expect(onAddToCollection).not.toHaveBeenCalled();
-    await userEvent.click(
-      screen.getByRole("button", { name: "Add to collection" }),
-    );
-
-    expect(onAddToCollection).toHaveBeenCalledOnce();
-  });
-
-  it("Add on a selected dataset keeps it once", async () => {
-    const onSelection = vi.fn();
-    render(<Harness initial={["a"]} onSelection={onSelection} />);
-
-    await userEvent.click(
-      cardOf("Rainfall").getByRole("button", { name: "Add" }),
-    );
-
     expect(onSelection).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(
-      screen.getByRole("button", { name: "Add to collection" }),
+      cardOf("Rainfall").getByRole("button", { name: "Added" }),
     ).toBeInTheDocument();
   });
 
-  it("Select on another card switches the panel back to chat", async () => {
-    const onSelection = vi.fn();
-    render(<Harness onSelection={onSelection} />);
-
-    await userEvent.click(
-      cardOf("Rainfall").getByRole("button", { name: "Add" }),
-    );
-    await userEvent.click(
-      cardOf("Census").getByRole("button", { name: "Select" }),
-    );
-
-    expect(onSelection).toHaveBeenLastCalledWith(["a", "b"]);
-    expect(
-      screen.getByRole("button", { name: "Chat with your data" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Add to collection" }),
-    ).toBeNull();
-  });
-
-  it("the Selected button opens the panel for chat", async () => {
+  it("pressing Added takes the dataset off the list", async () => {
     render(<Harness />);
     await userEvent.click(
       cardOf("Rainfall").getByRole("button", { name: "Add" }),
     );
-    await userEvent.click(screen.getByRole("button", { name: "Close panel" }));
-    await waitFor(() => expect(panel()).toBeNull());
+    await userEvent.click(
+      cardOf("Census").getByRole("button", { name: "Add" }),
+    );
 
-    await userEvent.click(screen.getByRole("button", { name: "1 Selected" }));
+    await userEvent.click(
+      cardOf("Rainfall").getByRole("button", { name: "Added" }),
+    );
 
+    expect(idsIn(collectionPanel())).toBe("b");
     expect(
-      screen.getByRole("button", { name: "Chat with your data" }),
+      cardOf("Rainfall").getByRole("button", { name: "Add" }),
     ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Add to collection" }),
-    ).toBeNull();
   });
 
-  it("without a page action, Add still opens the modal for that dataset", async () => {
+  it("the panel's Add to collection opens the modal for the collection list only", async () => {
+    render(<Harness initial={["b"]} />);
+    await userEvent.click(
+      cardOf("Rainfall").getByRole("button", { name: "Add" }),
+    );
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Add to collection" }),
+    );
+
+    expect(screen.getByTestId("modal-ids")).toHaveTextContent(/^a$/);
+  });
+
+  it("after adding, the list empties and its panel closes; the chat selection stays", async () => {
     const onSelection = vi.fn();
-    render(<Harness withPageAdd={false} onSelection={onSelection} />);
+    render(<Harness initial={["b"]} onSelection={onSelection} />);
+    await userEvent.click(
+      cardOf("Rainfall").getByRole("button", { name: "Add" }),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Add to collection" }),
+    );
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Finish adding" }),
+    );
+
+    await waitFor(() => expect(collectionPanel()).toBeNull());
+    expect(screen.queryByRole("button", { name: /to add$/ })).toBeNull();
+    expect(
+      cardOf("Rainfall").getByRole("button", { name: "Add" }),
+    ).toBeInTheDocument();
+    expect(onSelection).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("button", { name: "1 Selected" }),
+    ).toBeInTheDocument();
+  });
+
+  it("cancelling the modal keeps the list", async () => {
+    render(<Harness />);
+    await userEvent.click(
+      cardOf("Rainfall").getByRole("button", { name: "Add" }),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Add to collection" }),
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(idsIn(collectionPanel())).toBe("a");
+  });
+
+  it("the collection panel removes one dataset or clears the list", async () => {
+    render(<Harness />);
+    await userEvent.click(
+      cardOf("Rainfall").getByRole("button", { name: "Add" }),
+    );
+    await userEvent.click(
+      cardOf("Census").getByRole("button", { name: "Add" }),
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Remove first" }));
+    expect(idsIn(collectionPanel())).toBe("b");
+
+    await userEvent.click(screen.getByRole("button", { name: "Deselect All" }));
+    expect(idsIn(collectionPanel())).toBe("");
+  });
+
+  it("a second counter shows the list and opens its panel, closing the chat panel", async () => {
+    render(<Harness />);
+    expect(screen.queryByRole("button", { name: /to add$/ })).toBeNull();
+    await userEvent.click(
+      cardOf("Rainfall").getByRole("button", { name: "Add" }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Close panel" }));
+    await waitFor(() => expect(collectionPanel()).toBeNull());
+    await userEvent.click(
+      cardOf("Census").getByRole("button", { name: "Select" }),
+    );
+    expect(chatPanel()).not.toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "1 to add" }));
+
+    expect(idsIn(collectionPanel())).toBe("a");
+    await waitFor(() => expect(chatPanel()).toBeNull());
+  });
+
+  it("opening the chat panel closes the collection panel", async () => {
+    render(<Harness />);
+    await userEvent.click(
+      cardOf("Rainfall").getByRole("button", { name: "Add" }),
+    );
+
+    await userEvent.click(
+      cardOf("Census").getByRole("button", { name: "Select" }),
+    );
+
+    expect(idsIn(chatPanel())).toBe("b");
+    await waitFor(() => expect(collectionPanel()).toBeNull());
+  });
+
+  it("in the Add datasets modal, Add opens the collection modal for that dataset", async () => {
+    render(<Harness isModal />);
 
     await userEvent.click(
       cardOf("Census").getByRole("button", { name: "Add" }),
     );
 
-    expect(
-      screen.getByRole("dialog", { name: "Collection modal" }),
-    ).toHaveTextContent("b");
-    expect(onSelection).not.toHaveBeenCalled();
+    expect(screen.getByTestId("modal-ids")).toHaveTextContent(/^b$/);
+    expect(collectionPanel()).toBeNull();
   });
 });

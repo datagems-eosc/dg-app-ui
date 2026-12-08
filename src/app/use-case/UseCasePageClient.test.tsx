@@ -39,21 +39,10 @@ vi.mock("@/components/DashboardLayout", () => ({
   default: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 
-vi.mock("@/components/CreateCollectionModal", () => ({
-  default: (props: { isVisible: boolean; onDatasetsAdded?: () => void }) =>
-    props.isVisible ? (
-      <button type="button" onClick={() => props.onDatasetsAdded?.()}>
-        Finish adding
-      </button>
-    ) : null,
-}));
+vi.mock("@/components/CreateCollectionModal", () => ({ default: () => null }));
 
 vi.mock("@/components/Browse", () => ({
   default: (props: {
-    selectedDatasets?: string[];
-    showSelectedPanel?: boolean;
-    onReopenSidebar?: () => void;
-    onAddToCollection?: () => void;
     onSmartSearchToggle: (enabled: boolean) => void;
     onSearchTermSubmit: (value?: string) => void;
     onSearchTermChange: (value: string) => void;
@@ -77,14 +66,6 @@ vi.mock("@/components/Browse", () => ({
         }
       >
         Select one
-      </button>
-      <span data-testid="selected">{props.selectedDatasets?.length ?? 0}</span>
-      <span data-testid="panel">{String(props.showSelectedPanel)}</span>
-      <button type="button" onClick={() => props.onReopenSidebar?.()}>
-        Open panel
-      </button>
-      <button type="button" onClick={() => props.onAddToCollection?.()}>
-        Add to collection
       </button>
       <button type="button" onClick={() => props.onChatWithData?.()}>
         Chat with your data
@@ -187,21 +168,6 @@ describe("UseCasePageClient – Chat with your data", () => {
       "/chat?datasets=3e0a9d64-2c51-4b8f-9a7d-6f1b0c2e4d75",
     );
     expect(localStorage.length).toBe(0);
-  });
-});
-
-describe("UseCasePageClient – Add to collection", () => {
-  it("clears the selection and closes the panel once the datasets are added", async () => {
-    const view = renderMath();
-    await click(view, "Select one");
-    await click(view, "Open panel");
-    await click(view, "Add to collection");
-    expect(view.getByTestId("selected")).toHaveTextContent("1");
-
-    await click(view, "Finish adding");
-
-    expect(view.getByTestId("selected")).toHaveTextContent("0");
-    expect(view.getByTestId("panel")).toHaveTextContent("false");
   });
 });
 
