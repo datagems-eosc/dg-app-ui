@@ -665,15 +665,11 @@ export default function Chat({
           setIsGeneratingAIResponse(false);
           return;
         }
-        // Step 1: Create conversation
-        const persistPayload = {
-          name: text,
-        };
-        const persistData = await api.persistConversation(
-          persistPayload,
-          "?f=id&f=etag",
-        );
-        const conversationIdFromPersist = persistData.id;
+        // Step 1: an open conversation keeps the question (its selection can
+        // now be emptied in one click); otherwise create one.
+        const conversationIdFromPersist =
+          conversationId ??
+          (await api.persistConversation({ name: text }, "?f=id&f=etag")).id;
         if (!conversationIdFromPersist) {
           setError(ApiErrorMessage.NO_CONVERSATION_ID);
           setIsLoading(false);
@@ -774,7 +770,11 @@ export default function Chat({
             datasetProposal,
           };
 
-          setMessages([userMessage, proposalMessage]);
+          if (conversationId) {
+            setMessages((prev) => [...prev, userMessage, proposalMessage]);
+          } else {
+            setMessages([userMessage, proposalMessage]);
+          }
           setInputValue("");
           setIsLoading(false);
           setIsGeneratingAIResponse(false);

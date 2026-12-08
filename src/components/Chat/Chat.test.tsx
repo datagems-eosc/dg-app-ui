@@ -464,6 +464,89 @@ describe("Chat – first question without datasets", () => {
   });
 });
 
+describe("Chat – a question without datasets in an open conversation", () => {
+  const history = [
+    {
+      kind: 0,
+      data: { payload: { query: "average rainfall in Basel" } },
+      createdAt: "2026-11-20T10:00:00Z",
+    },
+    {
+      kind: 1,
+      data: {
+        payload: [
+          { dataset: { id: "ds-1", name: "Basel weather" } },
+          { dataset: { id: "ds-2", name: "Basel rain" } },
+        ],
+      },
+      createdAt: "2026-11-20T10:00:01Z",
+    },
+  ] as unknown as React.ComponentProps<typeof Chat>["initialMessages"];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.matchMedia = vi.fn().mockReturnValue({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+    api.queryDatasets = vi.fn().mockReturnValue(new Promise(() => {}));
+    api.persistConversation.mockResolvedValue({ id: "conv-new" });
+    api.searchCrossDataset.mockResolvedValue(crossDatasetResult);
+  });
+
+  const askAfterDeselectAll = async (text: string) => {
+    render(
+      <StatefulChat
+        selectedDatasets={["ds-1", "ds-2"]}
+        conversationId="conv-1"
+        initialMessages={history}
+      />,
+    );
+    await act(async () => {
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Deselect All" }),
+      );
+    });
+    fireEvent.change(screen.getByLabelText("Message"), {
+      target: { value: text },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    });
+  };
+
+  it("discovers in the same conversation instead of creating a new one", async () => {
+    await askAfterDeselectAll("rainfall in Zurich");
+
+    await waitFor(() => expect(api.searchCrossDataset).toHaveBeenCalledOnce());
+    expect(api.persistConversation).not.toHaveBeenCalled();
+    expect(api.searchCrossDataset.mock.calls[0][0]).toMatchObject({
+      query: "rainfall in Zurich",
+      conversationOptions: {
+        conversationId: "conv-1",
+        autoCreateConversation: false,
+      },
+    });
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("adds the question and its proposal below the earlier messages", async () => {
+    await askAfterDeselectAll("rainfall in Zurich");
+
+    const asked = await screen.findByText("rainfall in Zurich");
+    const earlier = screen.getAllByText("average rainfall in Basel")[0];
+    expect(
+      earlier.compareDocumentPosition(asked) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "This dataset looks relevant to your question. Use it to answer?",
+      ),
+    ).toBeInTheDocument();
+  });
+});
+
 describe("Chat – working status", () => {
   const pending = () => {
     let resolve!: (value: unknown) => void;
