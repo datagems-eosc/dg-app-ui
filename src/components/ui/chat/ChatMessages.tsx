@@ -2,6 +2,7 @@
 
 import type React from "react";
 import { useEffect } from "react";
+import { questionDatasetsByAnswer } from "@/lib/powerSearch/answerDatasets";
 import { scrollToBottom } from "@/lib/scrollUtils";
 import type { Message } from "@/types/chat";
 import { WorkingStatus } from "../WorkingStatus";
@@ -69,6 +70,8 @@ export default function ChatMessages({
     return aISO.localeCompare(bISO);
   });
 
+  const questionDatasets = questionDatasetsByAnswer(sortedMessages);
+
   const lastAIMessageId = [...sortedMessages]
     .reverse()
     .find((msg) => msg.type === "ai")?.id;
@@ -83,6 +86,7 @@ export default function ChatMessages({
         <MessageItem
           key={message.id}
           message={message}
+          questionDatasetIds={questionDatasets.get(message.id)}
           onSourcesClick={onSourcesClick}
           onRecommendationClick={onRecommendationClick}
           onDatasetProposalConfirm={onDatasetProposalConfirm}

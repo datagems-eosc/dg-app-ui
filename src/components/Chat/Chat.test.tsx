@@ -17,6 +17,7 @@ const api: Record<string, unknown> & {
   searchInDataExplore: ReturnType<typeof vi.fn>;
 } = {
   hasToken: true,
+  powerSearch: { principalId: null, gateway: null },
   persistConversation: vi.fn(),
   searchCrossDataset: vi.fn(),
   searchInDataExplore: vi.fn(),
@@ -32,6 +33,9 @@ vi.mock("next/navigation", () => ({
   useRouter: () => router,
   usePathname: () => "/chat",
   useSearchParams: () => new URLSearchParams(),
+}));
+vi.mock("@/contexts/FeatureFlagsContext", () => ({
+  useFeatureFlag: () => false,
 }));
 vi.mock("@/hooks/useApi", () => ({ useApi: () => apiProxy }));
 vi.mock("@/contexts/CollectionsContext", () => ({

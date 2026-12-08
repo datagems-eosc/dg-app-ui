@@ -29,6 +29,7 @@ interface ChatInputProps {
   showAddDatasetsModal?: boolean;
   showCollectionsButton?: boolean;
   placeholder?: string;
+  expertModeAvailable?: boolean;
 }
 
 export interface ChatInputRef {
@@ -53,6 +54,7 @@ export const ChatInput = React.forwardRef<ChatInputRef, ChatInputProps>(
       showAddDatasetsModal = false,
       showCollectionsButton = true,
       placeholder = "Ask me anything...",
+      expertModeAvailable = false,
     },
     ref,
   ) => {
@@ -236,7 +238,7 @@ export const ChatInput = React.forwardRef<ChatInputRef, ChatInputProps>(
                     </Button>
                   ) : null}
 
-                  {expertModeEnabled && (
+                  {expertModeEnabled && expertModeAvailable && (
                     <div
                       className={cn(
                         "inline-flex items-center gap-3 rounded-3xl shadow-s1 border border-slate-350 bg-white h-10 px-4 py-2",

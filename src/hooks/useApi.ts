@@ -44,6 +44,10 @@ import {
   logWarn,
 } from "@/lib/logger";
 import {
+  createPowerSearchGateway,
+  type PowerSearchGateway,
+} from "@/lib/powerSearch/gateway";
+import {
   type AuthRetryPolicy,
   fetchWithAuth,
   getApiBaseUrl,
@@ -361,6 +365,20 @@ export function useApi() {
       ),
     };
   }, [makeRequest, authAvailability, principalId, gatewayOrigin]);
+
+  const powerSearchGateway = useMemo<PowerSearchGateway>(
+    () =>
+      createPowerSearchGateway((path, init) =>
+        makeRequest(
+          path,
+          init,
+          init.method === "GET" && principalId !== null
+            ? { expectedPrincipalId: principalId }
+            : { retryOn401: false },
+        ),
+      ),
+    [makeRequest, principalId],
+  );
 
   const queryDatasets = useCallback(
     async (payload: any): Promise<any> => {
@@ -1886,6 +1904,10 @@ export function useApi() {
     sessionPrincipalId: authAvailability === "available" ? principalId : null,
     datasetOnboarding,
     datasetPermissions,
+    powerSearch: {
+      gateway: powerSearchGateway,
+      principalId: authAvailability === "available" ? principalId : null,
+    },
     classifyIntent,
     queryDatasets,
     queryCollections,

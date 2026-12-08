@@ -31,6 +31,18 @@ describe("ChatInput", () => {
     mockUseFeatureFlag.mockReturnValue(false);
   });
 
+  it("shows the Expert mode switch only when the user may use it", () => {
+    mockUseFeatureFlag.mockImplementation((id: string) => id === "expertMode");
+    const { rerender } = render(
+      <ChatInput {...defaultProps} expertModeAvailable={false} />,
+    );
+    expect(screen.queryByRole("switch", { name: "Expert mode" })).toBeNull();
+    expect(screen.queryByText("Expert Mode")).toBeNull();
+
+    rerender(<ChatInput {...defaultProps} expertModeAvailable />);
+    expect(screen.getByText("Expert Mode")).toBeInTheDocument();
+  });
+
   it("keeps collection controls available with feature overrides enabled", async () => {
     mockUseFeatureFlag.mockReturnValue(true);
     const onAddDatasets = vi.fn();

@@ -6,6 +6,8 @@ import { Button } from "../Button";
 
 interface DataTableProps {
   tableData: TableData;
+  /** Show column names and values as returned, e.g. for a SQL result. */
+  verbatim?: boolean;
 }
 
 // Function to format column names
@@ -49,7 +51,20 @@ function formatCellValue(value: string | number): string {
   return value;
 }
 
-export function DataTable({ tableData }: DataTableProps) {
+const LONG_VALUE = 40;
+
+/** Verbatim values keep their line; long ones wrap at a readable width. */
+function VerbatimValue({ value }: { value: string | number }) {
+  return String(value).length > LONG_VALUE ? (
+    <span className="block w-max max-w-sm [overflow-wrap:anywhere]">
+      {value}
+    </span>
+  ) : (
+    <span className="whitespace-nowrap">{value}</span>
+  );
+}
+
+export function DataTable({ tableData, verbatim = false }: DataTableProps) {
   const [showAllRows, setShowAllRows] = useState(false);
   const defaultRowCount = 20;
 
@@ -68,9 +83,10 @@ export function DataTable({ tableData }: DataTableProps) {
               {tableData.columns.map((column, index) => (
                 <th
                   key={index}
-                  className="px-2 py-2.25 text-body-14-medium text-left text-gray-650 border-b border-slate-200 border-r border-slate-200 last:border-r-0"
+                  scope="col"
+                  className={`px-2 py-2.25 text-body-14-medium text-left text-gray-650 border-b border-slate-200 border-r border-slate-200 last:border-r-0 ${verbatim ? "whitespace-nowrap" : ""}`}
                 >
-                  {formatColumnName(column.name)}
+                  {verbatim ? column.name : formatColumnName(column.name)}
                 </th>
               ))}
             </tr>
@@ -87,7 +103,11 @@ export function DataTable({ tableData }: DataTableProps) {
                         : "border-b border-slate-200"
                     }`}
                   >
-                    {formatCellValue(cell.value)}
+                    {verbatim ? (
+                      <VerbatimValue value={cell.value} />
+                    ) : (
+                      formatCellValue(cell.value)
+                    )}
                   </td>
                 ))}
               </tr>

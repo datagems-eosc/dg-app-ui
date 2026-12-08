@@ -6,11 +6,14 @@ import { AIMessageHeader } from "@ui/chat/AIMessageHeader";
 import { ChatRecommendations } from "@ui/chat/ChatRecommendations";
 import DatasetProposalBlock from "@ui/chat/DatasetProposalBlock";
 import { TemperatureMap } from "@ui/chat/TemperatureMap";
+import { AnswerSqlPanel } from "@/components/PowerSearch/AnswerSqlPanel";
 import { useFeatureFlag } from "@/contexts/FeatureFlagsContext";
 import type { Message } from "@/types/chat";
 
 interface AIMessageProps {
   message: Message;
+  /** The datasets the question before this answer was asked about. */
+  questionDatasetIds?: string[];
   onSourcesClick?: () => void;
   onRecommendationClick?: (recommendation: string) => void;
   onDatasetProposalConfirm?: () => void;
@@ -19,6 +22,7 @@ interface AIMessageProps {
 
 export function AIMessage({
   message,
+  questionDatasetIds,
   onSourcesClick,
   onRecommendationClick,
   onDatasetProposalConfirm,
@@ -61,8 +65,13 @@ export function AIMessage({
           <AIMessageContent
             content={message.content}
             tableData={message.tableData}
-            sqlQuery={message.sqlQuery}
           />
+          {message.sqlQuery ? (
+            <AnswerSqlPanel
+              sql={message.sqlQuery}
+              datasetIds={questionDatasetIds}
+            />
+          ) : null}
           <AIMessageActions
             sources={message.sources}
             onSourcesClick={onSourcesClick}

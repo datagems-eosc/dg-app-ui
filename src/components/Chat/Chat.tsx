@@ -10,11 +10,18 @@ import DatasetChangeWarning from "@ui/chat/DatasetChangeWarning";
 import { datasetProposalPrompt } from "@ui/chat/DatasetProposalBlock";
 import { Database } from "lucide-react";
 import { useRouter } from "next/navigation";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { ConversationMessage } from "@/app/chat/page";
 import { APP_ROUTES } from "@/config/appUrls";
 import { UI_CONSTANTS } from "@/config/uiConstants";
 import { useCollections } from "@/contexts/CollectionsContext";
+import { useFeatureFlag } from "@/contexts/FeatureFlagsContext";
 import { useApi } from "@/hooks/useApi";
 import { useDatasetDetails } from "@/hooks/useDatasetDetails";
 import { ApiErrorMessage } from "@/lib/apiErrors";
@@ -30,6 +37,8 @@ import { getNavigationUrl } from "@/lib/utils";
 import type { Message } from "@/types/chat";
 import type { ApiCollection, Collection } from "@/types/collection";
 import AddDatasetsModal from "../AddDatasetsModal";
+import { PowerSearchProvider } from "../PowerSearch/PowerSearchContext";
+import { usePowerSearchAccess } from "../PowerSearch/usePowerSearchAccess";
 import SelectedDatasetsPanel from "../SelectedDatasetsPanel";
 
 interface ChatProps {
@@ -238,6 +247,31 @@ export default function Chat({
   >({});
   const router = useRouter();
   const api = useApi();
+  const expertModeEnabled = useFeatureFlag("expertMode");
+  const { gateway: powerSearchGateway, principalId } = api.powerSearch;
+  const { access: powerSearchAccess, recheck: recheckPowerSearch } =
+    usePowerSearchAccess(powerSearchGateway, selectedDatasets, {
+      enabled: expertModeEnabled && principalId !== null,
+    });
+  const powerSearch = useMemo(
+    () =>
+      principalId === null
+        ? null
+        : {
+            principalId,
+            access: powerSearchAccess,
+            recheck: recheckPowerSearch,
+            gateway: powerSearchGateway,
+            datasetIds: selectedDatasets,
+          },
+    [
+      principalId,
+      powerSearchAccess,
+      recheckPowerSearch,
+      powerSearchGateway,
+      selectedDatasets,
+    ],
+  );
 
   // Determine initial visibility of the right panel responsively (show on >= sm)
   useEffect(() => {
@@ -1224,16 +1258,20 @@ export default function Chat({
                 className={`${messages.length === 0 && isGeneratingAIResponse ? "min-h-[200px]" : "min-h-0"}`}
                 ref={messagesEndRef}
               >
-                <ChatMessages
-                  messages={messages}
-                  isMessagesLoading={isMessagesLoading}
-                  pendingStep={isGeneratingAIResponse ? workingStep : undefined}
-                  messagesEndRef={messagesEndRef}
-                  onSourcesClick={handleSourcesClick}
-                  onRecommendationClick={handleRecommendationClick}
-                  onDatasetProposalConfirm={handleDatasetProposalConfirm}
-                  showSelectedPanel={showSelectedPanel}
-                />
+                <PowerSearchProvider value={powerSearch}>
+                  <ChatMessages
+                    messages={messages}
+                    isMessagesLoading={isMessagesLoading}
+                    pendingStep={
+                      isGeneratingAIResponse ? workingStep : undefined
+                    }
+                    messagesEndRef={messagesEndRef}
+                    onSourcesClick={handleSourcesClick}
+                    onRecommendationClick={handleRecommendationClick}
+                    onDatasetProposalConfirm={handleDatasetProposalConfirm}
+                    showSelectedPanel={showSelectedPanel}
+                  />
+                </PowerSearchProvider>
               </div>
             )
           )}
@@ -1291,6 +1329,7 @@ export default function Chat({
                 error={error}
                 showAddDatasetsModal={showAddDatasetsModal}
                 placeholder={chatInputPlaceholder(selectedDatasets.length)}
+                expertModeAvailable={powerSearchAccess.status === "granted"}
               />
             </div>
           </div>
@@ -1327,6 +1366,7 @@ export default function Chat({
               error={error}
               showAddDatasetsModal={showAddDatasetsModal}
               placeholder={chatInputPlaceholder(selectedDatasets.length)}
+              expertModeAvailable={powerSearchAccess.status === "granted"}
             />
           </div>
         </div>
