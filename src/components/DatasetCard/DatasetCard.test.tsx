@@ -189,5 +189,23 @@ describe("DatasetCard", () => {
       expect(onAddToCollection).toHaveBeenCalledWith(mockDataset);
       expect(onClick).not.toHaveBeenCalled();
     });
+
+    it("highlights a dataset on the list like a selected one", () => {
+      const cardClass = (props: object) => {
+        const { container, unmount } = render(
+          <DatasetCard {...defaultProps} {...props} />,
+        );
+        const className = (container.firstChild as HTMLElement).className;
+        unmount();
+        return className;
+      };
+
+      const plain = cardClass({});
+      const selected = cardClass({ isMultiSelected: true });
+      const added = cardClass({ isAddedToCollection: true });
+
+      expect(selected).not.toBe(plain);
+      expect(added).toBe(selected);
+    });
   });
 });
