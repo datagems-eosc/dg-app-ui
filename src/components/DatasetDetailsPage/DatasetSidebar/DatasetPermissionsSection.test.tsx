@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { stubLayout } from "@/components/ui/__testing__/layout";
 
 const mockPush = vi.fn();
 const mockUseFeatureFlag = vi.fn();
@@ -232,7 +233,7 @@ describe("DatasetPermissionsSection — dataset group access entry", () => {
   });
 
   it("opens the shared destination in place instead of navigating to settings", () => {
-    render(<DatasetPermissionsSection {...defaultProps} />);
+    render(<DatasetPermissionsSection {...defaultProps} hasManagePermission />);
 
     expect(screen.queryByTestId("access-modal")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /manage access/i }));
@@ -243,34 +244,169 @@ describe("DatasetPermissionsSection — dataset group access entry", () => {
     expect(mockPush).not.toHaveBeenCalled();
   });
 
-  it("offers the entry without the manageDataset projection or a role label", () => {
-    // `hasManagePermission` is derived from `permissions.manageDataset` and a
-    // context-grant role, neither of which authorizes granting. The new flow
-    // reads effective capabilities itself and explains what they allow, so the
-    // entry is not hidden on that basis.
-    render(
-      <DatasetPermissionsSection
-        {...defaultProps}
-        hasManagePermission={false}
-        permissions={[]}
-      />,
-    );
+  it.each([[], ["Browse"], undefined])(
+    "hides management without a verified capability: %j",
+    (permissions) => {
+      render(
+        <DatasetPermissionsSection
+          {...defaultProps}
+          permissions={permissions}
+        />,
+      );
+      expect(
+        screen.queryByRole("button", { name: /manage access/i }),
+      ).not.toBeInTheDocument();
+      expect(screen.queryByTestId("access-modal")).not.toBeInTheDocument();
+    },
+  );
 
-    expect(
-      screen.getByRole("button", { name: /manage access/i }),
-    ).toBeEnabled();
+  it("labels the entry Manage, as in the column's design, and names it Manage access", () => {
+    render(<DatasetPermissionsSection {...defaultProps} hasManagePermission />);
+    expect(screen.getByRole("button", { name: /^Manage/ })).toHaveTextContent(
+      /^Manage$/,
+    );
   });
 
   it("closes the shared destination again", () => {
-    render(<DatasetPermissionsSection {...defaultProps} />);
+    render(<DatasetPermissionsSection {...defaultProps} hasManagePermission />);
     fireEvent.click(screen.getByRole("button", { name: /manage access/i }));
     expect(screen.getByTestId("access-modal")).toBeInTheDocument();
   });
 
   it("offers no entry for a dataset with no id", () => {
-    render(<DatasetPermissionsSection {...defaultProps} datasetId="" />);
+    render(
+      <DatasetPermissionsSection
+        {...defaultProps}
+        hasManagePermission
+        datasetId=""
+      />,
+    );
     expect(
       screen.getByRole("button", { name: /manage access/i }),
     ).toBeDisabled();
   });
+});
+
+describe("DatasetPermissionsSection in the Overview", () => {
+  beforeEach(() => mockUseFeatureFlag.mockReturnValue(false));
+
+  it("titles the section without an icon and lists the capabilities in order", () => {
+    render(
+      <DatasetPermissionsSection
+        {...defaultProps}
+        permissions={["Manage", "Search", "Browse"]}
+      />,
+    );
+    expect(
+      screen
+        .getByRole("heading", { name: "Your permissions" })
+        .querySelector("svg"),
+    ).toBeNull();
+    expect(
+      within(screen.getByRole("list", { name: "Your permissions" }))
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual(["Browse", "Manage", "Search"]);
+  });
+
+  it("folds many capabilities to two lines with +N more", async () => {
+    const { stubLayout } = await import("@/components/ui/__testing__/layout");
+    stubLayout({ width: 200 });
+    const many = [
+      "Browse",
+      "Edit",
+      "Download",
+      "Manage",
+      "Search",
+      "Share",
+      "Delete",
+      "Publish",
+      "Archive",
+      "Audit",
+      "Export",
+      "Import",
+    ];
+    render(<DatasetPermissionsSection {...defaultProps} permissions={many} />);
+    fireEvent.click(
+      screen.getByRole("button", { name: /^\+\d+ more permissions$/ }),
+    );
+    expect(
+      within(screen.getByRole("list", { name: "Your permissions" })).getByText(
+        "Import",
+      ),
+    ).toBeInTheDocument();
+    vi.restoreAllMocks();
+  });
+});
+
+describe("DatasetPermissionsSection on one row", () => {
+  beforeEach(() => mockUseFeatureFlag.mockReturnValue(false));
+  afterEach(() => vi.restoreAllMocks());
+
+  const onTitleRow = (node: HTMLElement) =>
+    screen
+      .getByRole("heading", { name: "Your permissions" })
+      .parentElement?.contains(node) ?? false;
+
+  it("puts the chips beside the title when there is no action", () => {
+    // 144 + 8 + "Browse" 64 = 216
+    stubLayout({ width: 300 });
+    render(<DatasetPermissionsSection {...defaultProps} />);
+    expect(
+      onTitleRow(screen.getByRole("list", { name: "Your permissions" })),
+    ).toBe(true);
+  });
+
+  it("keeps Manage on the row when chips and button fit", () => {
+    // 144 + 8 + 64 + 8 + "Manage" 64 = 288
+    stubLayout({ width: 358 });
+    render(<DatasetPermissionsSection {...defaultProps} hasManagePermission />);
+    expect(onTitleRow(screen.getByRole("button", { name: /^Manage/ }))).toBe(
+      true,
+    );
+    expect(
+      onTitleRow(screen.getByRole("list", { name: "Your permissions" })),
+    ).toBe(true);
+  });
+
+  it("stacks many permissions with Manage", () => {
+    stubLayout({ width: 358 });
+    render(
+      <DatasetPermissionsSection
+        {...defaultProps}
+        hasManagePermission
+        permissions={["Browse", "Download", "Manage", "Search"]}
+      />,
+    );
+    expect(
+      onTitleRow(screen.getByRole("list", { name: "Your permissions" })),
+    ).toBe(false);
+  });
+
+  it.each([
+    [undefined, "Permissions unavailable"],
+    [[], "No permissions shown"],
+  ])(
+    "puts the empty state %j on the row only when it fits",
+    (permissions, text) => {
+      stubLayout({ width: 358 });
+      const { unmount } = render(
+        <DatasetPermissionsSection
+          {...defaultProps}
+          permissions={permissions}
+        />,
+      );
+      expect(onTitleRow(screen.getByText(text))).toBe(true);
+      unmount();
+      vi.restoreAllMocks();
+      stubLayout({ width: 300 });
+      render(
+        <DatasetPermissionsSection
+          {...defaultProps}
+          permissions={permissions}
+        />,
+      );
+      expect(onTitleRow(screen.getByText(text))).toBe(false);
+    },
+  );
 });

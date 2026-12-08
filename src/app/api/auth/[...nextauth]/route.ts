@@ -1,5 +1,7 @@
 /* eslint-disable */
 // @ts-nocheck
+import { getKeycloakIssuer, keycloakTokenUrl } from "@/lib/keycloak";
+
 const NextAuth = require("next-auth").default;
 const KeycloakProvider = require("next-auth/providers/keycloak").default;
 
@@ -8,12 +10,6 @@ const logger = {
   info: (obj: any, msg?: string) => {
     const message = msg || JSON.stringify(obj);
     console.log(`[INFO] ${message}`, obj);
-  },
-  debug: (obj: any, msg?: string) => {
-    if (process.env.NODE_ENV === "development") {
-      const message = msg || JSON.stringify(obj);
-      console.log(`[DEBUG] ${message}`, obj);
-    }
   },
   error: (obj: any, msg?: string) => {
     const message = msg || JSON.stringify(obj);
@@ -30,95 +26,96 @@ if (!process.env.NEXTAUTH_URL) {
   process.env.NEXTAUTH_URL = fullBaseUrl;
 }
 
-const handler = NextAuth({
-  providers: [
-    KeycloakProvider({
-      clientId: process.env.KEYCLOAK_CLIENT_ID ?? "dg-app-ui",
-      clientSecret: process.env.KEYCLOAK_CLIENT_SECRET ?? "",
-      issuer:
-        process.env.KEYCLOAK_ISSUER ??
-        "https://datagems-dev.scayle.es/oauth/realms/dev",
-      client: {
-        token_endpoint_auth_method: "none", // PKCE public client
+const issuer = getKeycloakIssuer();
+
+const handler = issuer
+  ? NextAuth({
+      providers: [
+        KeycloakProvider({
+          clientId: process.env.KEYCLOAK_CLIENT_ID ?? "dg-app-ui",
+          clientSecret: process.env.KEYCLOAK_CLIENT_SECRET ?? "",
+          issuer,
+          client: {
+            token_endpoint_auth_method: "none", // PKCE public client
+          },
+          authorization: {
+            params: {
+              scope: "openid dg-app-api offline_access",
+              pkce: true,
+              redirect_uri: `${fullBaseUrl}/api/auth/callback/keycloak`,
+            },
+          },
+          checks: ["pkce"],
+        }),
+      ],
+      secret: process.env.NEXTAUTH_SECRET,
+      session: {
+        strategy: "jwt",
+        maxAge: 30 * 24 * 60 * 60, // 30 days
       },
-      authorization: {
-        params: {
-          scope: "openid dg-app-api offline_access",
-          pkce: true,
-          redirect_uri: `${fullBaseUrl}/api/auth/callback/keycloak`,
+      callbacks: {
+        async signIn() {
+          return true;
+        },
+        async redirect({ url, baseUrl }) {
+          const basePathForRedirect = process.env.NEXT_PUBLIC_BASE_PATH || "";
+          const fullBaseUrlForRedirect = `${baseUrl}${basePathForRedirect}`;
+
+          if (url.startsWith(fullBaseUrlForRedirect)) {
+            return url;
+          }
+
+          if (url.startsWith("/")) {
+            return `${fullBaseUrlForRedirect}${url}`;
+          }
+
+          if (url.startsWith(baseUrl)) {
+            return url.replace(baseUrl, fullBaseUrlForRedirect);
+          }
+
+          return fullBaseUrlForRedirect;
+        },
+        async session({ session, token }) {
+          if (token) {
+            session.accessToken = token.access_token;
+            session.user = token.user || session.user;
+
+            if (token.error) {
+              logger.error({ error: token.error }, "Session error");
+              (session as any).error = token.error;
+            }
+          }
+          return session;
+        },
+        async jwt({ token, account, user }) {
+          if (account) {
+            token.access_token = account.access_token;
+            token.refresh_token = account.refresh_token;
+            token.expires_at = account.expires_at;
+            token.user = user;
+            return token;
+          }
+
+          if (Date.now() < token.expires_at * 1000 - 30000) {
+            return token;
+          }
+
+          logger.info(
+            {
+              expiresAt: new Date(token.expires_at * 1000),
+              currentTime: new Date(),
+            },
+            "Access token expired, attempting refresh",
+          );
+          return refreshAccessToken(token);
         },
       },
-      checks: ["pkce"],
-    }),
-  ],
-  secret: process.env.NEXTAUTH_SECRET,
-  session: {
-    strategy: "jwt",
-    maxAge: 30 * 24 * 60 * 60, // 30 days
-  },
-  callbacks: {
-    async signIn({ user, account, profile, email, credentials }) {
-      logger.info({ user, account, profile }, "SignIn callback");
-      return true;
-    },
-    async redirect({ url, baseUrl }) {
-      logger.debug({ url, baseUrl }, "Redirect callback");
-      const basePathForRedirect = process.env.NEXT_PUBLIC_BASE_PATH || "";
-      const fullBaseUrlForRedirect = `${baseUrl}${basePathForRedirect}`;
-
-      if (url.startsWith(fullBaseUrlForRedirect)) {
-        return url;
-      }
-
-      if (url.startsWith("/")) {
-        return `${fullBaseUrlForRedirect}${url}`;
-      }
-
-      if (url.startsWith(baseUrl)) {
-        return url.replace(baseUrl, fullBaseUrlForRedirect);
-      }
-
-      return fullBaseUrlForRedirect;
-    },
-    async session({ session, token, user }) {
-      logger.debug({ session, token, user }, "Session callback");
-      if (token) {
-        session.accessToken = token.access_token;
-        session.user = token.user || session.user;
-
-        if (token.error) {
-          logger.error({ error: token.error }, "Session error");
-          (session as any).error = token.error;
-        }
-      }
-      return session;
-    },
-    async jwt({ token, account, user, profile }) {
-      logger.debug({ token, account, user, profile }, "JWT callback");
-      if (account) {
-        token.access_token = account.access_token;
-        token.refresh_token = account.refresh_token;
-        token.expires_at = account.expires_at;
-        token.user = user;
-        return token;
-      }
-
-      if (Date.now() < token.expires_at * 1000 - 30000) {
-        return token;
-      }
-
-      logger.info(
-        {
-          expiresAt: new Date(token.expires_at * 1000),
-          currentTime: new Date(),
-        },
-        "Access token expired, attempting refresh",
+    })
+  : () =>
+      Response.json(
+        { error: "The identity service is not configured." },
+        { status: 503 },
       );
-      return refreshAccessToken(token);
-    },
-  },
-  debug: process.env.NODE_ENV === "development",
-});
 
 /**
  * Takes a token, and returns a new token with updated
@@ -127,8 +124,7 @@ const handler = NextAuth({
  */
 async function refreshAccessToken(token) {
   try {
-    const url = `${process.env.KEYCLOAK_ISSUER}/protocol/openid-connect/token`;
-    logger.debug({ url }, "Refreshing token");
+    const url = keycloakTokenUrl(issuer);
 
     const response = await fetch(url, {
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -143,8 +139,7 @@ async function refreshAccessToken(token) {
     const refreshedTokens = await response.json();
 
     if (!response.ok) {
-      logger.error({ refreshedTokens }, "Token refresh failed");
-      throw refreshedTokens;
+      throw new Error(`Token refresh failed with status ${response.status}`);
     }
 
     logger.info("Token refresh successful");
@@ -156,8 +151,8 @@ async function refreshAccessToken(token) {
       refresh_token: refreshedTokens.refresh_token ?? token.refresh_token, // Fall back to old refresh token, but note that
       // many providers give a new refresh token when you use the old one
     };
-  } catch (error) {
-    logger.error({ error }, "Error refreshing access token");
+  } catch {
+    logger.error({}, "Error refreshing access token");
     return {
       ...token,
       error: "RefreshAccessTokenError",

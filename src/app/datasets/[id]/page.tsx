@@ -1,37 +1,97 @@
 "use client";
 
+import { Button } from "@ui/Button";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import DashboardLayout from "@/components/DashboardLayout";
 import DatasetDetailsPageContent from "@/components/DatasetDetailsPage/DatasetDetailsPageContent";
 import { APP_ROUTES } from "@/config/appUrls";
-import { DATASET_ROLE_MAP } from "@/config/contextGrantRoles";
 import type { DatasetPlus } from "@/data/dataset";
 import { useApi } from "@/hooks/useApi";
 import { decodeCallerPermissions } from "@/lib/datasetPermissions/decode";
 import {
+  datasetPermissionEvidence,
+  decideAction,
+  PERMISSIONS_FAILED,
   permissionLabelsForDisplay,
   SHARING_WITHOUT_EVIDENCE,
 } from "@/lib/datasetPermissions/model";
-import { logApiError, logWarn } from "@/lib/logger";
+import { ACCESS_ACTION_NAMES } from "@/lib/datasetPermissions/types";
+import {
+  type FieldOfScienceCategory,
+  fieldOfScienceLabels,
+} from "@/lib/fieldsOfScience";
+import { logApiError, logError } from "@/lib/logger";
 import { getNavigationUrl } from "@/lib/utils";
-import type { ContextGrant } from "@/types/contextGrants";
+import { loadFieldsOfScience } from "@/lib/vocabularyService";
+
+const DATASET_ERROR_MESSAGES = {
+  "not-found": "Dataset not found.",
+  "no-access": "You don't have access to this dataset.",
+  "request-failed": "We couldn't load this dataset.",
+  "missing-id": "Dataset ID is required",
+  "authentication-required": "Authentication required",
+};
+const MANAGEMENT_PERMISSIONS = [
+  ACCESS_ACTION_NAMES.grant,
+  ACCESS_ACTION_NAMES.revoke,
+];
+
+type DatasetErrorKind = keyof typeof DATASET_ERROR_MESSAGES;
 
 type DatasetReadState =
   | { owner: string | null; status: "loading" }
   | { owner: string; status: "success"; dataset: DatasetPlus }
-  | { owner: string; status: "error"; error: string };
+  | { owner: string; status: "error"; kind: DatasetErrorKind };
 
 export default function DatasetDetailsPage() {
+  const [attempt, setAttempt] = useState(0);
   const params = useParams();
   const router = useRouter();
   const searchParams = useSearchParams();
   const api = useApi();
   const principalId = api.datasetPermissions.scope?.principalId ?? null;
+  // Reload on a dataset or account change, or on Try again. Keep the current
+  // readers available without binding file selection or scroll to callbacks.
+  const getDatasetByIdRef = useRef(api.getDatasetById);
+  const readGlobalPermissionsRef = useRef(
+    api.datasetPermissions.gateway.readGlobalPermissions,
+  );
+  useEffect(() => {
+    getDatasetByIdRef.current = api.getDatasetById;
+    readGlobalPermissionsRef.current =
+      api.datasetPermissions.gateway.readGlobalPermissions;
+  }, [
+    api.getDatasetById,
+    api.datasetPermissions.gateway.readGlobalPermissions,
+  ]);
   const [read, setRead] = useState<DatasetReadState>({
     owner: null,
     status: "loading",
   });
+
+  // The dataset never waits for the vocabulary: its fields of science show a
+  // placeholder until it arrives (null), and show as stored when it cannot be
+  // loaded or comes back empty.
+  const [fieldsOfScience, setFieldsOfScience] = useState<
+    FieldOfScienceCategory[] | null
+  >(null);
+  useEffect(() => {
+    if (!api.hasToken) return;
+    let isCancelled = false;
+    loadFieldsOfScience(api.getFieldsOfScience).then(
+      (categories) => {
+        if (!isCancelled) setFieldsOfScience(categories);
+      },
+      (reason: unknown) => {
+        logError("Failed to fetch fields of science", reason);
+        if (!isCancelled) setFieldsOfScience([]);
+      },
+    );
+    return () => {
+      isCancelled = true;
+    };
+  }, [api.hasToken, api.getFieldsOfScience]);
 
   const datasetId = useMemo(() => {
     if (!params?.id || typeof params.id !== "string") {
@@ -50,79 +110,96 @@ export default function DatasetDetailsPage() {
     }
 
     let isCancelled = false;
+    const controller = new AbortController();
 
     const fetchDataset = async () => {
       setRead({ owner, status: "loading" });
 
       try {
-        const apiDataset = await api.getDatasetById(datasetId, [
-          "id",
-          "code",
-          "name",
-          "headline",
-          "description",
-          "license",
-          "url",
-          "version",
-          "fieldOfScience",
-          "keywords",
-          "datePublished",
-          "collections.id",
-          "collections.code",
-          "collections.name",
-          "collections.datasetCount",
-          "permissions.browseDataset",
-          "permissions.editDataset",
-          "permissions.downloadDatasetFile",
-          "permissions.manageDataset",
-          "language",
-          "country",
-          "citeAs",
-          "profileRaw",
+        const [apiDataset, global] = await Promise.all([
+          getDatasetByIdRef.current(
+            datasetId,
+            [
+              "id",
+              "code",
+              "name",
+              "headline",
+              "description",
+              "license",
+              "url",
+              "version",
+              "fieldOfScience",
+              "keywords",
+              "datePublished",
+              "collections.id",
+              "collections.code",
+              "collections.name",
+              "permissions.browseDataset",
+              "permissions.searchDataset",
+              "permissions.editDataset",
+              "permissions.downloadDatasetFile",
+              ...MANAGEMENT_PERMISSIONS.map(
+                (name) =>
+                  `permissions.${name[0].toLowerCase()}${name.slice(1)}`,
+              ),
+              "language",
+              "country",
+              "citeAs",
+              "profileRaw",
+            ],
+            // A late 401 is replayed only for this principal, and never after
+            // the read was cancelled (a new user, dataset or unmount).
+            { signal: controller.signal, principalId },
+          ),
+          readGlobalPermissionsRef.current(controller.signal).catch(() => ({
+            evidence: PERMISSIONS_FAILED,
+          })),
         ]);
 
         if (isCancelled) return;
 
         if (!apiDataset || typeof apiDataset !== "object") {
-          setRead({ owner, status: "error", error: "Dataset not found" });
+          setRead({ owner, status: "error", kind: "not-found" });
           return;
         }
-        let mappedDataset = mapApiDatasetToDatasetPlus(apiDataset);
-        const hasManageFromDataset = mappedDataset.permissions?.some(
-          (p) => p.toLowerCase() === "manage",
+        const evidence = {
+          global: global.evidence,
+          datasetContext: datasetPermissionEvidence(
+            decodeCallerPermissions(apiDataset.permissions),
+            MANAGEMENT_PERMISSIONS,
+          ),
+        };
+        const mayManage =
+          decideAction("grant", evidence) === "allowed" ||
+          decideAction("revoke", evidence) === "allowed";
+        const mappedDataset = mapApiDatasetToDatasetPlus(apiDataset);
+        mappedDataset.permissions = mappedDataset.permissions?.filter(
+          (name) => name !== "Manage",
         );
-        if (!hasManageFromDataset) {
-          try {
-            const grants: ContextGrant[] =
-              await api.getCurrentUserContextGrants();
-            if (isCancelled) return;
-            const hasManageFromGrants = grants.some(
-              (g) =>
-                g.targetType === 0 &&
-                g.targetId === datasetId &&
-                g.role
-                  ?.toLowerCase()
-                  .includes(DATASET_ROLE_MAP.manage.toLowerCase()),
-            );
-            if (hasManageFromGrants) {
-              mappedDataset = {
-                ...mappedDataset,
-                permissions: [...(mappedDataset.permissions ?? []), "Manage"],
-              };
-            }
-          } catch (grantsErr) {
-            logWarn("Failed to fetch context grants for dataset permissions", {
-              datasetId,
-              error: grantsErr,
-            });
-          }
-        }
+        if (mayManage)
+          mappedDataset.permissions = [
+            ...(mappedDataset.permissions ?? []),
+            "Manage",
+          ];
         if (isCancelled) return;
         setRead({ owner, status: "success", dataset: mappedDataset });
       } catch (err) {
         if (isCancelled) return;
         logApiError("fetchDataset", err, { datasetId });
-        setRead({ owner, status: "error", error: "Failed to load dataset" });
+        const status =
+          typeof err === "object" && err !== null && "status" in err
+            ? err.status
+            : undefined;
+        setRead({
+          owner,
+          status: "error",
+          kind:
+            status === 404
+              ? "not-found"
+              : status === 403
+                ? "no-access"
+                : "request-failed",
+        });
       }
     };
 
@@ -130,25 +207,33 @@ export default function DatasetDetailsPage() {
 
     return () => {
       isCancelled = true;
+      controller.abort();
     };
-  }, [
-    datasetId,
-    principalId,
-    owner,
-    api.hasToken,
-    api.getDatasetById,
-    api.getCurrentUserContextGrants,
-  ]);
+  }, [attempt, datasetId, principalId, owner, api.hasToken]);
 
-  const error = !datasetId
-    ? "Dataset ID is required"
+  const errorKind: DatasetErrorKind | null = !datasetId
+    ? "missing-id"
     : !api.hasToken || !principalId
-      ? "Authentication required"
+      ? "authentication-required"
       : read.owner === owner && read.status === "error"
-        ? read.error
+        ? read.kind
         : null;
-  const dataset =
+  const error = errorKind ? DATASET_ERROR_MESSAGES[errorKind] : null;
+  const readDataset =
     read.owner === owner && read.status === "success" ? read.dataset : null;
+  const dataset = useMemo(
+    () =>
+      readDataset?.fieldOfScience
+        ? {
+            ...readDataset,
+            fieldOfScience: fieldOfScienceLabels(
+              readDataset.fieldOfScience,
+              fieldsOfScience ?? [],
+            ),
+          }
+        : readDataset,
+    [readDataset, fieldsOfScience],
+  );
   const isLoading =
     !error && (read.owner !== owner || read.status === "loading");
 
@@ -173,16 +258,16 @@ export default function DatasetDetailsPage() {
             <h1 className="text-H2-24-semibold text-gray-900 mb-2">
               {error || "Dataset Not Found"}
             </h1>
-            <p className="text-gray-600 mb-4">
-              {error ||
-                "The dataset you're looking for doesn't exist or has been removed."}
-            </p>
-            <button
+            {errorKind === "request-failed" && (
+              <Button onClick={() => setAttempt((value) => value + 1)}>
+                Try again
+              </Button>
+            )}
+            <Button
               onClick={() => router.push(getNavigationUrl(APP_ROUTES.BROWSE))}
-              className="px-4 py-2 bg-blue-500 text-white rounded-md hover:bg-blue-600"
             >
               Go to Browse
-            </button>
+            </Button>
           </div>
         </div>
       </DashboardLayout>
@@ -194,7 +279,9 @@ export default function DatasetDetailsPage() {
   return (
     <DashboardLayout>
       <DatasetDetailsPageContent
+        key={owner}
         dataset={dataset}
+        fieldsOfSciencePending={fieldsOfScience === null}
         returnToRoles={returnTo === "settings-roles"}
       />
     </DashboardLayout>

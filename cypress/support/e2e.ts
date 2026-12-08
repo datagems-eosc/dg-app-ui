@@ -32,7 +32,6 @@ beforeEach(() => {
     return;
   }
 
-  // Perform a full login flow. The `cy.login()` command will read credentials from
-  // `cypress/fixtures/credentials.json` or from `CYPRESS_USERNAME` / `CYPRESS_PASSWORD` env vars.
+  // Login reads CYPRESS_USERNAME and CYPRESS_PASSWORD from the environment.
   cy.login();
 });

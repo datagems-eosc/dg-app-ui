@@ -5,9 +5,7 @@ import { useEffect, useState } from "react";
 import Browse from "@/components/Browse";
 import CreateCollectionModal from "@/components/CreateCollectionModal";
 import DashboardLayout from "@/components/DashboardLayout";
-import { useCollections } from "@/contexts/CollectionsContext";
 import { useDataset } from "@/contexts/DatasetContext";
-import { mockDatasets } from "@/data/dataset";
 import { getNavigationUrl } from "@/lib/utils";
 
 export default function FavoritesPage() {
@@ -18,6 +16,9 @@ export default function FavoritesPage() {
   const [showCreateCollectionModal, setShowCreateCollectionModal] =
     useState(false);
   const router = useRouter();
+  const availableSelection = selectedDatasets.filter((id) =>
+    favoriteDatasets.some((dataset) => dataset.id === id),
+  );
 
   // On mount: clear any previous chat selection as this is not the chat page
   useEffect(() => {
@@ -31,7 +32,7 @@ export default function FavoritesPage() {
     // Persist only when user explicitly opts to chat
     localStorage.setItem(
       "chatSelectedDatasets",
-      JSON.stringify(selectedDatasets),
+      JSON.stringify(availableSelection),
     );
     router.push(getNavigationUrl("/chat"));
   };
@@ -44,11 +45,8 @@ export default function FavoritesPage() {
     setShowSelectedPanel(false);
   };
 
+  // Browse asks for a selection first.
   const handleAddToCollection = () => {
-    if (selectedDatasets.length === 0) {
-      alert("Please select some datasets first");
-      return;
-    }
     setShowCreateCollectionModal(true);
   };
 
@@ -66,7 +64,7 @@ export default function FavoritesPage() {
           subtitle="List of all datasets"
           isLoading={isFavoritesLoading}
           showSelectAll={true}
-          selectedDatasets={selectedDatasets}
+          selectedDatasets={availableSelection}
           onSelectedDatasetsChange={setSelectedDatasets}
           showSelectedPanel={showSelectedPanel}
           onCloseSidebar={handleCloseSidebar}
@@ -76,11 +74,11 @@ export default function FavoritesPage() {
         />
 
         <CreateCollectionModal
-          isVisible={showCreateCollectionModal}
+          isVisible={showCreateCollectionModal && availableSelection.length > 0}
           onClose={() => setShowCreateCollectionModal(false)}
           onCreateCollection={handleCreateCollection}
-          selectedDatasets={selectedDatasets}
-          datasets={mockDatasets}
+          selectedDatasets={availableSelection}
+          datasets={favoriteDatasets}
         />
       </div>
     </DashboardLayout>
