@@ -13,7 +13,9 @@ const api = {
   queryDatasets: vi.fn().mockResolvedValue({ items: [] }),
   getConversation: vi.fn().mockResolvedValue({}),
   queryMessages: vi.fn().mockResolvedValue({ items: [] }),
-  getConversationETag: vi.fn().mockResolvedValue("tag-1"),
+  getConversationDatasetLinks: vi
+    .fn()
+    .mockResolvedValue({ eTag: "tag-1", links: [] }),
   patchConversationDatasets: vi.fn().mockResolvedValue(undefined),
 };
 
@@ -857,22 +859,26 @@ describe("ChatPageContent – a conversation keeps its own selection (D18)", () 
     answer({ datasets: [] });
   });
 
-  it("saves the selection that answered to the conversation", async () => {
+  it("saves the selection a question is asked with to the conversation", async () => {
     render(<ChatPageContent />);
     await waitFor(() =>
       expect(lastChatProps().selectedDatasets).toEqual([SEARCHABLE_A]),
     );
 
-    await act(async () =>
-      lastChatProps().onInDataAnswer(CONV, [SEARCHABLE_A, SEARCHABLE_B]),
-    );
+    await act(async () => {
+      await lastChatProps().saveSelection(CONV, [SEARCHABLE_A, SEARCHABLE_B]);
+    });
 
-    await waitFor(() =>
-      expect(api.patchConversationDatasets).toHaveBeenCalledExactlyOnceWith(
-        CONV,
-        [SEARCHABLE_A, SEARCHABLE_B],
-        "tag-1",
-      ),
+    expect(api.getConversationDatasetLinks).toHaveBeenCalledExactlyOnceWith(
+      CONV,
+    );
+    expect(api.patchConversationDatasets).toHaveBeenCalledExactlyOnceWith(
+      CONV,
+      [
+        { id: null, datasetId: SEARCHABLE_A },
+        { id: null, datasetId: SEARCHABLE_B },
+      ],
+      "tag-1",
     );
   });
 
@@ -886,11 +892,13 @@ describe("ChatPageContent – a conversation keeps its own selection (D18)", () 
       lastChatProps().onSelectedDatasetsChange([SEARCHABLE_B]),
     );
 
-    await act(async () => lastChatProps().onInDataAnswer(CONV, [SEARCHABLE_B]));
+    await act(async () => {
+      await expect(
+        lastChatProps().saveSelection(CONV, [SEARCHABLE_B]),
+      ).resolves.toBe(false);
+    });
 
-    await waitFor(() =>
-      expect(api.patchConversationDatasets).toHaveBeenCalled(),
-    );
+    expect(api.patchConversationDatasets).toHaveBeenCalled();
     expect(lastChatProps().selectedDatasets).toEqual([SEARCHABLE_B]);
     expect(JSON.parse(stored() ?? "null")?.ids).toEqual([SEARCHABLE_B]);
   });
@@ -900,10 +908,7 @@ describe("ChatPageContent – a conversation keeps its own selection (D18)", () 
     render(<ChatPageContent forcedDatasetIds={[pinned]} />);
     await waitFor(() => expect(api.getConversation).toHaveBeenCalled());
 
-    await act(async () => lastChatProps().onInDataAnswer?.(CONV, [pinned]));
-
-    expect(api.getConversationETag).not.toHaveBeenCalled();
-    expect(api.patchConversationDatasets).not.toHaveBeenCalled();
+    expect(lastChatProps().saveSelection).toBeUndefined();
   });
 
   it("stores nothing for a forced selection (Weather or Math)", async () => {

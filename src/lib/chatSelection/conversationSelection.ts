@@ -116,14 +116,32 @@ export function clearConversationSelections(): void {
   }
 }
 
+/** A saved link between the conversation and one dataset. */
+export interface ConversationDatasetLink {
+  id: string;
+  eTag: string;
+  datasetId: string;
+}
+
+/** The conversation's ETag and its saved dataset links, read before a save. */
+export interface ConversationDatasetLinks {
+  eTag: string;
+  links: ConversationDatasetLink[];
+}
+
+/** One entry of the save: a kept link with its id and ETag, or a new one. */
+export type ConversationDatasetPatchItem =
+  | { id: string; datasetId: string; eTag: string }
+  | { id: null; datasetId: string };
+
 /** The Gateway's "etag conflict" error code (`errors.json` `HashConflict`). */
 const HASH_CONFLICT = 107;
 
 interface ConversationDatasetsApi {
-  getConversationETag(id: string): Promise<string>;
+  getConversationDatasetLinks(id: string): Promise<ConversationDatasetLinks>;
   patchConversationDatasets(
     id: string,
-    datasetIds: readonly string[],
+    items: readonly ConversationDatasetPatchItem[],
     eTag: string,
   ): Promise<void>;
 }
@@ -131,12 +149,40 @@ interface ConversationDatasetsApi {
 const isHashConflict = (error: unknown) =>
   error instanceof GatewayError && error.details.code === HASH_CONFLICT;
 
+const key = (id: string) => id.toLowerCase();
+
 /**
- * Saves the selection that answered a question as the conversation's
- * datasets. The ETag changes after every answer, so it is read right before
- * the patch, and once more after a conflict. Never throws: a failure is
- * logged without IDs and the tab keeps its selection. Resolves to whether
- * the save went through.
+ * The save for `datasetIds`, built like the Gateway's own
+ * `SetConversationDatasets`: a dataset already saved keeps its link (id and
+ * ETag), a new one gets `id: null`, and links left out are deleted. `null`
+ * when the selection equals the saved set.
+ */
+function patchItems(
+  links: readonly ConversationDatasetLink[],
+  datasetIds: readonly string[],
+): ConversationDatasetPatchItem[] | null {
+  const byDataset = new Map(links.map((link) => [key(link.datasetId), link]));
+  const wanted = new Set(datasetIds.map(key));
+  if (
+    wanted.size === byDataset.size &&
+    [...wanted].every((id) => byDataset.has(id))
+  ) {
+    return null;
+  }
+  return normalizeIds(datasetIds).map((datasetId) => {
+    const link = byDataset.get(key(datasetId));
+    return link
+      ? { id: link.id, datasetId, eTag: link.eTag }
+      : { id: null, datasetId };
+  });
+}
+
+/**
+ * Saves the selection a question is asked with as the conversation's
+ * datasets; the search endpoints don't store them. The ETag goes stale only
+ * on a rename, but is read with the links right before the save, and once
+ * more after a conflict. Never throws: a failure is logged without IDs and
+ * the tab keeps its selection. Resolves to whether the saved set now matches.
  */
 export async function saveConversationSelection(
   api: ConversationDatasetsApi,
@@ -145,8 +191,10 @@ export async function saveConversationSelection(
 ): Promise<boolean> {
   for (let attempt = 1; ; attempt += 1) {
     try {
-      const eTag = await api.getConversationETag(conversationId);
-      await api.patchConversationDatasets(conversationId, datasetIds, eTag);
+      const current = await api.getConversationDatasetLinks(conversationId);
+      const items = patchItems(current.links, datasetIds);
+      if (!items) return true;
+      await api.patchConversationDatasets(conversationId, items, current.eTag);
       return true;
     } catch (error) {
       if (attempt < 2 && isHashConflict(error)) continue;

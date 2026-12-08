@@ -3,6 +3,11 @@
 import { useSession } from "next-auth/react";
 import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import { ApiErrorMessage } from "@/lib/apiErrors";
+import type {
+  ConversationDatasetLink,
+  ConversationDatasetLinks,
+  ConversationDatasetPatchItem,
+} from "@/lib/chatSelection/conversationSelection";
 import { type DatasetFeatures, featuresFromBody } from "@/lib/datasetFeatures";
 import {
   createDatasetAccessReader,
@@ -1066,48 +1071,68 @@ export function useApi() {
     [makeRequest],
   );
 
-  /** The conversation's current ETag; it changes after every answer. */
-  const getConversationETag = useCallback(
-    async (id: string): Promise<string> => {
-      const response = await makeRequest(`/conversation/${id}?f=id&f=eTag`, {
-        method: "GET",
-      });
+  /**
+   * The conversation's ETag and its saved dataset links, read right before a
+   * save. The ETag changes on a rename, not on answers or dataset saves. The
+   * read model names the links `datasets` (`conversationDatasets` is only the
+   * write model's name). Incomplete links are left out.
+   */
+  const getConversationDatasetLinks = useCallback(
+    async (id: string): Promise<ConversationDatasetLinks> => {
+      const response = await makeRequest(
+        `/conversation/${id}?f=eTag&f=datasets.id&f=datasets.eTag&f=datasets.dataset.id`,
+        { method: "GET" },
+      );
 
       if (!response.ok) {
-        throw await failedRequest("getConversationETag", response);
+        throw await failedRequest("getConversationDatasetLinks", response);
       }
 
-      const { eTag } = (await response.json()) as { eTag?: unknown };
-      if (typeof eTag !== "string" || eTag === "") {
+      const body = (await response.json()) as {
+        eTag?: unknown;
+        datasets?: unknown;
+      };
+      if (typeof body.eTag !== "string" || body.eTag === "") {
         throw new Error("The conversation came back without an ETag.");
       }
-      return eTag;
+      const links: ConversationDatasetLink[] = [];
+      for (const item of Array.isArray(body.datasets) ? body.datasets : []) {
+        const link = item as {
+          id?: unknown;
+          eTag?: unknown;
+          dataset?: { id?: unknown } | null;
+        } | null;
+        const datasetId = link?.dataset?.id;
+        if (
+          typeof link?.id === "string" &&
+          typeof link.eTag === "string" &&
+          typeof datasetId === "string"
+        ) {
+          links.push({ id: link.id, eTag: link.eTag, datasetId });
+        }
+      }
+      return { eTag: body.eTag, links };
     },
     [makeRequest],
   );
 
   /**
-   * Replaces the conversation's saved datasets with `datasetIds`: links left
-   * out are deleted, the listed ones created (`dg-app-api` `60fecca`,
-   * `ConversationService.PatchAsync`). A stale `eTag` fails with code 107.
+   * Replaces the conversation's saved dataset links with `items`: links left
+   * out are deleted, kept ones (id and ETag) stay, new ones (`id: null`) are
+   * created (`dg-app-api` `60fecca`, `ConversationService.PatchAsync`). A
+   * stale `eTag` fails with code 107.
    */
   const patchConversationDatasets = useCallback(
     async (
       id: string,
-      datasetIds: readonly string[],
+      items: readonly ConversationDatasetPatchItem[],
       eTag: string,
     ): Promise<void> => {
       const response = await makeRequest(
         "/conversation/me/patch/dataset?f=id&f=eTag",
         {
           method: "POST",
-          body: JSON.stringify({
-            id,
-            conversationDatasets: datasetIds.map((datasetId) => ({
-              datasetId,
-            })),
-            eTag,
-          }),
+          body: JSON.stringify({ id, conversationDatasets: items, eTag }),
         },
       );
 
@@ -1988,7 +2013,7 @@ export function useApi() {
     queryMessages,
     updateConversation,
     deleteConversation,
-    getConversationETag,
+    getConversationDatasetLinks,
     patchConversationDatasets,
     getFieldsOfScience,
     getLicenses,

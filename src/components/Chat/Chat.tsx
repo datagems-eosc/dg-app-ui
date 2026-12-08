@@ -59,10 +59,14 @@ interface ChatProps {
   /** A pending Home question handoff (UI #352), submitted at most once. */
   initialHandoff?: { id: string; originalQuery: string };
   /**
-   * An existing conversation got an in-data answer from these datasets, so
-   * the page can save them as the conversation's selection (D18).
+   * Saves the datasets a question in an existing conversation is asked with
+   * as the conversation's selection (D18). Awaited before the question is
+   * sent; a failed save never blocks it.
    */
-  onInDataAnswer?: (conversationId: string, datasetIds: string[]) => void;
+  saveSelection?: (
+    conversationId: string,
+    datasetIds: string[],
+  ) => Promise<unknown>;
 }
 
 // Add type for cross-dataset search result
@@ -97,7 +101,7 @@ export default function Chat({
   hideCollectionActions = false,
   initialCollectionId = null,
   initialHandoff,
-  onInDataAnswer,
+  saveSelection,
 }: ChatProps) {
   // Store only Message[] for UI rendering
   const [messages, setMessages] = useState<Message[]>([]);
@@ -568,6 +572,18 @@ export default function Chat({
     }
   }, [selectedDatasets, previousDatasets, messages.length, conversationId]);
 
+  /**
+   * Saves the selection a question is asked with before it is sent (D18).
+   * The save logs its own failures; the question goes out either way.
+   */
+  const saveBeforeAsking = async (id: string, datasetIds: string[]) => {
+    try {
+      await saveSelection?.(id, datasetIds);
+    } catch {
+      // Not blocking: the tab keeps its selection.
+    }
+  };
+
   const sendMessage = async (text: string) => {
     if (!text.trim()) return;
     setError(null);
@@ -620,6 +636,7 @@ export default function Chat({
           datasetIds: selectedDatasets,
         };
 
+        await saveBeforeAsking(conversationId, payload.datasetIds);
         const apiResponse = await api.searchInDataExplore(payload);
 
         // Process the API response directly to create AI message
@@ -630,7 +647,6 @@ export default function Chat({
 
         if (aiMessage) {
           setMessages((prev) => [...prev, aiMessage]);
-          onInDataAnswer?.(conversationId, payload.datasetIds);
         } else {
           setError(ApiErrorMessage.SEARCH_IN_DATA_FAILED);
         }
@@ -1091,6 +1107,7 @@ export default function Chat({
         datasetIds,
       };
 
+      await saveBeforeAsking(conversationId, datasetIds);
       const apiResponse = await api.searchInDataExplore(payload);
       const aiMessage = parseSearchInDataExploreResponse(
         apiResponse,
@@ -1109,7 +1126,6 @@ export default function Chat({
         );
         return aiMessage ? [...updated, aiMessage] : updated;
       });
-      if (aiMessage) onInDataAnswer?.(conversationId, datasetIds);
     } catch (err: unknown) {
       let message: string = ApiErrorMessage.UNEXPECTED_ERROR;
       if (err instanceof Error) message = err.message;

@@ -35,37 +35,98 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("useApi().getConversationETag", () => {
-  it("reads only the conversation's id and ETag", async () => {
-    const fetchMock = respond({ id: CONV, eTag: "tag-1" });
+describe("useApi().getConversationDatasetLinks", () => {
+  it("reads only the conversation's ETag and its dataset links", async () => {
+    const fetchMock = respond({
+      eTag: "tag-1",
+      datasets: [
+        { id: "link-a", eTag: "la", dataset: { id: A } },
+        { id: "link-b", eTag: "lb", dataset: { id: B } },
+      ],
+    });
     vi.stubGlobal("fetch", fetchMock);
     const { result } = renderHook(() => useApi());
 
-    await expect(result.current.getConversationETag(CONV)).resolves.toBe(
-      "tag-1",
-    );
+    await expect(
+      result.current.getConversationDatasetLinks(CONV),
+    ).resolves.toEqual({
+      eTag: "tag-1",
+      links: [
+        { id: "link-a", eTag: "la", datasetId: A },
+        { id: "link-b", eTag: "lb", datasetId: B },
+      ],
+    });
 
     const url = new URL(String(fetchMock.mock.calls[0][0]));
     expect(url.pathname).toBe(`/dg/gw/api/conversation/${CONV}`);
-    expect(url.searchParams.getAll("f")).toEqual(["id", "eTag"]);
+    // The read model names the links `datasets`; `conversationDatasets` is
+    // only the write model's name.
+    expect(url.searchParams.getAll("f")).toEqual([
+      "eTag",
+      "datasets.id",
+      "datasets.eTag",
+      "datasets.dataset.id",
+    ]);
     expect(fetchMock.mock.calls[0][1]?.method).toBe("GET");
   });
 
-  it("fails when the Gateway returns no ETag", async () => {
-    vi.stubGlobal("fetch", respond({ id: CONV }));
+  it("reads a conversation without links as an empty list", async () => {
+    vi.stubGlobal("fetch", respond({ eTag: "tag-1" }));
     const { result } = renderHook(() => useApi());
 
-    await expect(result.current.getConversationETag(CONV)).rejects.toThrow();
+    await expect(
+      result.current.getConversationDatasetLinks(CONV),
+    ).resolves.toEqual({ eTag: "tag-1", links: [] });
+  });
+
+  it("leaves out links without an id, an ETag or a dataset", async () => {
+    vi.stubGlobal(
+      "fetch",
+      respond({
+        eTag: "tag-1",
+        datasets: [
+          { id: "link-a", eTag: "la", dataset: { id: A } },
+          { id: "link-x", eTag: "lx" },
+          { eTag: "ly", dataset: { id: B } },
+          { id: "link-z", dataset: { id: B } },
+          null,
+        ],
+      }),
+    );
+    const { result } = renderHook(() => useApi());
+
+    await expect(
+      result.current.getConversationDatasetLinks(CONV),
+    ).resolves.toEqual({
+      eTag: "tag-1",
+      links: [{ id: "link-a", eTag: "la", datasetId: A }],
+    });
+  });
+
+  it("fails when the Gateway returns no ETag", async () => {
+    vi.stubGlobal("fetch", respond({ datasets: [] }));
+    const { result } = renderHook(() => useApi());
+
+    await expect(
+      result.current.getConversationDatasetLinks(CONV),
+    ).rejects.toThrow();
   });
 });
 
 describe("useApi().patchConversationDatasets", () => {
-  it("replaces the conversation's datasets with the given list", async () => {
-    const fetchMock = respond({ id: CONV, eTag: "tag-2" });
+  it("sends the links as given: kept ones with their id and ETag, new ones without", async () => {
+    const fetchMock = respond({ id: CONV, eTag: "tag-1" });
     vi.stubGlobal("fetch", fetchMock);
     const { result } = renderHook(() => useApi());
 
-    await result.current.patchConversationDatasets(CONV, [A, B], "tag-1");
+    await result.current.patchConversationDatasets(
+      CONV,
+      [
+        { id: "link-a", datasetId: A, eTag: "la" },
+        { id: null, datasetId: B },
+      ],
+      "tag-1",
+    );
 
     const [input, init] = fetchMock.mock.calls[0];
     const url = new URL(String(input));
@@ -74,7 +135,10 @@ describe("useApi().patchConversationDatasets", () => {
     expect(init?.method).toBe("POST");
     expect(JSON.parse(String(init?.body))).toEqual({
       id: CONV,
-      conversationDatasets: [{ datasetId: A }, { datasetId: B }],
+      conversationDatasets: [
+        { id: "link-a", datasetId: A, eTag: "la" },
+        { id: null, datasetId: B },
+      ],
       eTag: "tag-1",
     });
   });
@@ -99,7 +163,7 @@ describe("useApi().patchConversationDatasets", () => {
     const { result } = renderHook(() => useApi());
 
     const error = await result.current
-      .patchConversationDatasets(CONV, [A], "old")
+      .patchConversationDatasets(CONV, [{ id: null, datasetId: A }], "old")
       .catch((err: unknown) => err);
 
     expect(error).toBeInstanceOf(GatewayError);

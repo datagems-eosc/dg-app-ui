@@ -297,14 +297,13 @@ export function ChatPageContent({
       hideCollectionActions={hideCollectionActions}
       initialCollectionId={initialCollectionId}
       initialHandoff={initialHandoff}
-      // The answered selection becomes the conversation's saved datasets;
-      // a failed save only logs (D18). Forced selections stay as they are.
-      onInDataAnswer={
+      // A question's selection is saved as the conversation's datasets
+      // before it is sent; a failed save only logs (D18). Forced selections
+      // stay as they are.
+      saveSelection={
         forcedDatasetIds
           ? undefined
-          : (id, datasetIds) => {
-              void saveConversationSelection(api, id, datasetIds);
-            }
+          : (id, datasetIds) => saveConversationSelection(api, id, datasetIds)
       }
     />
   );

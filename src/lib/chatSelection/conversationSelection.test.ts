@@ -128,32 +128,61 @@ const gatewayError = (status: number, code: number | null) =>
 
 const conflict = () => gatewayError(400, 107);
 
-const gateway = () => ({
-  getConversationETag: vi
-    .fn()
-    .mockResolvedValueOnce("tag-1")
-    .mockResolvedValueOnce("tag-2"),
-  patchConversationDatasets: vi.fn().mockResolvedValue(undefined),
+const C = "c1b9e4a7-5d23-4f80-8e6a-9f0d3b7c1e52";
+
+/** The conversation's ETag and links, each link `[linkId, datasetId]`. */
+const saved = (eTag: string, ...links: [string, string][]) => ({
+  eTag,
+  links: links.map(([id, datasetId]) => ({ id, eTag: `e-${id}`, datasetId })),
 });
 
+const gateway = (...reads: ReturnType<typeof saved>[]) => {
+  const getConversationDatasetLinks = vi.fn();
+  for (const read of reads)
+    getConversationDatasetLinks.mockResolvedValueOnce(read);
+  return {
+    getConversationDatasetLinks,
+    patchConversationDatasets: vi.fn().mockResolvedValue(undefined),
+  };
+};
+
 describe("saveConversationSelection", () => {
-  it("reads the ETag right before saving the whole selection", async () => {
-    const api = gateway();
+  it("keeps saved links with their id and ETag, adds new ones and leaves removed ones out", async () => {
+    const api = gateway(saved("tag-1", ["link-a", A], ["link-c", C]));
 
     await expect(saveConversationSelection(api, CONV, [A, B])).resolves.toBe(
       true,
     );
 
-    expect(api.getConversationETag).toHaveBeenCalledExactlyOnceWith(CONV);
+    expect(api.getConversationDatasetLinks).toHaveBeenCalledExactlyOnceWith(
+      CONV,
+    );
     expect(api.patchConversationDatasets).toHaveBeenCalledExactlyOnceWith(
       CONV,
-      [A, B],
+      [
+        { id: "link-a", datasetId: A, eTag: "e-link-a" },
+        { id: null, datasetId: B },
+      ],
       "tag-1",
     );
   });
 
-  it("saves an empty selection as an empty list", async () => {
-    const api = gateway();
+  it("keeps the link of a dataset removed and added back", async () => {
+    const api = gateway(saved("tag-1", ["link-a", A], ["link-b", B]));
+
+    // A removed, C added, A added back.
+    await saveConversationSelection(api, CONV, [B, C, A]);
+
+    expect(api.patchConversationDatasets).toHaveBeenCalledOnce();
+    expect(api.patchConversationDatasets.mock.calls[0][1]).toEqual([
+      { id: "link-b", datasetId: B, eTag: "e-link-b" },
+      { id: null, datasetId: C },
+      { id: "link-a", datasetId: A, eTag: "e-link-a" },
+    ]);
+  });
+
+  it("saves an emptied selection as an empty list", async () => {
+    const api = gateway(saved("tag-1", ["link-a", A]));
 
     await saveConversationSelection(api, CONV, []);
 
@@ -164,22 +193,54 @@ describe("saveConversationSelection", () => {
     );
   });
 
-  it("reads the ETag again and retries once after a conflict", async () => {
-    const api = gateway();
+  it.each([
+    [
+      "the same datasets in another order",
+      [B, A],
+      [
+        ["link-a", A],
+        ["link-b", B],
+      ],
+    ],
+    ["nothing saved and nothing selected", [], []],
+  ] as [string, string[], [string, string][]][])(
+    "sends nothing when the selection equals the saved set (%s)",
+    async (_name, selection, links) => {
+      const api = gateway(saved("tag-1", ...links));
+
+      await expect(
+        saveConversationSelection(api, CONV, selection),
+      ).resolves.toBe(true);
+
+      expect(api.patchConversationDatasets).not.toHaveBeenCalled();
+    },
+  );
+
+  it("after a rename between the read and the save, reads again and retries once", async () => {
+    const api = gateway(
+      saved("tag-1", ["link-a", A]),
+      saved("tag-renamed", ["link-a", A]),
+    );
     api.patchConversationDatasets.mockRejectedValueOnce(conflict());
 
-    await expect(saveConversationSelection(api, CONV, [A])).resolves.toBe(true);
+    await expect(saveConversationSelection(api, CONV, [A, B])).resolves.toBe(
+      true,
+    );
 
+    expect(api.getConversationDatasetLinks).toHaveBeenCalledTimes(2);
     expect(api.patchConversationDatasets).toHaveBeenNthCalledWith(
       2,
       CONV,
-      [A],
-      "tag-2",
+      [
+        { id: "link-a", datasetId: A, eTag: "e-link-a" },
+        { id: null, datasetId: B },
+      ],
+      "tag-renamed",
     );
   });
 
   it("gives up after a second conflict, without throwing", async () => {
-    const api = gateway();
+    const api = gateway(saved("tag-1"), saved("tag-2"));
     api.patchConversationDatasets.mockRejectedValue(conflict());
 
     await expect(saveConversationSelection(api, CONV, [A])).resolves.toBe(
@@ -190,7 +251,7 @@ describe("saveConversationSelection", () => {
   });
 
   it("does not retry other failures", async () => {
-    const api = gateway();
+    const api = gateway(saved("tag-1"));
     api.patchConversationDatasets.mockRejectedValue(gatewayError(500, null));
 
     await expect(saveConversationSelection(api, CONV, [A])).resolves.toBe(
@@ -200,9 +261,9 @@ describe("saveConversationSelection", () => {
     expect(api.patchConversationDatasets).toHaveBeenCalledOnce();
   });
 
-  it("saves nothing when the ETag can't be read", async () => {
+  it("saves nothing when the conversation can't be read", async () => {
     const api = gateway();
-    api.getConversationETag.mockReset().mockRejectedValue(new Error("502"));
+    api.getConversationDatasetLinks.mockRejectedValue(new Error("502"));
 
     await expect(saveConversationSelection(api, CONV, [A])).resolves.toBe(
       false,
@@ -213,7 +274,7 @@ describe("saveConversationSelection", () => {
 
   it("logs a failure without dataset or conversation IDs", async () => {
     const warn = vi.spyOn(logger, "logWarn").mockImplementation(() => {});
-    const api = gateway();
+    const api = gateway(saved("tag-1"));
     api.patchConversationDatasets.mockRejectedValue(gatewayError(500, null));
 
     await saveConversationSelection(api, CONV, [A, B]);
