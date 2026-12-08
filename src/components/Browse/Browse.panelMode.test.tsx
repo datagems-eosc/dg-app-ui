@@ -325,6 +325,35 @@ describe("Browse – chat selection and collection list", () => {
     await waitFor(() => expect(collectionPanel()).toBeNull());
   });
 
+  it("makes room for the collection panel the way it does for the chat panel", async () => {
+    // The list's wrapper takes right padding while a panel is beside it.
+    const listClass = () =>
+      (
+        screen
+          .getByText("Rainfall")
+          .closest(".flex-1.transition-all") as HTMLElement
+      ).className;
+    render(<Harness />);
+    const closed = listClass();
+    await userEvent.click(
+      cardOf("Census").getByRole("button", { name: "Select" }),
+    );
+    const withChat = listClass();
+    expect(withChat).not.toBe(closed);
+    await userEvent.click(screen.getByRole("button", { name: "Close panel" }));
+    await waitFor(() => expect(chatPanel()).toBeNull());
+    expect(listClass()).toBe(closed);
+
+    await userEvent.click(
+      cardOf("Rainfall").getByRole("button", { name: "Add" }),
+    );
+    expect(listClass()).toBe(withChat);
+
+    await userEvent.click(screen.getByRole("button", { name: "Close panel" }));
+    await waitFor(() => expect(collectionPanel()).toBeNull());
+    expect(listClass()).toBe(closed);
+  });
+
   it("in the Add datasets modal, Add opens the collection modal for that dataset", async () => {
     render(<Harness isModal />);
 

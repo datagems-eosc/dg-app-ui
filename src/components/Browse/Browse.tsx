@@ -827,7 +827,7 @@ export default function Browse({
     <div className="flex relative min-h-screen">
       <div
         className={`flex-1 transition-all duration-500 ease-out ${
-          isPanelVisible ? "sm:pr-[388px]" : ""
+          isPanelVisible || collectionPanel !== "closed" ? "sm:pr-[388px]" : ""
         }`}
       >
         <div className="max-w-5xl mx-auto relative transition-all duration-500 ease-out py-4 sm:py-10">
