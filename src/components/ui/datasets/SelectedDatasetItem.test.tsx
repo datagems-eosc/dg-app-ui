@@ -79,3 +79,22 @@ describe("SelectedDatasetItem remove control", () => {
     expect(screen.queryByRole("button", { name: /^Remove/ })).toBeNull();
   });
 });
+
+describe("SelectedDatasetItem details", () => {
+  it("links an expanded dataset to its page instead of a disabled Preview", () => {
+    render(
+      <SelectedDatasetItem
+        dataset={{ id: "d1", title: "Rain" } as DatasetUnion}
+        isExpanded
+        onToggleExpanded={vi.fn()}
+        onRemoveDataset={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("link", { name: "Details" })).toHaveAttribute(
+      "href",
+      "/datasets/d1",
+    );
+    expect(screen.queryByText("Preview")).toBeNull();
+  });
+});

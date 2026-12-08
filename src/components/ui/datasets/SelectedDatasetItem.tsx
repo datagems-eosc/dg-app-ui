@@ -4,15 +4,21 @@ import {
   CalendarPlus,
   ChevronDown,
   ChevronUp,
-  Eye,
   FileCheck,
   HardDrive,
+  Info,
   RefreshCcw,
   Share,
   Trash2,
 } from "lucide-react";
+import Link from "next/link";
 import { getDisplayCollectionLabel } from "@/config/collectionConstants";
-import { formatDate, formatFileSize, getMimeTypeName } from "@/lib/utils";
+import {
+  formatDate,
+  formatFileSize,
+  getMimeTypeName,
+  getNavigationUrl,
+} from "@/lib/utils";
 import type { DatasetUnion } from "@/types/datasets";
 import { Button } from "../Button";
 import { Chip } from "../Chip";
@@ -213,15 +219,17 @@ export default function SelectedDatasetItem({
             ) : (
               <div />
             )}
-            <Button
-              variant="outline"
-              size="sm"
-              disabled
-              className="flex items-center gap-2 w-full justify-center"
-            >
-              <Eye className="w-4 h-4" />
-              Preview
-            </Button>
+            <Link href={getNavigationUrl(`/datasets/${dataset.id}`)}>
+              <Button
+                variant="outline"
+                size="sm"
+                tabIndex={-1}
+                className="flex items-center gap-2 w-full justify-center"
+              >
+                <Info className="w-4 h-4" />
+                Details
+              </Button>
+            </Link>
           </div>
 
           {/* Divider */}
