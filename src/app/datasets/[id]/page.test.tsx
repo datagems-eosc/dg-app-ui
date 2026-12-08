@@ -2,6 +2,10 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useLayoutEffect } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  clearVocabularyCache,
+  loadFieldsOfScience,
+} from "@/lib/vocabularyService";
 
 /**
  * Composition proof for the dataset details route.
@@ -21,7 +25,28 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  */
 
 const mockGetDatasetById = vi.fn();
+const mockGetFieldsOfScience = vi.fn();
 const mockGetCurrentUserContextGrants = vi.fn();
+// The vocabulary is processed and cached once per module, so every test that
+// loads it loads the same one.
+const FIELDS_OF_SCIENCE = {
+  hierarchy: [
+    {
+      ordinal: 1,
+      code: "1",
+      name: "NATURAL SCIENCES",
+      children: [
+        { ordinal: 1, code: "1.1", name: "MATHEMATICS" },
+        {
+          ordinal: 5,
+          code: "1.5",
+          name: "EARTH AND RELATED ENVIRONMENTAL SCIENCES",
+        },
+      ],
+    },
+  ],
+};
+const mockReadGlobalPermissions = vi.fn();
 const mockPush = vi.fn();
 const deferred = <T,>() => {
   let resolve!: (value: T) => void;
@@ -34,10 +59,34 @@ const deferred = <T,>() => {
 let mockPrincipalId: string | null = "account-a";
 let mockDatasetId = "ds-1";
 let mockHasToken = true;
+// useApi builds its calls from the access token, so a new token for the same
+// user hands the page new function identities. Tests swap these to model that.
+let mockTokenCalls: {
+  getDatasetById: (...args: unknown[]) => unknown;
+  readGlobalPermissions: (...args: unknown[]) => unknown;
+} = {
+  getDatasetById: mockGetDatasetById,
+  readGlobalPermissions: mockReadGlobalPermissions,
+};
+const refreshToken = () => {
+  mockTokenCalls = {
+    getDatasetById: (...args) => mockGetDatasetById(...args),
+    readGlobalPermissions: (...args) => mockReadGlobalPermissions(...args),
+  };
+};
 beforeEach(() => {
   mockPrincipalId = "account-a";
   mockDatasetId = "ds-1";
   mockHasToken = true;
+  mockTokenCalls = {
+    getDatasetById: mockGetDatasetById,
+    readGlobalPermissions: mockReadGlobalPermissions,
+  };
+  mockGetDatasetById.mockReset();
+  mockGetFieldsOfScience.mockReset().mockResolvedValue(FIELDS_OF_SCIENCE);
+  mockReadGlobalPermissions.mockReset().mockResolvedValue({
+    evidence: { kind: "read", names: [], coverage: { kind: "exhaustive" } },
+  });
 });
 
 vi.mock("next/navigation", () => ({
@@ -50,7 +99,9 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/hooks/useApi", () => ({
   useApi: () => ({
     hasToken: mockHasToken,
+    sessionPrincipalId: mockHasToken ? mockPrincipalId : null,
     datasetPermissions: {
+      gateway: { readGlobalPermissions: mockTokenCalls.readGlobalPermissions },
       scope: mockPrincipalId
         ? {
             principalId: mockPrincipalId,
@@ -58,10 +109,17 @@ vi.mock("@/hooks/useApi", () => ({
           }
         : null,
     },
-    getDatasetById: mockGetDatasetById,
+    getDatasetById: mockTokenCalls.getDatasetById,
+    getFieldsOfScience: mockGetFieldsOfScience,
     getCurrentUserContextGrants: mockGetCurrentUserContextGrants,
     downloadDatasetFile: vi.fn(),
   }),
+}));
+
+const mockLogError = vi.fn();
+vi.mock("@/lib/logger", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/logger")>()),
+  logError: (...args: unknown[]) => mockLogError(...args),
 }));
 
 vi.mock("@/contexts/FeatureFlagsContext", () => ({
@@ -76,13 +134,6 @@ vi.mock("@/components/CreateCollectionModal", () => ({ default: () => null }));
 
 vi.mock(
   "@/components/DatasetDetailsPage/DatasetRecommendationsSection/DatasetRecommendationsSection",
-  () => ({ default: () => null }),
-);
-vi.mock("@/components/DatasetDetailsPage/FilePreview/FilePreview", () => ({
-  default: () => null,
-}));
-vi.mock(
-  "@/components/DatasetDetailsPage/DatasetFilesTree/DatasetFilesTree",
   () => ({ default: () => null }),
 );
 
@@ -124,6 +175,7 @@ describe("dataset details page headline", () => {
     expect(mockGetDatasetById).toHaveBeenCalledWith(
       "ds-1",
       expect.arrayContaining(["headline"]),
+      expect.objectContaining({ principalId: "account-a" }),
     );
   });
   it("shows the returned headline separately from the full description", async () => {
@@ -192,9 +244,134 @@ describe("dataset details page headline", () => {
       expect(
         screen.getByText("Short ocean measurements summary"),
       ).toBeInTheDocument();
-      expect(screen.getAllByText("No description available.")).toHaveLength(1);
+      expect(screen.queryByText("No description")).not.toBeInTheDocument();
     },
   );
+});
+
+describe("dataset details page fields of science", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    clearVocabularyCache();
+    mockGetCurrentUserContextGrants.mockResolvedValue([]);
+  });
+
+  /** The Fields of science value: its chips or their placeholder. */
+  const fields = () =>
+    within(
+      screen.getByText("Fields of science", { selector: "dt" })
+        .nextElementSibling as HTMLElement,
+    );
+
+  it("shows stored codes and names by readable name, once each", async () => {
+    mockGetDatasetById.mockResolvedValue({
+      ...datasetPayload(["browsedataset"]),
+      fieldOfScience: [
+        "1.1",
+        "MATHEMATICS",
+        "EARTH AND RELATED ENVIRONMENTAL SCIENCES",
+        "dataset-test-A",
+      ],
+    });
+    await renderPage();
+
+    expect(fields().getAllByText("Mathematics")).toHaveLength(1);
+    expect(
+      fields().getByText("Earth and related environmental sciences"),
+    ).toBeInTheDocument();
+    expect(fields().getByText("dataset-test-A")).toBeInTheDocument();
+    expect(fields().queryByText("1.1")).not.toBeInTheDocument();
+    expect(fields().queryByText("MATHEMATICS")).not.toBeInTheDocument();
+  });
+
+  const loadingFields = () =>
+    screen.queryByRole("status", { name: "Loading fields of science" });
+
+  it("shows the dataset with a placeholder for fields of science until the names arrive", async () => {
+    const vocabulary = deferred<typeof FIELDS_OF_SCIENCE>();
+    mockGetFieldsOfScience.mockReturnValue(vocabulary.promise);
+    mockGetDatasetById.mockResolvedValue({
+      ...datasetPayload(["browsedataset"]),
+      fieldOfScience: ["1.1"],
+    });
+    await renderPage();
+
+    expect(
+      screen.getByRole("heading", {
+        level: 1,
+        name: "Sea surface temperature",
+      }),
+    ).toBeInTheDocument();
+    expect(loadingFields()).toBeInTheDocument();
+    expect(fields().queryByText("1.1")).not.toBeInTheDocument();
+
+    await act(async () => vocabulary.resolve(FIELDS_OF_SCIENCE));
+
+    expect(loadingFields()).not.toBeInTheDocument();
+    expect(fields().getByText("Mathematics")).toBeInTheDocument();
+    expect(fields().queryByText("1.1")).not.toBeInTheDocument();
+  });
+
+  it("shows no fields-of-science placeholder for a dataset without fields", async () => {
+    mockGetFieldsOfScience.mockReturnValue(new Promise(() => {}));
+    mockGetDatasetById.mockResolvedValue({
+      ...datasetPayload(["browsedataset"]),
+      fieldOfScience: [],
+    });
+    await renderPage();
+
+    expect(loadingFields()).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Fields of science", { selector: "dt" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows stored values as stored when the vocabulary comes back empty", async () => {
+    mockGetFieldsOfScience.mockResolvedValue({ hierarchy: [] });
+    mockGetDatasetById.mockResolvedValue({
+      ...datasetPayload(["browsedataset"]),
+      fieldOfScience: ["1.1"],
+    });
+    await renderPage();
+
+    expect(loadingFields()).not.toBeInTheDocument();
+    expect(fields().getByText("1.1")).toBeInTheDocument();
+  });
+
+  it("shows stored values as stored when the vocabulary cannot be loaded", async () => {
+    mockGetFieldsOfScience.mockRejectedValue(new Error("503"));
+    mockGetDatasetById.mockResolvedValue({
+      ...datasetPayload(["browsedataset"]),
+      fieldOfScience: ["1.1"],
+    });
+    await renderPage();
+
+    expect(loadingFields()).not.toBeInTheDocument();
+    expect(fields().getByText("1.1")).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", {
+        level: 1,
+        name: "Sea surface temperature",
+      }),
+    ).toBeInTheDocument();
+    expect(mockLogError).toHaveBeenCalledWith(
+      "Failed to fetch fields of science",
+      expect.any(Error),
+    );
+  });
+
+  it("uses a vocabulary loaded earlier in the session without asking again", async () => {
+    await loadFieldsOfScience(async () => FIELDS_OF_SCIENCE);
+    mockGetFieldsOfScience.mockRejectedValue(new Error("503"));
+    mockGetDatasetById.mockResolvedValue({
+      ...datasetPayload(["browsedataset"]),
+      fieldOfScience: ["1.1"],
+    });
+    await renderPage();
+
+    expect(fields().getByText("Mathematics")).toBeInTheDocument();
+    expect(mockGetFieldsOfScience).not.toHaveBeenCalled();
+  });
 });
 
 describe("dataset details page – caller permissions", () => {
@@ -230,7 +407,7 @@ describe("dataset details page – caller permissions", () => {
     );
     await renderPage();
 
-    expect(screen.getByText("Sharing not verified")).toBeInTheDocument();
+    expect(screen.queryByText("Sharing not verified")).not.toBeInTheDocument();
     expect(screen.queryByText("Open Access")).not.toBeInTheDocument();
     expect(screen.queryByText("Restricted")).not.toBeInTheDocument();
   });
@@ -251,7 +428,7 @@ describe("dataset details page – caller permissions", () => {
       permissions().getByText("Permissions unavailable"),
     ).toBeInTheDocument();
     expect(screen.queryByText("Viewer")).not.toBeInTheDocument();
-    expect(screen.getByText("Sharing not verified")).toBeInTheDocument();
+    expect(screen.queryByText("Sharing not verified")).not.toBeInTheDocument();
   });
 
   it("says permissions are unavailable for a malformed permission payload", async () => {
@@ -276,7 +453,7 @@ describe("dataset details page – caller permissions", () => {
     expect(permissions().getByText("Browse")).toBeInTheDocument();
     expect(permissions().getByText("Edit")).toBeInTheDocument();
     expect(permissions().queryByText("Download")).not.toBeInTheDocument();
-    expect(screen.getByText("Sharing not verified")).toBeInTheDocument();
+    expect(screen.queryByText("Sharing not verified")).not.toBeInTheDocument();
   });
 });
 
@@ -285,51 +462,33 @@ describe("dataset details page – existing management entry", () => {
     vi.clearAllMocks();
   });
 
-  /**
-   * The role-based Manage fallback is unchanged in this batch: it remains the
-   * only signal the page has, and replacing it needs the supported capability
-   * contract that PM-05 has not established. This test pins the existing
-   * behaviour so the display correction cannot silently remove the entry.
-   */
-  it("keeps the Manage entry that the self context-grant role provides", async () => {
-    mockGetDatasetById.mockResolvedValue(datasetPayload(["browsedataset"]));
-    mockGetCurrentUserContextGrants.mockResolvedValue([
-      { targetType: 0, targetId: "ds-1", role: "dg_ds-manage" },
-    ]);
-    await renderPage();
-
-    expect(
-      await screen.findByRole("button", { name: /manage/i }),
-    ).toBeInTheDocument();
-  });
-
-  it("does not offer management when no grant evidence supports it", async () => {
-    mockGetDatasetById.mockResolvedValue(datasetPayload(["browsedataset"]));
-    mockGetCurrentUserContextGrants.mockResolvedValue([
-      { targetType: 0, targetId: "another-dataset", role: "dg_ds-manage" },
-    ]);
-    await renderPage();
-
-    await waitFor(() =>
-      expect(mockGetCurrentUserContextGrants).toHaveBeenCalled(),
-    );
-    expect(
-      screen.queryByRole("button", { name: /manage/i }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("does not offer management when the grant lookup fails", async () => {
-    mockGetDatasetById.mockResolvedValue(datasetPayload(["browsedataset"]));
-    mockGetCurrentUserContextGrants.mockRejectedValue(new Error("denied"));
-    await renderPage();
-
-    await waitFor(() =>
-      expect(mockGetCurrentUserContextGrants).toHaveBeenCalled(),
-    );
-    expect(
-      screen.queryByRole("button", { name: /manage/i }),
-    ).not.toBeInTheDocument();
-  });
+  it.each([
+    ["grant manager", ["addusertocontextgrantgroup"], [], true],
+    ["revoke manager", ["removeuserfromcontextgrantgroup"], [], true],
+    ["global administrator", [], ["AddUserToContextGrantGroup"], true],
+    ["browser", ["browsedataset"], [], false],
+    ["unknown", undefined, [], false],
+    ["legacy label", ["managedataset"], [], false],
+  ])(
+    "uses actual permission evidence for %s",
+    async (_name, granted, global, canManage) => {
+      mockGetDatasetById.mockResolvedValue(datasetPayload(granted));
+      mockReadGlobalPermissions.mockResolvedValue({
+        evidence: {
+          kind: "read",
+          names: global,
+          coverage: { kind: "exhaustive" },
+        },
+      });
+      await renderPage();
+      expect(Boolean(screen.queryByRole("button", { name: /^manage$/i }))).toBe(
+        canManage,
+      );
+      expect(mockGetCurrentUserContextGrants).not.toHaveBeenCalled();
+      expect(mockReadGlobalPermissions).toHaveBeenCalledTimes(1);
+      expect(mockGetDatasetById).toHaveBeenCalledTimes(1);
+    },
+  );
 });
 
 describe("dataset details page citation", () => {
@@ -352,11 +511,12 @@ describe("dataset details page citation", () => {
     expect(mockGetDatasetById).toHaveBeenCalledWith(
       "ds-1",
       expect.arrayContaining(["citeAs"]),
+      expect.anything(),
     );
     expect(mockGetDatasetById.mock.calls[0][1]).not.toContain("citation");
     expect(screen.getByRole("heading", { name: "Citation" })).toBeVisible();
     expect(screen.getByText(citeAs)).toBeVisible();
-    await user.click(screen.getByRole("button", { name: /^Copy$/ }));
+    await user.click(screen.getByRole("button", { name: "Copy citation" }));
     expect(writeText).toHaveBeenCalledWith(citeAs);
   });
 
@@ -375,7 +535,7 @@ describe("dataset details page citation", () => {
       screen.queryByRole("heading", { name: "Citation" }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: /^Copy$/ }),
+      screen.queryByRole("button", { name: "Copy citation" }),
     ).not.toBeInTheDocument();
   });
 
@@ -444,7 +604,7 @@ describe("dataset request owner", () => {
     expect(
       screen.queryByRole("heading", { name: "Account A data" }),
     ).not.toBeInTheDocument();
-    await screen.findAllByText("Failed to load dataset");
+    await screen.findAllByText("We couldn't load this dataset.");
     expect(mockGetDatasetById).toHaveBeenCalledTimes(2);
   });
 });
@@ -486,31 +646,6 @@ it.each(["account", "dataset", "sign-out", "missing-principal"])(
   },
 );
 
-it("rejects late context-grant results after the account changes", async () => {
-  vi.clearAllMocks();
-  const pending = deferred<unknown>();
-  mockGetDatasetById.mockResolvedValue({
-    ...datasetPayload(["browsedataset"]),
-    name: "Current dataset",
-  });
-  mockGetCurrentUserContextGrants
-    .mockReturnValueOnce(pending.promise)
-    .mockResolvedValueOnce([]);
-  const { rerender } = render(<DatasetDetailsPage />);
-  await waitFor(() =>
-    expect(mockGetCurrentUserContextGrants).toHaveBeenCalledTimes(1),
-  );
-  mockPrincipalId = "account-b";
-  rerender(<DatasetDetailsPage />);
-  await screen.findByRole("heading", { name: "Current dataset" });
-  await act(async () =>
-    pending.resolve([
-      { targetType: 0, targetId: "ds-1", role: "dg_ds-manage" },
-    ]),
-  );
-  expect(permissions().queryByText("Manage")).not.toBeInTheDocument();
-});
-
 it("requests supported metadata and does not fabricate an updated date", async () => {
   vi.clearAllMocks();
   mockGetCurrentUserContextGrants.mockResolvedValue([]);
@@ -520,6 +655,7 @@ it("requests supported metadata and does not fabricate an updated date", async (
   expect(fields).not.toContain("mimeType");
   expect(fields).not.toContain("size");
   expect(fields).not.toContain("lastUpdated");
+  expect(fields).not.toContain("collections.datasetCount");
   expect(fields).toEqual(
     expect.arrayContaining(["profileRaw", "datePublished"]),
   );
@@ -572,14 +708,290 @@ it("shows profiler output below author metadata without replacing either source"
     },
   });
   await renderPage();
-  expect(
-    screen.getByRole("heading", { name: "Profiling summary" }),
-  ).toBeInTheDocument();
-  expect(screen.getByText("Generated nursing overview")).toBeInTheDocument();
-  expect(
-    screen.getByRole("heading", { name: "Profiling keywords" }),
-  ).toBeInTheDocument();
-  expect(screen.getByText("Generated keyword")).toBeInTheDocument();
+  // Linked to no file, so it stays under Other summaries.
+  const other = screen.getByRole("region", { name: /Other summaries/ });
+  expect(other).toHaveTextContent("Generated nursing overview");
+  expect(other).toHaveTextContent("Generated keyword");
   expect(screen.getByText("A dataset")).toBeInTheDocument();
   expect(screen.getByText("Author keyword")).toBeInTheDocument();
+});
+
+it.each([
+  [404, "Dataset not found."],
+  [403, "You don't have access to this dataset."],
+  [500, "We couldn't load this dataset."],
+])("distinguishes page HTTP %s once", async (status, message) => {
+  mockGetDatasetById.mockRejectedValueOnce(
+    Object.assign(new Error("private error body"), { status }),
+  );
+  render(<DatasetDetailsPage />);
+  expect(
+    await screen.findByRole("heading", { name: String(message) }),
+  ).toBeInTheDocument();
+  expect(screen.getAllByText(String(message))).toHaveLength(1);
+  expect(screen.queryByText("private error body")).not.toBeInTheDocument();
+});
+it("offers retry only for a failed request and recovers the dataset", async () => {
+  mockGetCurrentUserContextGrants.mockResolvedValue([]);
+  mockGetDatasetById
+    .mockRejectedValueOnce(Object.assign(new Error("offline"), { status: 500 }))
+    .mockResolvedValueOnce(datasetPayload(["browsedataset"]));
+  render(<DatasetDetailsPage />);
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Try again" }),
+  );
+  expect(
+    await screen.findByRole("heading", { name: "Sea surface temperature" }),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Try again" }),
+  ).not.toBeInTheDocument();
+});
+
+it("requests browse, search, download and management in the single dataset read", async () => {
+  mockGetDatasetById.mockResolvedValue(
+    datasetPayload(["browsedataset", "searchdataset", "downloaddatasetfile"]),
+  );
+  await renderPage();
+  expect(mockGetDatasetById).toHaveBeenCalledTimes(1);
+  expect(mockGetDatasetById.mock.calls[0][1]).toEqual(
+    expect.arrayContaining([
+      "permissions.browseDataset",
+      "permissions.searchDataset",
+      "permissions.downloadDatasetFile",
+      "permissions.addUserToContextGrantGroup",
+      "permissions.removeUserFromContextGrantGroup",
+    ]),
+  );
+  expect(permissions().getByText("Browse")).toBeInTheDocument();
+  expect(permissions().getByText("Search")).toBeInTheDocument();
+  expect(permissions().getByText("Download")).toBeInTheDocument();
+  expect(mockReadGlobalPermissions).toHaveBeenCalledTimes(1);
+  expect(mockGetCurrentUserContextGrants).not.toHaveBeenCalled();
+});
+
+it.each([false, true])(
+  "keeps metadata and uses context evidence when global read fails (manager=%s)",
+  async (manager) => {
+    mockGetDatasetById.mockResolvedValue(
+      datasetPayload(
+        manager ? ["addusertocontextgrantgroup"] : ["browsedataset"],
+      ),
+    );
+    mockReadGlobalPermissions.mockRejectedValue(new Error("offline"));
+    await renderPage();
+    expect(Boolean(screen.queryByRole("button", { name: /^manage$/i }))).toBe(
+      manager,
+    );
+    expect(mockGetDatasetById).toHaveBeenCalledTimes(1);
+  },
+);
+
+it.each([{ kind: "failed" }, { kind: "not-read" }])(
+  "hides management without positive evidence when global evidence is %j",
+  async (evidence) => {
+    mockGetDatasetById.mockResolvedValue(datasetPayload(["browsedataset"]));
+    mockReadGlobalPermissions.mockResolvedValue({ evidence });
+    await renderPage();
+    expect(
+      screen.queryByRole("button", { name: /^manage$/i }),
+    ).not.toBeInTheDocument();
+  },
+);
+
+it("ignores a late global manager response after the account changes", async () => {
+  const oldGlobal = deferred<unknown>();
+  mockGetDatasetById.mockResolvedValue(datasetPayload(["browsedataset"]));
+  mockReadGlobalPermissions.mockReturnValueOnce(oldGlobal.promise);
+  const { rerender } = render(<DatasetDetailsPage />);
+  await waitFor(() =>
+    expect(mockReadGlobalPermissions).toHaveBeenCalledTimes(1),
+  );
+  const oldSignal = mockReadGlobalPermissions.mock.calls[0][0] as AbortSignal;
+  mockPrincipalId = "account-b";
+  rerender(<DatasetDetailsPage />);
+  await screen.findByText("Your permissions");
+  expect(oldSignal.aborted).toBe(true);
+  await act(async () =>
+    oldGlobal.resolve({
+      evidence: {
+        kind: "read",
+        names: ["AddUserToContextGrantGroup"],
+        coverage: { kind: "exhaustive" },
+      },
+    }),
+  );
+  expect(
+    screen.queryByRole("button", { name: /^manage$/i }),
+  ).not.toBeInTheDocument();
+});
+
+/** Records whether the loading state is ever shown, between any two renders. */
+const watchForLoadingState = () => {
+  let seen = false;
+  const check = () => {
+    if (document.body.textContent?.includes("Loading dataset...")) seen = true;
+  };
+  const observer = new MutationObserver(check);
+  observer.observe(document.body, {
+    childList: true,
+    subtree: true,
+    characterData: true,
+  });
+  return () => {
+    check();
+    observer.takeRecords();
+    observer.disconnect();
+    return seen;
+  };
+};
+
+describe("token refresh (DE01)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetCurrentUserContextGrants.mockResolvedValue([]);
+  });
+
+  it("keeps the loaded page without asking for the dataset again", async () => {
+    mockGetDatasetById.mockResolvedValue(datasetPayload(["browsedataset"]));
+    const { rerender } = render(<DatasetDetailsPage />);
+    const heading = await screen.findByRole("heading", {
+      level: 1,
+      name: "Sea surface temperature",
+    });
+    const stopWatching = watchForLoadingState();
+
+    refreshToken();
+    rerender(<DatasetDetailsPage />);
+    await act(async () => {});
+
+    expect(stopWatching()).toBe(false);
+    // The same element proves the content was not remounted, so the file
+    // selection, tab and scroll held in it survive.
+    expect(
+      screen.getByRole("heading", {
+        level: 1,
+        name: "Sea surface temperature",
+      }),
+    ).toBe(heading);
+    expect(mockGetDatasetById).toHaveBeenCalledTimes(1);
+    expect(mockReadGlobalPermissions).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["user", "dataset"])(
+    "reloads with the newest token's call when the %s changes",
+    async (change) => {
+      mockGetDatasetById.mockResolvedValue(datasetPayload(["browsedataset"]));
+      const { rerender } = render(<DatasetDetailsPage />);
+      await screen.findByRole("heading", { name: "Sea surface temperature" });
+      refreshToken();
+      rerender(<DatasetDetailsPage />);
+      const newestGetDatasetById = vi.fn().mockResolvedValue({
+        ...datasetPayload(["browsedataset"]),
+        name: "Reloaded dataset",
+      });
+      const newestReadGlobal = vi.fn().mockResolvedValue({
+        evidence: { kind: "read", names: [], coverage: { kind: "exhaustive" } },
+      });
+      mockTokenCalls = {
+        getDatasetById: newestGetDatasetById,
+        readGlobalPermissions: newestReadGlobal,
+      };
+      if (change === "user") mockPrincipalId = "account-b";
+      else mockDatasetId = "ds-2";
+      rerender(<DatasetDetailsPage />);
+
+      await screen.findByRole("heading", { name: "Reloaded dataset" });
+      expect(newestGetDatasetById).toHaveBeenCalledTimes(1);
+      expect(newestGetDatasetById.mock.calls[0][0]).toBe(
+        change === "dataset" ? "ds-2" : "ds-1",
+      );
+      expect(newestReadGlobal).toHaveBeenCalledTimes(1);
+      expect(mockGetDatasetById).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("reloads with the newest token's call on Try again", async () => {
+    mockGetDatasetById.mockRejectedValueOnce(
+      Object.assign(new Error("offline"), { status: 500 }),
+    );
+    const { rerender } = render(<DatasetDetailsPage />);
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    const newestGetDatasetById = vi
+      .fn()
+      .mockResolvedValue(datasetPayload(["browsedataset"]));
+    mockTokenCalls = {
+      ...mockTokenCalls,
+      getDatasetById: newestGetDatasetById,
+    };
+    rerender(<DatasetDetailsPage />);
+    // A new token alone does not retry a failed read.
+    expect(newestGetDatasetById).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Try again" })).toBe(retry);
+
+    await userEvent.click(retry);
+
+    await screen.findByRole("heading", { name: "Sea surface temperature" });
+    expect(newestGetDatasetById).toHaveBeenCalledTimes(1);
+    expect(mockGetDatasetById).toHaveBeenCalledTimes(1);
+  });
+
+  it("finishes a pending read when the token changes during it", async () => {
+    const pending = deferred<unknown>();
+    mockGetDatasetById.mockReturnValueOnce(pending.promise);
+    const { rerender } = render(<DatasetDetailsPage />);
+    await waitFor(() => expect(mockGetDatasetById).toHaveBeenCalledTimes(1));
+    const signal = mockReadGlobalPermissions.mock.calls[0][0] as AbortSignal;
+
+    refreshToken();
+    rerender(<DatasetDetailsPage />);
+    await act(async () => pending.resolve(datasetPayload(["browsedataset"])));
+
+    expect(
+      screen.getByRole("heading", { name: "Sea surface temperature" }),
+    ).toBeInTheDocument();
+    expect(signal.aborted).toBe(false);
+    expect(mockGetDatasetById).toHaveBeenCalledTimes(1);
+    expect(mockReadGlobalPermissions).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads the dataset for the captured principal, and cancels that read when the user changes", async () => {
+    const pending = deferred<unknown>();
+    mockGetDatasetById.mockReturnValueOnce(pending.promise);
+    const { rerender } = render(<DatasetDetailsPage />);
+    await waitFor(() => expect(mockGetDatasetById).toHaveBeenCalledTimes(1));
+    const read = mockGetDatasetById.mock.calls[0][2] as {
+      signal: AbortSignal;
+      principalId: string;
+    };
+    expect(read.principalId).toBe("account-a");
+    expect(read.signal.aborted).toBe(false);
+
+    mockGetDatasetById.mockResolvedValue(datasetPayload(["browsedataset"]));
+    mockPrincipalId = "account-b";
+    rerender(<DatasetDetailsPage />);
+
+    expect(read.signal.aborted).toBe(true);
+    await waitFor(() => expect(mockGetDatasetById).toHaveBeenCalledTimes(2));
+    expect(mockGetDatasetById.mock.calls[1][2]).toMatchObject({
+      principalId: "account-b",
+    });
+  });
+
+  it("abandons a pending read when the page unmounts", async () => {
+    const pending = deferred<unknown>();
+    mockGetDatasetById.mockReturnValueOnce(pending.promise);
+    const consoleError = vi.spyOn(console, "error");
+    const { unmount } = render(<DatasetDetailsPage />);
+    await waitFor(() => expect(mockGetDatasetById).toHaveBeenCalledTimes(1));
+    const signal = mockReadGlobalPermissions.mock.calls[0][0] as AbortSignal;
+
+    unmount();
+    await act(async () => pending.resolve(datasetPayload(["browsedataset"])));
+
+    expect(signal.aborted).toBe(true);
+    expect(consoleError).not.toHaveBeenCalled();
+    expect(mockLogError).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
 });

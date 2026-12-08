@@ -6,9 +6,11 @@ const MIME_LABELS: Record<string, string> = {
   "text/csv": "CSV",
   "application/vnd.ms-excel": "Excel",
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "Excel",
+  // How the profile spells a database table.
+  "text/sql": "SQL database",
 };
 
-function formatLabel(
+export function formatLabel(
   properties: Record<string, unknown> = {},
 ): string | undefined {
   const mime =
@@ -38,7 +40,7 @@ export type ProfileFileSize =
       representedFiles: number;
     };
 
-function parseBytes(value: unknown): number | undefined {
+export function parseBytes(value: unknown): number | undefined {
   const number =
     typeof value === "number"
       ? value
@@ -108,7 +110,11 @@ export function deriveProfileMetadata(raw: unknown) {
     const fields = profilingFields(node);
     return fields.summary || fields.keywords.length ? [{ id, ...fields }] : [];
   });
-  return { formats: [...new Set(formats)], size, profiling };
+  return {
+    formats: [...new Set(formats)],
+    size,
+    profiling,
+  };
 }
 
 export type DatasetProfileMetadata = ReturnType<typeof deriveProfileMetadata>;

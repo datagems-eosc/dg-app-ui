@@ -32,10 +32,10 @@ export function Dropdown({
   }, []);
 
   return (
-    <div className="relative" ref={dropdownRef}>
+    <div className="relative min-w-0" ref={dropdownRef}>
       <button
         onClick={() => setIsOpen(!isOpen)}
-        className="flex items-center gap-2 hover:bg-slate-100 rounded-3xl py-1.25 pl-2.5 pr-6.5 transition-colors cursor-pointer"
+        className="flex max-w-full min-w-0 items-center gap-2 hover:bg-slate-100 rounded-3xl py-1.25 pl-2.5 pr-6.5 transition-colors cursor-pointer"
       >
         {trigger}
       </button>

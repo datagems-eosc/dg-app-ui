@@ -6,6 +6,14 @@
   border-bottom: 1px solid $color-border;
   background: $color-background;
   padding: 0 $spacing-md;
+  // One line on every width; scrolling only when even the narrow size does not fit.
+  overflow-x: auto;
+  scrollbar-width: none;
+
+  @media (max-width: 30rem) {
+    gap: 0;
+    padding: 0 $spacing-xs;
+  }
 
   &__tab {
     @include text-md;
@@ -21,6 +29,21 @@
     display: flex;
     align-items: center;
     gap: $spacing-xs;
+    flex-shrink: 0;
+    white-space: nowrap;
+
+    // 14px (Tailwind text-sm) on phones, so the labels stay readable on one line.
+    @media (max-width: 30rem) {
+      @include text-base;
+      padding: $spacing-sm 6px;
+      height: 48px;
+    }
+
+    &:focus-visible {
+      outline: 2px solid $color-info;
+      outline-offset: -2px;
+      border-radius: 4px;
+    }
 
     &:hover {
       @include text-primary;
