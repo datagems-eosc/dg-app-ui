@@ -267,6 +267,9 @@ export default function Browse({
   const [datasetsToAdd, setDatasetsToAdd] = useState<DatasetWithCollections[]>(
     [],
   );
+  // The panel offers one action: chat (Select, "N Selected") or adding to a
+  // collection (a card's Add).
+  const [panelMode, setPanelMode] = useState<"chat" | "collection">("chat");
   const {
     fieldsOfScienceCategories,
     licenses,
@@ -612,7 +615,8 @@ export default function Browse({
     };
   }, [showActionsDropdown, showTitleActionsDropdown]);
 
-  const handleOpenPanel = () => {
+  const handleOpenPanel = (mode: "chat" | "collection" = "chat") => {
+    setPanelMode(mode);
     if (!showSelectedPanel) {
       setIsPanelAnimating(true);
       if (onReopenSidebar) {
@@ -717,7 +721,17 @@ export default function Browse({
     setShowFilterModal(false);
   };
 
+  // With a page-level action, Add selects the dataset and opens the panel for
+  // a collection; the panel's button opens the modal. Without one (the
+  // Add datasets modal), Add opens the modal for that dataset.
   const handleAddToCollection = (dataset: DatasetWithCollections) => {
+    if (onAddToCollection) {
+      if (!currentSelectedDatasets.includes(dataset.id)) {
+        setCurrentSelectedDatasets([...currentSelectedDatasets, dataset.id]);
+      }
+      handleOpenPanel("collection");
+      return;
+    }
     setDatasetsToAdd([dataset]);
     setShowCreateCollectionModal(true);
   };
@@ -1471,9 +1485,13 @@ export default function Browse({
               selectedPackageIds={selectedPackageIds}
               packages={mockPackages}
               onRemoveDataset={(id: string) => handleDatasetSelect(id, false)}
-              onChatWithData={onChatWithData}
+              onChatWithData={panelMode === "chat" ? onChatWithData : undefined}
               onClose={handleClosePanel}
-              onAddToCollection={handleAddSelectedToCollection}
+              onAddToCollection={
+                panelMode === "collection"
+                  ? handleAddSelectedToCollection
+                  : undefined
+              }
               onDeselectAll={
                 onDeselectAll ?? (() => setCurrentSelectedDatasets([]))
               }

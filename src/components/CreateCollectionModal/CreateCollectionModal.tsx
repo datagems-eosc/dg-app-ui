@@ -21,6 +21,8 @@ interface CreateCollectionModalProps {
   isVisible: boolean;
   onClose: () => void;
   onCreateCollection?: (name: string) => void;
+  /** The selected datasets went into a collection (added or created). */
+  onDatasetsAdded?: () => void;
   selectedDatasets: string[];
   datasets: Dataset[];
 }
@@ -31,6 +33,7 @@ export default function CreateCollectionModal({
   isVisible,
   onClose,
   onCreateCollection,
+  onDatasetsAdded,
   selectedDatasets,
   datasets,
 }: CreateCollectionModalProps) {
@@ -123,6 +126,7 @@ export default function CreateCollectionModal({
 
         if (selectedDatasets.length > 0) {
           showDatasetAddedToast([newCollectionName]);
+          onDatasetsAdded?.();
         }
 
         if (onCreateCollection) {
@@ -174,6 +178,7 @@ export default function CreateCollectionModal({
 
       // Close modal first
       onClose();
+      onDatasetsAdded?.();
 
       // Then refresh custom collections in sidebar from API
       await refreshExtraCollections();

@@ -22,11 +22,12 @@ interface SelectedDatasetsPanelProps {
   selectedDatasetIds: string[];
   datasets: DatasetUnion[];
   onRemoveDataset: (id: string) => void;
+  /** Footer action when the panel is open for a collection; opens the modal. */
   onAddToCollection?: () => void;
+  /** Footer action when the panel is open for chat. */
   onChatWithData?: () => void;
   onClose?: () => void;
   selectedDatasetNamesMap?: Record<string, string>;
-  hideAddToCollection?: boolean;
   hideRemoveDataset?: boolean;
   /** Removing is shown but disabled, e.g. while a chat request is under way. */
   isRemoveDisabled?: boolean;
@@ -46,7 +47,6 @@ export default function SelectedDatasetsPanel({
   onChatWithData,
   onClose,
   selectedDatasetNamesMap = {},
-  hideAddToCollection = false,
   hideRemoveDataset = false,
   isRemoveDisabled = false,
   customHeaderTitle,
@@ -127,18 +127,6 @@ export default function SelectedDatasetsPanel({
 
       {/* Selected Datasets List (scrollable area) */}
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
-        {onAddToCollection &&
-          !hideAddToCollection &&
-          selectedDatasetIds.length > 0 && (
-            <Button
-              variant="outline"
-              className="w-full flex items-center gap-2 mb-4"
-              onClick={onAddToCollection}
-            >
-              <PackagePlus className="w-4 h-4 text-icon" />
-              Add to collection
-            </Button>
-          )}
         {selectedDatasetIds.length === 0 ? (
           <NoData
             icon={Database}
@@ -246,8 +234,8 @@ export default function SelectedDatasetsPanel({
         )}
       </div>
 
-      {/* Footer actions: Deselect All and Chat with Data (stays at bottom of panel) */}
-      {(onDeselectAll || onChatWithData) && (
+      {/* Footer actions: the panel's primary action and Deselect All */}
+      {(onDeselectAll || onChatWithData || onAddToCollection) && (
         <div className="p-4 bg-white flex-shrink-0">
           <div className="flex flex-col gap-4">
             {onChatWithData && (
@@ -263,6 +251,21 @@ export default function SelectedDatasetsPanel({
                   }`}
                 />
                 Chat with your data
+              </Button>
+            )}
+            {onAddToCollection && (
+              <Button
+                disabled={selectedDatasetIds.length === 0}
+                variant="primary"
+                className="flex-1 flex items-center gap-2"
+                onClick={onAddToCollection}
+              >
+                <PackagePlus
+                  className={`w-4 h-4 !stroke-icon ${
+                    selectedDatasetIds.length === 0 ? "!stroke-slate-350" : ""
+                  }`}
+                />
+                Add to collection
               </Button>
             )}
             {onDeselectAll && (

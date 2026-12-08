@@ -67,6 +67,11 @@ export default function UseCasePageClient({
     setShowCreateCollectionModal(true);
   }, []);
 
+  const handleDatasetsAdded = useCallback(() => {
+    setSelectedDatasets([]);
+    setShowSelectedPanel(false);
+  }, []);
+
   const content = (
     <div className="relative p-6">
       <Browse
@@ -87,6 +92,7 @@ export default function UseCasePageClient({
       <CreateCollectionModal
         isVisible={showCreateCollectionModal}
         onClose={() => setShowCreateCollectionModal(false)}
+        onDatasetsAdded={handleDatasetsAdded}
         selectedDatasets={selectedDatasets}
         datasets={search.datasets}
       />

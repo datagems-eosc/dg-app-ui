@@ -43,10 +43,21 @@ vi.mock("@/components/DashboardLayout", () => ({
   default: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 
-vi.mock("@/components/CreateCollectionModal", () => ({ default: () => null }));
+vi.mock("@/components/CreateCollectionModal", () => ({
+  default: (props: { isVisible: boolean; onDatasetsAdded?: () => void }) =>
+    props.isVisible ? (
+      <button type="button" onClick={() => props.onDatasetsAdded?.()}>
+        Finish adding
+      </button>
+    ) : null,
+}));
 
 vi.mock("@/components/Browse", () => ({
   default: (props: {
+    selectedDatasets?: string[];
+    showSelectedPanel?: boolean;
+    onReopenSidebar?: () => void;
+    onAddToCollection?: () => void;
     searchTerm: string;
     isSmartSearchEnabled: boolean;
     onSearchTermSubmit: (value?: string) => void;
@@ -76,6 +87,14 @@ vi.mock("@/components/Browse", () => ({
         }
       >
         Select two
+      </button>
+      <span data-testid="selected">{props.selectedDatasets?.length ?? 0}</span>
+      <span data-testid="panel">{String(props.showSelectedPanel)}</span>
+      <button type="button" onClick={() => props.onReopenSidebar?.()}>
+        Open panel
+      </button>
+      <button type="button" onClick={() => props.onAddToCollection?.()}>
+        Add to collection
       </button>
       <button type="button" onClick={() => props.onChatWithData?.()}>
         Chat with your data
@@ -705,5 +724,26 @@ describe("BrowseClient – Chat with your data", () => {
       "/chat?datasets=3e0a9d64-2c51-4b8f-9a7d-6f1b0c2e4d75,b7c1e4a2-9d38-4f60-8c25-1a7e3b9d05f4",
     );
     expect(localStorage.length).toBe(0);
+  });
+});
+
+describe("BrowseClient – Add to collection", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    params = new URLSearchParams();
+    api.queryDatasets.mockResolvedValue({ items: [] });
+  });
+
+  it("clears the selection and closes the panel once the datasets are added", () => {
+    render(<BrowseClient />);
+    fireEvent.click(screen.getByRole("button", { name: "Select two" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open panel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add to collection" }));
+    expect(screen.getByTestId("selected")).toHaveTextContent("2");
+
+    fireEvent.click(screen.getByRole("button", { name: "Finish adding" }));
+
+    expect(screen.getByTestId("selected")).toHaveTextContent("0");
+    expect(screen.getByTestId("panel")).toHaveTextContent("false");
   });
 });

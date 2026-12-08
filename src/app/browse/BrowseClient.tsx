@@ -109,6 +109,11 @@ export default function BrowseClient() {
     setShowCreateCollectionModal(true);
   }, []);
 
+  const handleDatasetsAdded = useCallback(() => {
+    handleDeselectAll();
+    setShowSelectedPanel(false);
+  }, [handleDeselectAll]);
+
   return (
     <DashboardLayout>
       <div className="relative">
@@ -154,6 +159,7 @@ export default function BrowseClient() {
         <CreateCollectionModal
           isVisible={showCreateCollectionModal}
           onClose={() => setShowCreateCollectionModal(false)}
+          onDatasetsAdded={handleDatasetsAdded}
           selectedDatasets={selectedDatasets}
           datasets={search.datasets}
         />

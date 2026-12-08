@@ -102,3 +102,60 @@ describe("SelectedDatasetsPanel – removing while busy", () => {
     expect(screen.getByRole("button", { name: "Deselect All" })).toBeEnabled();
   });
 });
+
+describe("SelectedDatasetsPanel – one primary action", () => {
+  const base = {
+    selectedDatasetIds: ["d1"],
+    datasets: [{ id: "d1", title: "Rain" } as never],
+    onRemoveDataset: vi.fn(),
+  };
+
+  it("offers only Chat with your data when opened for chat", () => {
+    render(<SelectedDatasetsPanel {...base} onChatWithData={vi.fn()} />);
+
+    expect(
+      screen.getByRole("button", { name: "Chat with your data" }),
+    ).toBeEnabled();
+    expect(
+      screen.queryByRole("button", { name: "Add to collection" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("offers only Add to collection, in the footer, when opened for a collection", async () => {
+    const user = userEvent.setup();
+    const onAddToCollection = vi.fn();
+    render(
+      <SelectedDatasetsPanel
+        {...base}
+        onAddToCollection={onAddToCollection}
+        onDeselectAll={vi.fn()}
+      />,
+    );
+
+    expect(
+      screen.queryByRole("button", { name: "Chat with your data" }),
+    ).not.toBeInTheDocument();
+    const buttons = screen.getAllByRole("button");
+    const add = screen.getByRole("button", { name: "Add to collection" });
+    // Right above Deselect All, where Chat with your data sits otherwise.
+    expect(buttons.indexOf(add)).toBe(
+      buttons.indexOf(screen.getByRole("button", { name: "Deselect All" })) - 1,
+    );
+    await user.click(add);
+    expect(onAddToCollection).toHaveBeenCalledOnce();
+  });
+
+  it("disables Add to collection with nothing selected", () => {
+    render(
+      <SelectedDatasetsPanel
+        {...base}
+        selectedDatasetIds={[]}
+        onAddToCollection={vi.fn()}
+      />,
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Add to collection" }),
+    ).toBeDisabled();
+  });
+});

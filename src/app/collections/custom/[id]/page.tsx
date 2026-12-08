@@ -351,6 +351,10 @@ export default function CustomCollectionPage() {
           <CreateCollectionModal
             isVisible={showCreateCollectionModal}
             onClose={() => setShowCreateCollectionModal(false)}
+            onDatasetsAdded={() => {
+              setSelectedDatasets([]);
+              setShowSelectedPanel(false);
+            }}
             onCreateCollection={handleCreateCollection}
             selectedDatasets={selectedDatasets}
             datasets={mockDatasets}

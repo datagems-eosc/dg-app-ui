@@ -39,8 +39,9 @@ vi.mock("./useDatasetSearchExamples", () => ({
   useDatasetSearchExamples: () => [],
 }));
 
-// The panel hides its button without a selection; the stub keeps it, so the
-// action can be used with nothing selected.
+// The panel disables its button without a selection; the stub keeps it
+// usable, so the action can be tried with nothing selected. The panel gets
+// the action only once a card's Add opened it for a collection.
 vi.mock("../SelectedDatasetsPanel", () => ({
   default: (props: { onAddToCollection?: () => void }) => (
     <button type="button" onClick={() => props.onAddToCollection?.()}>
@@ -85,6 +86,9 @@ describe("Browse – an action that needs selected datasets", () => {
     );
     const utils = render(view(selected));
     return {
+      // The page's selection is fixed here, so Add leaves it as it was.
+      openForCollection: () =>
+        userEvent.click(screen.getByRole("button", { name: "Add" })),
       ...utils,
       onAdd,
       rerenderWith: (ids: string[]) => utils.rerender(view(ids)),
@@ -92,7 +96,8 @@ describe("Browse – an action that needs selected datasets", () => {
   };
 
   it("asks inline for a selection and does not run the action", async () => {
-    const { onAdd } = renderBrowse([]);
+    const { onAdd, openForCollection } = renderBrowse([]);
+    await openForCollection();
 
     await userEvent.click(
       screen.getByRole("button", { name: "Add to collection" }),
@@ -104,7 +109,8 @@ describe("Browse – an action that needs selected datasets", () => {
   });
 
   it("runs the action with a selection and says nothing", async () => {
-    const { onAdd } = renderBrowse(["1"]);
+    const { onAdd, openForCollection } = renderBrowse(["1"]);
+    await openForCollection();
 
     await userEvent.click(
       screen.getByRole("button", { name: "Add to collection" }),
@@ -115,7 +121,8 @@ describe("Browse – an action that needs selected datasets", () => {
   });
 
   it("drops the message once a dataset is selected, and the action works", async () => {
-    const { onAdd, rerenderWith } = renderBrowse([]);
+    const { onAdd, rerenderWith, openForCollection } = renderBrowse([]);
+    await openForCollection();
     await userEvent.click(
       screen.getByRole("button", { name: "Add to collection" }),
     );
