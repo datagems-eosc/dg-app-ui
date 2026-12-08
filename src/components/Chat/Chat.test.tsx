@@ -1518,3 +1518,145 @@ describe("Chat – proposal follows the selection", () => {
     ).toBeDisabled();
   });
 });
+
+describe("Chat – reports the selection that answered (D18)", () => {
+  const history = [
+    {
+      kind: 0,
+      data: { payload: { query: "average rainfall in Basel" } },
+      createdAt: "2026-11-20T10:00:00Z",
+    },
+    {
+      kind: 1,
+      data: {
+        payload: [
+          { dataset: { id: "ds-1", name: "Basel weather" } },
+          { dataset: { id: "ds-2", name: "Basel rain" } },
+        ],
+      },
+      createdAt: "2026-11-20T10:00:01Z",
+    },
+  ] as unknown as React.ComponentProps<typeof Chat>["initialMessages"];
+
+  const answer = {
+    result: {
+      question: "and in Zurich?",
+      status: 0,
+      entries: [{ result: { table: { columns: [], rows: [] } } }],
+    },
+  };
+
+  const send = async (text = "and in Zurich?") => {
+    fireEvent.change(await screen.findByLabelText("Message"), {
+      target: { value: text },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    });
+  };
+
+  const click = async (name: string) => {
+    await act(async () => {
+      fireEvent.click(await screen.findByRole("button", { name }));
+    });
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.matchMedia = vi.fn().mockReturnValue({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+    api.queryDatasets = vi.fn().mockReturnValue(new Promise(() => {}));
+    api.persistConversationDeep = vi.fn().mockResolvedValue({ id: "conv-2" });
+    api.searchInDataExplore.mockResolvedValue(answer);
+  });
+
+  it("after a typed question in a conversation", async () => {
+    const onInDataAnswer = vi.fn();
+    render(
+      <StatefulChat
+        selectedDatasets={["ds-1", "ds-2"]}
+        conversationId="conv-1"
+        initialMessages={history}
+        onInDataAnswer={onInDataAnswer}
+      />,
+    );
+
+    await send();
+
+    await waitFor(() =>
+      expect(onInDataAnswer).toHaveBeenCalledExactlyOnceWith("conv-1", [
+        "ds-1",
+        "ds-2",
+      ]),
+    );
+  });
+
+  it("after the proposal button answers", async () => {
+    const onInDataAnswer = vi.fn();
+    render(
+      <StatefulChat
+        selectedDatasets={["ds-2"]}
+        conversationId="conv-1"
+        initialMessages={history}
+        onInDataAnswer={onInDataAnswer}
+      />,
+    );
+
+    await click("Use these datasets");
+
+    await waitFor(() =>
+      expect(onInDataAnswer).toHaveBeenCalledExactlyOnceWith("conv-1", [
+        "ds-2",
+      ]),
+    );
+  });
+
+  it("not when the answer fails", async () => {
+    api.searchInDataExplore.mockRejectedValue(new Error("Gateway down"));
+    const onInDataAnswer = vi.fn();
+    render(
+      <StatefulChat
+        selectedDatasets={["ds-2"]}
+        conversationId="conv-1"
+        initialMessages={history}
+        onInDataAnswer={onInDataAnswer}
+      />,
+    );
+
+    await send();
+    await click("Use these datasets");
+    await waitFor(() => expect(screen.queryByText(/^Working:/)).toBeNull());
+
+    expect(onInDataAnswer).not.toHaveBeenCalled();
+  });
+
+  it("not for the first question of a new chat, which saves its datasets itself", async () => {
+    const onInDataAnswer = vi.fn();
+    renderChat({ selectedDatasets: ["ds-1"], onInDataAnswer });
+
+    await send();
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/chat/conv-2"));
+
+    expect(onInDataAnswer).not.toHaveBeenCalled();
+  });
+
+  it("not when the selection only changes", async () => {
+    const onInDataAnswer = vi.fn();
+    render(
+      <StatefulChat
+        selectedDatasets={["ds-1", "ds-2"]}
+        conversationId="conv-1"
+        initialMessages={history}
+        onInDataAnswer={onInDataAnswer}
+      />,
+    );
+
+    await click("Toggle Basel weather");
+    await click("Deselect All");
+
+    expect(onInDataAnswer).not.toHaveBeenCalled();
+  });
+});

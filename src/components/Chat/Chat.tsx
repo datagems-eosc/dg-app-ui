@@ -58,6 +58,11 @@ interface ChatProps {
   initialCollectionId?: string | null; // Collection ID from URL parameter
   /** A pending Home question handoff (UI #352), submitted at most once. */
   initialHandoff?: { id: string; originalQuery: string };
+  /**
+   * An existing conversation got an in-data answer from these datasets, so
+   * the page can save them as the conversation's selection (D18).
+   */
+  onInDataAnswer?: (conversationId: string, datasetIds: string[]) => void;
 }
 
 // Add type for cross-dataset search result
@@ -92,6 +97,7 @@ export default function Chat({
   hideCollectionActions = false,
   initialCollectionId = null,
   initialHandoff,
+  onInDataAnswer,
 }: ChatProps) {
   // Store only Message[] for UI rendering
   const [messages, setMessages] = useState<Message[]>([]);
@@ -624,6 +630,7 @@ export default function Chat({
 
         if (aiMessage) {
           setMessages((prev) => [...prev, aiMessage]);
+          onInDataAnswer?.(conversationId, payload.datasetIds);
         } else {
           setError(ApiErrorMessage.SEARCH_IN_DATA_FAILED);
         }
@@ -1102,6 +1109,7 @@ export default function Chat({
         );
         return aiMessage ? [...updated, aiMessage] : updated;
       });
+      if (aiMessage) onInDataAnswer?.(conversationId, datasetIds);
     } catch (err: unknown) {
       let message: string = ApiErrorMessage.UNEXPECTED_ERROR;
       if (err instanceof Error) message = err.message;

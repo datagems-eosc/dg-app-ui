@@ -2,6 +2,7 @@
 
 import { Button } from "@ui/Button";
 import { signIn, signOut, useSession } from "next-auth/react";
+import { clearConversationSelections } from "@/lib/chatSelection/conversationSelection";
 import { getBasePath } from "@/lib/utils";
 
 export default function LoginScreen() {
@@ -28,7 +29,10 @@ export default function LoginScreen() {
           {session ? (
             <Button
               className="w-full flex items-center justify-center gap-2 group bg-blue-700 hover:bg-blue-800 text-white"
-              onClick={() => signOut()}
+              onClick={() => {
+                clearConversationSelections();
+                signOut();
+              }}
             >
               <span className="relative text-body-16-semibold text-white group-hover:text-blue-50 group-active:text-blue-100 flex items-center">
                 Sign out ({session.user?.name || session.user?.email})

@@ -13,6 +13,8 @@ const api = {
   queryDatasets: vi.fn().mockResolvedValue({ items: [] }),
   getConversation: vi.fn().mockResolvedValue({}),
   queryMessages: vi.fn().mockResolvedValue({ items: [] }),
+  getConversationETag: vi.fn().mockResolvedValue("tag-1"),
+  patchConversationDatasets: vi.fn().mockResolvedValue(undefined),
 };
 
 vi.mock("next/navigation", () => ({
@@ -446,10 +448,11 @@ describe("ChatPageContent – dataset hand-over", () => {
     await waitFor(() =>
       expect(lastChatProps().selectedDatasets).toEqual([SEARCHABLE_B]),
     );
-    expect(api.queryDatasets).not.toHaveBeenCalled();
+    // The saved datasets are checked too (D18).
+    expect(api.queryDatasets.mock.calls[0][0].ids).toEqual([SEARCHABLE_B]);
   });
 
-  it("reselects only the stored discovery results the Gateway says the user may search", async () => {
+  it("selects the saved datasets, not every dataset the proposals offered", async () => {
     api.getConversation.mockResolvedValue({
       datasets: [{ dataset: { id: SEARCHABLE_B } }],
       messages: [
@@ -467,6 +470,7 @@ describe("ChatPageContent – dataset hand-over", () => {
     });
     api.queryDatasets.mockResolvedValue({
       items: [
+        { id: SEARCHABLE_B, permissions: ["searchdataset"] },
         { id: SEARCHABLE_A, permissions: ["searchdataset"] },
         { id: BROWSE_ONLY, permissions: ["browsedataset"] },
         // No dataset grants: the Gateway leaves the key out.
@@ -477,12 +481,10 @@ describe("ChatPageContent – dataset hand-over", () => {
     render(<ChatPageContent />);
 
     await waitFor(() =>
-      expect(lastChatProps().selectedDatasets).toEqual([
-        SEARCHABLE_B,
-        SEARCHABLE_A,
-      ]),
+      expect(lastChatProps().selectedDatasets).toEqual([SEARCHABLE_B]),
     );
     expect(api.queryDatasets.mock.calls[0][0].ids).toEqual([
+      SEARCHABLE_B,
       SEARCHABLE_A,
       BROWSE_ONLY,
       NO_PERMISSIONS,
@@ -696,5 +698,223 @@ describe("ChatPageContent – global search permission", () => {
     await waitFor(() =>
       expect(lastChatProps().selectedDatasets).toEqual([NO_PERMISSIONS]),
     );
+  });
+});
+
+describe("ChatPageContent – a conversation keeps its own selection (D18)", () => {
+  const CONV = "c0ffee00-0000-4000-8000-0000000000d1";
+  const stored = () => sessionStorage.getItem(`chatSelection:${CONV}`);
+  const storeTab = (ids: string[], principalId = "user-1") =>
+    sessionStorage.setItem(
+      `chatSelection:${CONV}`,
+      JSON.stringify({ version: 1, principalId, ids }),
+    );
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    sessionStorage.clear();
+    forgetGlobalPermissions();
+    params = { conversationId: CONV };
+    searchParams = new URLSearchParams();
+    api.hasToken = true;
+    api.sessionPrincipalId = "user-1";
+    api.getPrincipalPermissions.mockResolvedValue([]);
+    api.getConversation.mockResolvedValue({
+      datasets: [{ dataset: { id: SEARCHABLE_A } }],
+      messages: [
+        {
+          kind: 1,
+          data: {
+            payload: [
+              { dataset: { id: SEARCHABLE_A } },
+              { dataset: { id: SEARCHABLE_B } },
+            ],
+          },
+        },
+      ],
+    });
+    api.queryDatasets.mockResolvedValue({
+      items: [
+        { id: SEARCHABLE_A, permissions: ["searchdataset"] },
+        { id: SEARCHABLE_B, permissions: ["searchdataset"] },
+        { id: BROWSE_ONLY, permissions: ["browsedataset"] },
+      ],
+    });
+  });
+
+  afterEach(() => {
+    api.sessionPrincipalId = null;
+    sessionStorage.clear();
+  });
+
+  it("selects this tab's selection over the saved datasets", async () => {
+    storeTab([SEARCHABLE_B]);
+    render(<ChatPageContent />);
+
+    await waitFor(() =>
+      expect(lastChatProps().selectedDatasets).toEqual([SEARCHABLE_B]),
+    );
+  });
+
+  it("keeps an emptied tab selection empty", async () => {
+    storeTab([]);
+    render(<ChatPageContent />);
+
+    await waitFor(() => expect(api.queryDatasets).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(lastChatProps().selectedDatasets).toEqual([]);
+  });
+
+  it("keeps a deselected dataset grey in its proposal: the filter still offers it", async () => {
+    storeTab([SEARCHABLE_B]);
+    api.queryMessages.mockResolvedValue({
+      items: [
+        {
+          id: "m1",
+          kind: 1,
+          data: {
+            kind: 1,
+            payload: [
+              { dataset: { id: SEARCHABLE_A } },
+              { dataset: { id: SEARCHABLE_B } },
+            ],
+          },
+        },
+      ],
+    });
+    render(<ChatPageContent />);
+
+    await waitFor(() =>
+      expect(lastChatProps().initialMessages?.[0]?.data.payload).toHaveLength(
+        2,
+      ),
+    );
+    expect(lastChatProps().selectedDatasets).toEqual([SEARCHABLE_B]);
+  });
+
+  it("drops a tab dataset the user can't search any more, with the reopened notice", async () => {
+    storeTab([SEARCHABLE_B, BROWSE_ONLY]);
+    render(<ChatPageContent />);
+
+    await waitFor(() =>
+      expect(lastChatProps().selectionNotice).toMatch(/^1 dataset /),
+    );
+    expect(lastChatProps().selectedDatasets).toEqual([SEARCHABLE_B]);
+  });
+
+  it("selects nothing when the check fails", async () => {
+    storeTab([SEARCHABLE_B]);
+    api.queryDatasets.mockRejectedValue(new Error("502"));
+    render(<ChatPageContent />);
+
+    await waitFor(() => expect(api.queryDatasets).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(lastChatProps().selectedDatasets).toEqual([]);
+  });
+
+  it("ignores another user's tab selection", async () => {
+    storeTab([SEARCHABLE_B], "user-2");
+    render(<ChatPageContent />);
+
+    await waitFor(() =>
+      expect(lastChatProps().selectedDatasets).toEqual([SEARCHABLE_A]),
+    );
+  });
+
+  it("stores every change once the conversation's selection is applied", async () => {
+    render(<ChatPageContent />);
+    await waitFor(() =>
+      expect(lastChatProps().selectedDatasets).toEqual([SEARCHABLE_A]),
+    );
+
+    await act(async () =>
+      lastChatProps().onSelectedDatasetsChange([SEARCHABLE_A, SEARCHABLE_B]),
+    );
+    expect(JSON.parse(stored() ?? "null")?.ids).toEqual([
+      SEARCHABLE_A,
+      SEARCHABLE_B,
+    ]);
+
+    await act(async () => lastChatProps().onSelectedDatasetsChange([]));
+    expect(JSON.parse(stored() ?? "null")?.ids).toEqual([]);
+  });
+
+  it("stores nothing before the conversation's selection is applied", async () => {
+    let answer: (value: unknown) => void = () => {};
+    api.getConversation.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    render(<ChatPageContent />);
+    await waitFor(() => expect(api.getConversation).toHaveBeenCalled());
+
+    await act(async () =>
+      lastChatProps().onSelectedDatasetsChange([SEARCHABLE_B]),
+    );
+
+    expect(stored()).toBeNull();
+    answer({ datasets: [] });
+  });
+
+  it("saves the selection that answered to the conversation", async () => {
+    render(<ChatPageContent />);
+    await waitFor(() =>
+      expect(lastChatProps().selectedDatasets).toEqual([SEARCHABLE_A]),
+    );
+
+    await act(async () =>
+      lastChatProps().onInDataAnswer(CONV, [SEARCHABLE_A, SEARCHABLE_B]),
+    );
+
+    await waitFor(() =>
+      expect(api.patchConversationDatasets).toHaveBeenCalledExactlyOnceWith(
+        CONV,
+        [SEARCHABLE_A, SEARCHABLE_B],
+        "tag-1",
+      ),
+    );
+  });
+
+  it("changes nothing on screen when saving fails", async () => {
+    api.patchConversationDatasets.mockRejectedValueOnce(new Error("502"));
+    render(<ChatPageContent />);
+    await waitFor(() =>
+      expect(lastChatProps().selectedDatasets).toEqual([SEARCHABLE_A]),
+    );
+    await act(async () =>
+      lastChatProps().onSelectedDatasetsChange([SEARCHABLE_B]),
+    );
+
+    await act(async () => lastChatProps().onInDataAnswer(CONV, [SEARCHABLE_B]));
+
+    await waitFor(() =>
+      expect(api.patchConversationDatasets).toHaveBeenCalled(),
+    );
+    expect(lastChatProps().selectedDatasets).toEqual([SEARCHABLE_B]);
+    expect(JSON.parse(stored() ?? "null")?.ids).toEqual([SEARCHABLE_B]);
+  });
+
+  it("saves nothing for a forced selection (Weather or Math)", async () => {
+    const pinned = "9c8b7a65-4321-4def-90ab-cdef01234567";
+    render(<ChatPageContent forcedDatasetIds={[pinned]} />);
+    await waitFor(() => expect(api.getConversation).toHaveBeenCalled());
+
+    await act(async () => lastChatProps().onInDataAnswer?.(CONV, [pinned]));
+
+    expect(api.getConversationETag).not.toHaveBeenCalled();
+    expect(api.patchConversationDatasets).not.toHaveBeenCalled();
+  });
+
+  it("stores nothing for a forced selection (Weather or Math)", async () => {
+    const pinned = "9c8b7a65-4321-4def-90ab-cdef01234567";
+    render(<ChatPageContent forcedDatasetIds={[pinned]} />);
+    await waitFor(() => expect(api.getConversation).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    await act(async () => lastChatProps().onSelectedDatasetsChange([]));
+
+    expect(stored()).toBeNull();
+    expect(lastChatProps().selectedDatasets).toEqual([pinned]);
   });
 });

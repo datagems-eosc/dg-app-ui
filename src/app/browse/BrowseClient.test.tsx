@@ -63,9 +63,11 @@ vi.mock("@/components/Browse", () => ({
     onSortByChange?: (value: string) => void;
     onSelectedDatasetsChange?: (ids: string[]) => void;
     onChatWithData?: () => void;
+    selectedDatasets?: string[];
   }) => (
     <div>
       {props.error && <p data-testid="error">{props.error}</p>}
+      <p data-testid="selected">{props.selectedDatasets?.join(",")}</p>
       <button
         type="button"
         onClick={() =>
@@ -149,6 +151,7 @@ vi.mock("@/components/Browse", () => ({
   ),
 }));
 
+import { storeConversationSelection } from "@/lib/chatSelection/conversationSelection";
 import { handoffStore } from "@/lib/intentRouting/handoffStore";
 import BrowseClient from "./BrowseClient";
 
@@ -705,5 +708,27 @@ describe("BrowseClient – Chat with your data", () => {
       "/chat?datasets=3e0a9d64-2c51-4b8f-9a7d-6f1b0c2e4d75,b7c1e4a2-9d38-4f60-8c25-1a7e3b9d05f4",
     );
     expect(localStorage.length).toBe(0);
+  });
+});
+
+describe("BrowseClient – a conversation's selection stays in Chat (D18)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    params = new URLSearchParams();
+    api.queryDatasets.mockResolvedValue({ items: [] });
+    sessionStorage.clear();
+  });
+
+  it("starts with nothing selected after a conversation kept a selection", async () => {
+    const conv = "c0ffee00-0000-4000-8000-0000000000b1";
+    storeConversationSelection(conv, "user-1", [
+      "3e0a9d64-2c51-4b8f-9a7d-6f1b0c2e4d75",
+    ]);
+    sessionStorage.setItem("lastConversationId", conv);
+
+    render(<BrowseClient />);
+    await waitFor(() => expect(api.queryDatasets).toHaveBeenCalled());
+
+    expect(screen.getByTestId("selected")).toHaveTextContent(/^$/);
   });
 });

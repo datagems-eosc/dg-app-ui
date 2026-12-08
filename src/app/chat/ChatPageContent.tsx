@@ -7,6 +7,11 @@ import DashboardLayout from "@/components/DashboardLayout";
 import ProtectedPage from "@/components/ProtectedPage";
 import { useApi } from "@/hooks/useApi";
 import { useHandedOverSelection } from "@/hooks/useHandedOverSelection";
+import {
+  readConversationSelection,
+  saveConversationSelection,
+  storeConversationSelection,
+} from "@/lib/chatSelection/conversationSelection";
 import { loadGlobalPermissions } from "@/lib/chatSelection/globalPermissions";
 import { dropNotice } from "@/lib/chatSelection/resolve";
 import {
@@ -89,6 +94,9 @@ export function ChatPageContent({
   );
   const isInitializedRef = useRef(false);
   const lastConversationIdRef = useRef<string | null>(null);
+  // The conversation whose reopened selection is on screen. Until then a
+  // change belongs to the previous page and is not stored under it (D18).
+  const appliedSelectionRef = useRef<string | null>(null);
   // A Home question handoff (UI #352) applies only to a new general chat.
   // `peek` is pure; `Chat` consumes the handoff when it submits.
   const [initialHandoff] = useState(() => {
@@ -146,6 +154,7 @@ export function ChatPageContent({
     const isTransitioningFromConversation = lastConversationId !== null && !id;
 
     if (id && id !== conversationId) {
+      appliedSelectionRef.current = null;
       sessionStorage.setItem("lastConversationId", id);
       setConversationId(id);
       lastConversationIdRef.current = id;
@@ -170,16 +179,23 @@ export function ChatPageContent({
         }
         const reopened = await reopenedSelection(
           api,
-          datasetIds,
-          Array.isArray(data.messages) ? data.messages : [],
+          {
+            tab: readConversationSelection(id, api.sessionPrincipalId),
+            saved: datasetIds,
+            messages: Array.isArray(data.messages) ? data.messages : [],
+          },
           await loadGlobalPermissions(api, api.sessionPrincipalId),
         );
         const text = dropNotice("reopened", reopened.dropped);
         setReopenedNotice(
           text ? { text, selection: reopened.ids.join() } : undefined,
         );
-        setSearchableStored({ conversationId: id, ids: new Set(reopened.ids) });
+        setSearchableStored({
+          conversationId: id,
+          ids: new Set(reopened.searchable),
+        });
         setSelectedDatasets(reopened.ids);
+        appliedSelectionRef.current = id;
       };
       fetchHistory().catch(() => {
         // Fail closed: show the history, but propose no stored results.
@@ -187,6 +203,7 @@ export function ChatPageContent({
         setSearchableStored({ conversationId: id, ids: new Set() });
       });
     } else if (!id && conversationId !== null) {
+      appliedSelectionRef.current = null;
       setConversationId(null);
       setChatInitialMessages([]);
       lastConversationIdRef.current = null;
@@ -260,7 +277,19 @@ export function ChatPageContent({
       selectionNotice={handover.notice ?? shownReopenedNotice}
       isSelectionLoading={handover.isLoading}
       onSelectedDatasetsChange={(datasets) => {
-        setSelectedDatasets(forcedDatasetIds ?? datasets);
+        if (forcedDatasetIds) {
+          setSelectedDatasets(forcedDatasetIds);
+          return;
+        }
+        setSelectedDatasets(datasets);
+        // The tab keeps each conversation's selection; forced ones are fixed.
+        if (conversationId && appliedSelectionRef.current === conversationId) {
+          storeConversationSelection(
+            conversationId,
+            api.sessionPrincipalId,
+            datasets,
+          );
+        }
       }}
       conversationId={conversationId}
       initialMessages={historyMessages ?? undefined}
@@ -268,6 +297,15 @@ export function ChatPageContent({
       hideCollectionActions={hideCollectionActions}
       initialCollectionId={initialCollectionId}
       initialHandoff={initialHandoff}
+      // The answered selection becomes the conversation's saved datasets;
+      // a failed save only logs (D18). Forced selections stay as they are.
+      onInDataAnswer={
+        forcedDatasetIds
+          ? undefined
+          : (id, datasetIds) => {
+              void saveConversationSelection(api, id, datasetIds);
+            }
+      }
     />
   );
 

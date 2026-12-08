@@ -1066,6 +1066,58 @@ export function useApi() {
     [makeRequest],
   );
 
+  /** The conversation's current ETag; it changes after every answer. */
+  const getConversationETag = useCallback(
+    async (id: string): Promise<string> => {
+      const response = await makeRequest(`/conversation/${id}?f=id&f=eTag`, {
+        method: "GET",
+      });
+
+      if (!response.ok) {
+        throw await failedRequest("getConversationETag", response);
+      }
+
+      const { eTag } = (await response.json()) as { eTag?: unknown };
+      if (typeof eTag !== "string" || eTag === "") {
+        throw new Error("The conversation came back without an ETag.");
+      }
+      return eTag;
+    },
+    [makeRequest],
+  );
+
+  /**
+   * Replaces the conversation's saved datasets with `datasetIds`: links left
+   * out are deleted, the listed ones created (`dg-app-api` `60fecca`,
+   * `ConversationService.PatchAsync`). A stale `eTag` fails with code 107.
+   */
+  const patchConversationDatasets = useCallback(
+    async (
+      id: string,
+      datasetIds: readonly string[],
+      eTag: string,
+    ): Promise<void> => {
+      const response = await makeRequest(
+        "/conversation/me/patch/dataset?f=id&f=eTag",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            id,
+            conversationDatasets: datasetIds.map((datasetId) => ({
+              datasetId,
+            })),
+            eTag,
+          }),
+        },
+      );
+
+      if (!response.ok) {
+        throw await failedRequest("patchConversationDatasets", response);
+      }
+    },
+    [makeRequest],
+  );
+
   const getFieldsOfScience = useCallback(async (): Promise<any> => {
     const response = await makeRequest("/vocabulary/fields-of-science", {
       method: "GET",
@@ -1936,6 +1988,8 @@ export function useApi() {
     queryMessages,
     updateConversation,
     deleteConversation,
+    getConversationETag,
+    patchConversationDatasets,
     getFieldsOfScience,
     getLicenses,
     queryUsers,

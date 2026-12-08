@@ -54,7 +54,7 @@ interface ChatSelectionOptions {
 }
 
 /** Valid IDs only, each once, first occurrence wins, at most `max`. */
-function normalizeIds(
+export function normalizeIds(
   ids: readonly unknown[],
   max = Number.POSITIVE_INFINITY,
 ): string[] {

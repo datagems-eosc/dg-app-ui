@@ -13,86 +13,155 @@ const gatewayWith = (...items: unknown[]) => ({
   queryDatasets: vi.fn().mockResolvedValue({ items }),
 });
 
+const searchable = (...ids: string[]) =>
+  ids.map((id) => ({ id, permissions: ["searchdataset"] }));
+
+const sources = (
+  over: Partial<Parameters<typeof reopenedSelection>[1]> = {},
+): Parameters<typeof reopenedSelection>[1] => ({
+  tab: null,
+  saved: [],
+  messages: [],
+  ...over,
+});
+
 describe("reopenedSelection", () => {
-  it("keeps the conversation's own datasets and sends no lookup without stored results", async () => {
+  it("selects this tab's selection first, over the saved datasets and the proposals", async () => {
+    const api = gatewayWith(...searchable(A, B, C));
+
+    await expect(
+      reopenedSelection(
+        api,
+        sources({ tab: [C], saved: [A], messages: results(stored(B)) }),
+      ),
+    ).resolves.toEqual({ ids: [C], dropped: 0, searchable: [C, A, B] });
+  });
+
+  it("counts an empty tab selection as the user's choice", async () => {
+    const api = gatewayWith(...searchable(A, B));
+
+    await expect(
+      reopenedSelection(
+        api,
+        sources({ tab: [], saved: [A], messages: results(stored(B)) }),
+      ),
+    ).resolves.toEqual({ ids: [], dropped: 0, searchable: [A, B] });
+  });
+
+  it("selects the saved datasets without tab state, not every proposed dataset", async () => {
+    const api = gatewayWith(...searchable(A, B));
+
+    await expect(
+      reopenedSelection(
+        api,
+        sources({ saved: [A], messages: results(stored(A), stored(B)) }),
+      ),
+    ).resolves.toEqual({ ids: [A], dropped: 0, searchable: [A, B] });
+  });
+
+  it("selects the proposed datasets when there is nothing else, as before", async () => {
+    const api = gatewayWith(...searchable(B, C));
+
+    await expect(
+      reopenedSelection(
+        api,
+        sources({
+          messages: [...results(stored(B), stored(C)), ...results(stored(C))],
+        }),
+      ),
+    ).resolves.toEqual({ ids: [B, C], dropped: 0, searchable: [B, C] });
+  });
+
+  it("selects nothing and sends no lookup without any source", async () => {
     const api = gatewayWith();
 
-    await expect(reopenedSelection(api, [A], [])).resolves.toEqual({
-      ids: [A],
+    await expect(reopenedSelection(api, sources())).resolves.toEqual({
+      ids: [],
       dropped: 0,
+      searchable: [],
     });
     expect(api.queryDatasets).not.toHaveBeenCalled();
   });
 
-  it("looks up each stored result not already selected, once", async () => {
+  it("checks every source in one lookup of each dataset once", async () => {
     const api = gatewayWith();
 
     await reopenedSelection(
       api,
-      [A],
-      [...results(stored(A), stored(B)), ...results(stored(B), stored(C))],
+      sources({
+        tab: [A],
+        saved: [A, B],
+        messages: [...results(stored(B), stored(C)), ...results(stored(D))],
+      }),
     );
 
     expect(api.queryDatasets).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
-        ids: [B, C],
+        ids: [A, B, C, D],
         project: { fields: ["id", "name", "permissions.searchDataset"] },
       }),
     );
   });
 
-  it("adds the stored results the user may search after the conversation's own datasets", async () => {
-    const api = gatewayWith(
-      { id: C, permissions: ["searchdataset"] },
-      { id: B, permissions: ["searchdataset"] },
-    );
+  it.each([
+    ["tab", { tab: [A, B, C] }],
+    ["saved", { saved: [A, B, C] }],
+    ["proposal", { messages: results(stored(A), stored(B), stored(C)) }],
+  ])(
+    "drops and counts missing and unsearchable datasets from the %s source",
+    async (_name, over) => {
+      const api = gatewayWith(
+        { id: A, permissions: ["searchdataset"] },
+        { id: B, permissions: ["browsedataset"] },
+      );
+
+      await expect(reopenedSelection(api, sources(over))).resolves.toEqual({
+        ids: [A],
+        dropped: 2,
+        searchable: [A],
+      });
+    },
+  );
+
+  it("keeps datasets without own grant when the user may search globally", async () => {
+    const api = gatewayWith({ id: A }, { id: B, permissions: [] });
 
     await expect(
-      reopenedSelection(api, [A], results(stored(B), stored(C))),
-    ).resolves.toEqual({ ids: [A, B, C], dropped: 0 });
+      reopenedSelection(api, sources({ saved: [A, B, C] }), ["SearchDataset"]),
+    ).resolves.toEqual({ ids: [A, B], dropped: 1, searchable: [A, B] });
   });
 
-  it("leaves out and counts stored results the Gateway returns without the search grant or not at all", async () => {
-    const api = gatewayWith(
-      { id: B, permissions: ["browsedataset"] },
-      // No dataset grants: the Gateway leaves the key out.
-      { id: C },
-    );
+  it.each([
+    ["tab", { tab: [A] }],
+    ["saved", { saved: [A] }],
+    ["proposal", { messages: results(stored(A)) }],
+  ])(
+    "selects nothing when the lookup fails (%s source)",
+    async (_name, over) => {
+      const api = {
+        queryDatasets: vi.fn().mockRejectedValue(new Error("502")),
+      };
 
-    await expect(
-      reopenedSelection(api, [], results(stored(B), stored(C), stored(D))),
-    ).resolves.toEqual({ ids: [], dropped: 3 });
-  });
-
-  it("adds stored results without own grant when the user may search globally", async () => {
-    const api = gatewayWith({ id: B }, { id: C, permissions: [] });
-
-    await expect(
-      reopenedSelection(api, [A], results(stored(B), stored(C), stored(D)), [
-        "SearchDataset",
-      ]),
-    ).resolves.toEqual({ ids: [A, B, C], dropped: 1 });
-  });
-
-  it("keeps only the conversation's own datasets, counting nothing, when the lookup fails", async () => {
-    const api = { queryDatasets: vi.fn().mockRejectedValue(new Error("502")) };
-
-    await expect(
-      reopenedSelection(api, [A], results(stored(B))),
-    ).resolves.toEqual({ ids: [A], dropped: 0 });
-  });
+      await expect(reopenedSelection(api, sources(over))).resolves.toEqual({
+        ids: [],
+        dropped: 0,
+        searchable: [],
+      });
+    },
+  );
 
   it("ignores messages and items without a stored dataset", async () => {
     const api = gatewayWith();
 
     await reopenedSelection(
       api,
-      [],
-      [
-        { data: { payload: { query: "q" } } },
-        { data: undefined },
-        ...results(null, "x", { dataset: {} }, { dataset: { id: "" } }),
-      ],
+      sources({
+        messages: [
+          { data: { payload: { query: "q" } } },
+          { data: undefined },
+          ...results(null, "x", { dataset: {} }, { dataset: { id: "" } }),
+        ],
+      }),
     );
 
     expect(api.queryDatasets).not.toHaveBeenCalled();

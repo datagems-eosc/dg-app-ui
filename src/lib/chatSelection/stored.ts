@@ -1,8 +1,8 @@
 /**
- * The selection of a reopened conversation (D8): its own datasets plus the
- * stored discovery results the user may still search.
+ * The selection of a reopened conversation (D8, D18): this tab's selection,
+ * else the conversation's saved datasets, else its stored discovery results,
+ * each kept only when the user may search it now.
  */
-
 import { queryDatasetsByIds } from "@/lib/datasetLookup";
 import { logWarn } from "@/lib/logger";
 import type { GlobalPermissions } from "./permission";
@@ -23,57 +23,72 @@ const storedDatasetId = (item: unknown): string | undefined => {
   return typeof id === "string" && id !== "" ? id : undefined;
 };
 
-/** Each stored result's dataset once, leaving out `known`. */
-function storedResultIds(
-  known: readonly string[],
-  messages: readonly StoredMessage[],
-): string[] {
+/** Each stored result's dataset, in stored order. */
+function storedResultIds(messages: readonly StoredMessage[]): string[] {
   const ids: string[] = [];
   for (const message of messages) {
     const payload = message?.data?.payload;
     if (!Array.isArray(payload)) continue;
     for (const item of payload) {
       const id = storedDatasetId(item);
-      if (id && !known.includes(id) && !ids.includes(id)) ids.push(id);
+      if (id) ids.push(id);
     }
   }
   return ids;
 }
 
+const unique = (ids: readonly string[]) => [...new Set(ids)];
+
+export interface ReopenSources {
+  /** This tab's selection for the conversation; `null` when it has none. */
+  tab: readonly string[] | null;
+  /** The conversation's datasets saved on the Gateway. */
+  saved: readonly string[];
+  /** The conversation's stored messages, for its discovery results. */
+  messages: readonly StoredMessage[];
+}
+
 export interface ReopenedSelection {
   ids: string[];
-  /** Stored results left out because they can't be searched or are gone. */
+  /** Datasets of the chosen source left out: not searchable or gone. */
   dropped: number;
+  /** Every dataset of any source the user may search now (D13 filter). */
+  searchable: string[];
 }
 
 /**
- * `known` first, then the stored results the Gateway says the user may search
- * now, in stored order. A stored result does not say this reliably: the
- * Gateway leaves `permissions` out both for results stored before Chat asked
- * for it and for users without dataset grants. When the lookup fails, only
- * `known` is kept and nothing is counted as dropped.
+ * Picks the first source that exists (an empty tab selection counts: the
+ * user deselected everything) and checks it, together with the others for
+ * the proposal filter, in one lookup. A stored ID says nothing about access
+ * now, so no source is trusted. When the lookup fails, nothing is selected.
  */
 export async function reopenedSelection(
   api: DatasetQueryApi,
-  known: readonly string[],
-  messages: readonly StoredMessage[],
+  { tab, saved, messages }: ReopenSources,
   globalPermissions?: GlobalPermissions,
 ): Promise<ReopenedSelection> {
-  const candidates = storedResultIds(known, messages);
-  if (candidates.length === 0) return { ids: [...known], dropped: 0 };
+  const proposed = unique(storedResultIds(messages));
+  const source = unique(tab ?? (saved.length > 0 ? saved : proposed));
+  const candidates = unique([...(tab ?? []), ...saved, ...proposed]);
+  if (candidates.length === 0) return { ids: [], dropped: 0, searchable: [] };
   try {
     const items = await queryDatasetsByIds<HandoverDataset>(
       api,
       candidates,
       HANDOVER_DATASET_FIELDS,
     );
-    const resolved = resolveHandover(candidates, items, globalPermissions);
-    return { ids: [...known, ...resolved.ids], dropped: resolved.dropped };
+    const searchable = resolveHandover(candidates, items, globalPermissions);
+    const selected = resolveHandover(source, items, globalPermissions);
+    return {
+      ids: selected.ids,
+      dropped: selected.dropped,
+      searchable: searchable.ids,
+    };
   } catch {
-    logWarn("Stored discovery results could not be checked", {
+    logWarn("Reopened conversation datasets could not be checked", {
       count: candidates.length,
     });
-    return { ids: [...known], dropped: 0 };
+    return { ids: [], dropped: 0, searchable: [] };
   }
 }
 
