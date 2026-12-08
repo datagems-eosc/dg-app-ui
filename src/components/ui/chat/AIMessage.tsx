@@ -15,11 +15,15 @@ interface AIMessageProps {
   onRecommendationClick?: (recommendation: string) => void;
   onDatasetProposalConfirm?: () => void;
   onDatasetProposalReselect?: () => void;
+  /** A proposal chip selects or deselects its dataset. */
+  onDatasetProposalToggle?: (id: string, title: string) => void;
   /** IDs in the chat selection now; the proposal follows it. */
   selectedDatasetIds?: string[];
   /** A chat request is under way; proposal buttons wait for it. */
   isRequestPending?: boolean;
   isLastAIMessage?: boolean;
+  /** Only the conversation's latest proposal offers its button. */
+  isLatestProposal?: boolean;
 }
 
 export function AIMessage({
@@ -28,9 +32,11 @@ export function AIMessage({
   onRecommendationClick,
   onDatasetProposalConfirm,
   onDatasetProposalReselect,
+  onDatasetProposalToggle,
   selectedDatasetIds,
   isRequestPending = false,
   isLastAIMessage = false,
+  isLatestProposal = true,
 }: AIMessageProps) {
   const questionRecommendationEnabled = useFeatureFlag(
     "questionRecommendation",
@@ -54,6 +60,8 @@ export function AIMessage({
           selectedDatasetIds={selectedDatasetIds}
           onConfirm={onDatasetProposalConfirm ?? (() => {})}
           onReselect={onDatasetProposalReselect}
+          onToggleDataset={onDatasetProposalToggle}
+          showAction={isLatestProposal}
           isSubmitting={message.datasetProposalSubmitting || isRequestPending}
           isResolved={message.datasetProposalResolved}
         />

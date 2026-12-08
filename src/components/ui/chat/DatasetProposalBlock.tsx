@@ -2,8 +2,6 @@
 
 import { Button } from "@ui/Button";
 import { Chip } from "@ui/Chip";
-import { useRouter } from "next/navigation";
-import { getNavigationUrl } from "@/lib/utils";
 
 export function datasetProposalPrompt(count: number): string {
   return count === 1
@@ -44,6 +42,10 @@ interface DatasetProposalBlockProps {
   onConfirm: () => void;
   /** Puts the proposed datasets back into the selection. */
   onReselect?: () => void;
+  /** Selects or deselects one dataset from its chip. */
+  onToggleDataset?: (id: string, title: string) => void;
+  /** Only the latest proposal in a conversation offers its button. */
+  showAction?: boolean;
   isSubmitting?: boolean;
   isResolved?: boolean;
 }
@@ -53,10 +55,11 @@ export default function DatasetProposalBlock({
   selectedDatasetIds,
   onConfirm,
   onReselect,
+  onToggleDataset,
+  showAction = true,
   isSubmitting = false,
   isResolved = false,
 }: DatasetProposalBlockProps) {
-  const router = useRouter();
   const action = datasetProposalAction(
     selectedDatasetIds?.length ?? datasets.length,
     datasets.length,
@@ -77,11 +80,10 @@ export default function DatasetProposalBlock({
             <button
               key={dataset.id}
               type="button"
-              onClick={() =>
-                router.push(getNavigationUrl(`/datasets/${dataset.id}`))
-              }
-              className="cursor-pointer"
-              aria-label={`Open dataset ${dataset.title}${selected ? "" : " (not selected)"}`}
+              onClick={() => onToggleDataset?.(dataset.id, dataset.title)}
+              disabled={isSubmitting}
+              aria-pressed={selected}
+              className="cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
             >
               <Chip
                 color={selected ? "info" : "grey"}
@@ -95,14 +97,16 @@ export default function DatasetProposalBlock({
         })}
       </div>
 
-      <Button
-        variant="primary"
-        size="md"
-        onClick={action.kind === "answer" ? onConfirm : onReselect}
-        disabled={isSubmitting || isResolved || datasets.length === 0}
-      >
-        {action.label}
-      </Button>
+      {showAction && (
+        <Button
+          variant="primary"
+          size="md"
+          onClick={action.kind === "answer" ? onConfirm : onReselect}
+          disabled={isSubmitting || isResolved || datasets.length === 0}
+        >
+          {action.label}
+        </Button>
+      )}
     </div>
   );
 }

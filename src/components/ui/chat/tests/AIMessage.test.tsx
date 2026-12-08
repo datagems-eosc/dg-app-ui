@@ -137,7 +137,7 @@ describe("AIMessage", () => {
     );
 
     expect(
-      screen.getByRole("button", { name: "Open dataset Rainfall" }),
+      screen.getByRole("button", { name: "Rainfall" }),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: /sources?$/i }),
@@ -188,13 +188,41 @@ describe("AIMessage", () => {
       render(<AIMessage message={proposal} selectedDatasetIds={["d1"]} />);
 
       expect(
-        screen.getByRole("button", { name: "Open dataset Rainfall" }),
+        screen.getByRole("button", { name: "Rainfall", pressed: true }),
       ).toBeInTheDocument();
       expect(
-        screen.getByRole("button", {
-          name: "Open dataset Stations (not selected)",
-        }),
+        screen.getByRole("button", { name: "Stations", pressed: false }),
       ).toBeInTheDocument();
+    });
+
+    it("toggles a dataset from its chip", async () => {
+      const onToggle = vi.fn();
+      render(
+        <AIMessage
+          message={proposal}
+          selectedDatasetIds={["d1"]}
+          onDatasetProposalToggle={onToggle}
+        />,
+      );
+
+      await userEvent.click(screen.getByRole("button", { name: "Stations" }));
+
+      expect(onToggle).toHaveBeenCalledWith("d2", "Stations");
+    });
+
+    it("shows no button on an earlier proposal, only the chips", () => {
+      render(
+        <AIMessage
+          message={proposal}
+          selectedDatasetIds={["d1"]}
+          isLatestProposal={false}
+        />,
+      );
+
+      expect(
+        screen.queryByRole("button", { name: /^(Answer|Select)/ }),
+      ).toBeNull();
+      expect(screen.getByRole("button", { name: "Rainfall" })).toBeEnabled();
     });
 
     it("disables the proposal button while a request is pending", () => {

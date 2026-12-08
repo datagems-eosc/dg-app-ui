@@ -10,10 +10,12 @@ interface MessageItemProps {
   onRecommendationClick?: (recommendation: string) => void;
   onDatasetProposalConfirm?: (messageId: string) => void;
   onDatasetProposalReselect?: (messageId: string) => void;
+  onDatasetProposalToggle?: (id: string, title: string) => void;
   selectedDatasetIds?: string[];
   /** A chat request is under way; proposal buttons wait for it. */
   isRequestPending?: boolean;
   isLastAIMessage?: boolean;
+  isLatestProposal?: boolean;
 }
 
 export default function MessageItem({
@@ -22,9 +24,11 @@ export default function MessageItem({
   onRecommendationClick,
   onDatasetProposalConfirm,
   onDatasetProposalReselect,
+  onDatasetProposalToggle,
   selectedDatasetIds,
   isRequestPending,
   isLastAIMessage = false,
+  isLatestProposal,
 }: MessageItemProps) {
   return (
     <div className="space-y-4">
@@ -41,9 +45,11 @@ export default function MessageItem({
           onDatasetProposalReselect={() =>
             onDatasetProposalReselect?.(message.id)
           }
+          onDatasetProposalToggle={onDatasetProposalToggle}
           selectedDatasetIds={selectedDatasetIds}
           isRequestPending={isRequestPending}
           isLastAIMessage={isLastAIMessage}
+          isLatestProposal={isLatestProposal}
         />
       )}
     </div>

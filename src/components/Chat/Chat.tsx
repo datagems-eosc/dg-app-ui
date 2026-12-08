@@ -1135,6 +1135,30 @@ export default function Chat({
     openSelectionPanel();
   };
 
+  const handleRemoveSelectedDataset = (id: string) => {
+    const newSelectedDatasets = selectedDatasets.filter(
+      (datasetId) => datasetId !== id,
+    );
+    onSelectedDatasetsChange(newSelectedDatasets);
+
+    // If all datasets are removed, clear the collection and the
+    // hand-over in the address
+    if (newSelectedDatasets.length === 0) {
+      setSelectedCollection(null);
+      forgetHandedOverSelection();
+    }
+  };
+
+  // A proposal chip selects or deselects its dataset (D16).
+  const handleDatasetProposalToggle = (id: string, title: string) => {
+    if (selectedDatasets.includes(id)) {
+      handleRemoveSelectedDataset(id);
+      return;
+    }
+    setSelectedDatasetNamesMap((prev) => ({ ...prev, [id]: title }));
+    onSelectedDatasetsChange([...selectedDatasets, id]);
+  };
+
   const fetchRecommendationsForMessage = async (
     targetConversationId: string | null,
     messageId: string,
@@ -1289,6 +1313,7 @@ export default function Chat({
                   onRecommendationClick={handleRecommendationClick}
                   onDatasetProposalConfirm={handleDatasetProposalConfirm}
                   onDatasetProposalReselect={handleDatasetProposalReselect}
+                  onDatasetProposalToggle={handleDatasetProposalToggle}
                   selectedDatasetIds={selectedDatasets}
                   isRequestPending={isInputDisabled}
                   showSelectedPanel={showSelectedPanel}
@@ -1410,27 +1435,13 @@ export default function Chat({
                 isSourcesPanel ? messageRelatedDatasets : selectedDatasets
               }
               datasets={datasets}
-              onRemoveDataset={(id) => {
-                const newSelectedDatasets = selectedDatasets.filter(
-                  (datasetId) => datasetId !== id,
-                );
-                onSelectedDatasetsChange(newSelectedDatasets);
-
-                // If all datasets are removed, clear the collection and the
-                // hand-over in the address
-                if (newSelectedDatasets.length === 0) {
-                  setSelectedCollection(null);
-                  forgetHandedOverSelection();
-                }
-              }}
+              onRemoveDataset={handleRemoveSelectedDataset}
               onDeselectAll={isSourcesPanel ? undefined : handleDeselectAll}
-              onAddToCollection={() => setShowAddDatasetsModal(true)}
               onClose={handleClosePanel}
               selectedDatasetNamesMap={{
                 ...selectedDatasetNames,
                 ...selectedDatasetNamesMap,
               }}
-              hideAddToCollection={true}
               hideRemoveDataset={hideCollectionActions || isSourcesPanel}
               isRemoveDisabled={isInputDisabled}
               notice={

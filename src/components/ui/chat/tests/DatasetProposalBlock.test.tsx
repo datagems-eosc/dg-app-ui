@@ -5,8 +5,9 @@ import DatasetProposalBlock, {
   datasetProposalAction,
 } from "../DatasetProposalBlock";
 
+const push = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push }),
 }));
 
 const datasets = (n: number) =>
@@ -145,12 +146,10 @@ describe("DatasetProposalBlock", () => {
     );
 
     expect(
-      screen.getByRole("button", { name: "Open dataset Dataset 0" }),
+      screen.getByRole("button", { name: "Dataset 0", pressed: true }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", {
-        name: "Open dataset Dataset 1 (not selected)",
-      }),
+      screen.getByRole("button", { name: "Dataset 1", pressed: false }),
     ).toBeInTheDocument();
   });
 
@@ -164,7 +163,7 @@ describe("DatasetProposalBlock", () => {
       <DatasetProposalBlock {...props} selectedDatasetIds={[]} />,
     );
     expect(
-      screen.getAllByRole("button", { name: /\(not selected\)$/ }),
+      screen.getAllByRole("button", { name: /^Dataset/, pressed: false }),
     ).toHaveLength(2);
 
     rerender(
@@ -172,8 +171,78 @@ describe("DatasetProposalBlock", () => {
     );
 
     expect(
-      screen.queryAllByRole("button", { name: /\(not selected\)$/ }),
+      screen.queryAllByRole("button", { name: /^Dataset/, pressed: false }),
     ).toHaveLength(0);
+  });
+
+  it("toggles a dataset from its chip instead of opening it", async () => {
+    const onToggleDataset = vi.fn();
+    render(
+      <DatasetProposalBlock
+        datasets={datasets(2)}
+        selectedDatasetIds={["d0"]}
+        onConfirm={vi.fn()}
+        onToggleDataset={onToggleDataset}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Dataset 0" }));
+    await userEvent.click(screen.getByRole("button", { name: "Dataset 1" }));
+
+    expect(onToggleDataset.mock.calls).toEqual([
+      ["d0", "Dataset 0"],
+      ["d1", "Dataset 1"],
+    ]);
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("disables the chips while a request is pending", async () => {
+    const onToggleDataset = vi.fn();
+    render(
+      <DatasetProposalBlock
+        datasets={datasets(1)}
+        selectedDatasetIds={["d0"]}
+        onConfirm={vi.fn()}
+        onToggleDataset={onToggleDataset}
+        isSubmitting
+      />,
+    );
+
+    const chip = screen.getByRole("button", { name: "Dataset 0" });
+    expect(chip).toBeDisabled();
+    await userEvent.click(chip);
+    expect(onToggleDataset).not.toHaveBeenCalled();
+  });
+
+  it("keeps the chips usable on an answered proposal", () => {
+    render(
+      <DatasetProposalBlock
+        datasets={datasets(1)}
+        selectedDatasetIds={[]}
+        onConfirm={vi.fn()}
+        onToggleDataset={vi.fn()}
+        isResolved
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Dataset 0" })).toBeEnabled();
+  });
+
+  it("hides its button when it is not the latest proposal, keeping the chips", () => {
+    render(
+      <DatasetProposalBlock
+        datasets={datasets(2)}
+        selectedDatasetIds={["d0"]}
+        onConfirm={vi.fn()}
+        onReselect={vi.fn()}
+        showAction={false}
+      />,
+    );
+
+    expect(
+      screen.queryByRole("button", { name: /^(Answer|Select)/ }),
+    ).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /^Dataset/ })).toHaveLength(2);
   });
 
   it.each([0, 2])(

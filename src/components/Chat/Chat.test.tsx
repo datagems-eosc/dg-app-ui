@@ -91,6 +91,7 @@ vi.mock("@ui/chat/ChatMessages", () => ({
     pendingStep,
     onDatasetProposalConfirm,
     onDatasetProposalReselect,
+    onDatasetProposalToggle,
     selectedDatasetIds,
     isRequestPending,
     onSourcesClick,
@@ -107,6 +108,7 @@ vi.mock("@ui/chat/ChatMessages", () => ({
     pendingStep?: string;
     onDatasetProposalConfirm?: (id: string) => void;
     onDatasetProposalReselect?: (id: string) => void;
+    onDatasetProposalToggle?: (id: string, title: string) => void;
     selectedDatasetIds?: string[];
     isRequestPending?: boolean;
     onSourcesClick?: (id: string) => void;
@@ -122,6 +124,15 @@ vi.mock("@ui/chat/ChatMessages", () => ({
           {m.recommendations ? <span>Suggestions settled</span> : null}
           {m.datasetProposal?.map((d) => (
             <span key={d.id}>Proposed: {d.title}</span>
+          ))}
+          {m.datasetProposal?.map((d) => (
+            <button
+              key={`toggle-${d.id}`}
+              type="button"
+              onClick={() => onDatasetProposalToggle?.(d.id, d.title)}
+            >
+              Toggle {d.title}
+            </button>
           ))}
           {m.datasetProposal ? (
             <button
@@ -1254,6 +1265,56 @@ describe("Chat – proposal follows the selection", () => {
       fireEvent.click(await screen.findByRole("button", { name }));
     });
   };
+
+  it("a proposal chip deselects a selected dataset", async () => {
+    render(
+      <StatefulChat
+        selectedDatasets={["ds-1", "ds-2"]}
+        conversationId="conv-1"
+        initialMessages={proposalHistory}
+      />,
+    );
+
+    await click("Toggle Basel weather");
+
+    expect(screen.getByText("Selected: ds-2")).toBeInTheDocument();
+    expect(api.searchInDataExplore).not.toHaveBeenCalled();
+  });
+
+  it("a proposal chip selects a dataset with its name", async () => {
+    render(
+      <StatefulChat
+        selectedDatasets={["ds-1"]}
+        conversationId="conv-1"
+        initialMessages={proposalHistory}
+      />,
+    );
+
+    await click("Toggle Basel rain");
+
+    expect(screen.getByText("Selected: ds-1, ds-2")).toBeInTheDocument();
+    const panel = screen.getAllByRole("list", {
+      name: "Selected datasets panel",
+    })[0];
+    expect(panel).toHaveTextContent("ds-2 Named: Basel rain");
+  });
+
+  it("deselecting the last handed-over dataset by chip drops it from the address", async () => {
+    address.params = new URLSearchParams("datasets=ds-1");
+    render(
+      <StatefulChat
+        selectedDatasets={["ds-1"]}
+        conversationId="conv-1"
+        initialMessages={proposalHistory}
+      />,
+    );
+
+    await click("Toggle Basel weather");
+
+    expect(screen.getByText(/^Selected:\s*$/)).toBeInTheDocument();
+    expect(router.replace).toHaveBeenCalledExactlyOnceWith("/chat");
+    address.params = new URLSearchParams();
+  });
 
   it("tells the proposal which datasets are selected", async () => {
     render(
