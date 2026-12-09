@@ -148,6 +148,21 @@ describe("the dataset-permissions binding", () => {
     rerender();
     expect(result.current.datasetPermissions).toBe(first);
   });
+
+  it("reports a new credential version without rebuilding the Gateway adapters", () => {
+    const { result, rerender } = renderApi();
+    const initial = result.current;
+    mockUseSession.mockReturnValue(session({ accessToken: "token-2" }));
+    rerender();
+
+    expect(result.current.datasetPermissions.credentialVersion).toBe(
+      initial.datasetPermissions.credentialVersion + 1,
+    );
+    expect(result.current.datasetMetadata).toBe(initial.datasetMetadata);
+    expect(result.current.datasetPermissions.gateway).toBe(
+      initial.datasetPermissions.gateway,
+    );
+  });
 });
 
 describe("what travels with a request", () => {

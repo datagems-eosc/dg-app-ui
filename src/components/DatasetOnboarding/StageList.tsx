@@ -77,16 +77,31 @@ const StageIcon = ({ tone }: { tone: StageTone }) => {
   }
 };
 
-const StageRow = ({ stage }: { stage: StageView }) => {
-  const label = stageLabelOf(stage.kind);
+const StageRow = ({
+  stage,
+  label,
+  compact,
+}: {
+  stage: StageView;
+  label: string;
+  compact: boolean;
+}) => {
   const { tone, text } = stageStateCopyOf(stage.state);
   const unrecognised = label === UNRECOGNISED_STAGE_LABEL;
 
   return (
-    <div className="rounded-lg bg-slate-75 px-4 py-3">
+    <div
+      className={clsx(
+        "rounded-lg bg-slate-75",
+        compact
+          ? "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 px-3 py-1.5"
+          : "px-4 py-3",
+      )}
+    >
       <p
         className={clsx(
-          "text-body-16-medium break-words",
+          "min-w-0 break-words",
+          compact ? "text-body-14-medium" : "text-body-16-medium",
           // A stage that has not run still names itself, so it recedes to the
           // secondary text colour rather than to the tertiary one the uploader
           // export uses for a row with no live outcome: that lighter tone reads
@@ -99,7 +114,8 @@ const StageRow = ({ stage }: { stage: StageView }) => {
       </p>
       <p
         className={clsx(
-          "mt-1 flex items-center gap-1.5 text-body-14-regular",
+          "flex items-center gap-1.5 text-body-14-regular",
+          !compact && "mt-1",
           TONE_TEXT[tone],
         )}
       >
@@ -113,6 +129,7 @@ const StageRow = ({ stage }: { stage: StageView }) => {
 
 export interface StageListProps {
   readonly stages: readonly StageView[];
+  readonly compact?: boolean;
   /**
    * `configured` stages carry a confirmed execution order and render as an
    * ordered list. `unmatched` steps have no confirmed position, so they render
@@ -120,12 +137,15 @@ export interface StageListProps {
    */
   readonly variant?: "configured" | "unmatched";
   readonly labelledBy?: string;
+  readonly getLabel?: (stage: StageView) => string | undefined;
 }
 
 export function StageList({
   stages,
+  compact = false,
   variant = "configured",
   labelledBy,
+  getLabel,
 }: StageListProps) {
   const className = "flex list-none flex-col gap-2 p-0";
   const items = stages.map((stage, index) => (
@@ -135,7 +155,11 @@ export function StageList({
       // model's own output is what makes a row identifiable.
       key={`${index}-${stage.stepInstanceId ?? stage.stepDefinitionId}`}
     >
-      <StageRow stage={stage} />
+      <StageRow
+        stage={stage}
+        compact={compact}
+        label={getLabel?.(stage) ?? stageLabelOf(stage.kind)}
+      />
     </li>
   ));
 

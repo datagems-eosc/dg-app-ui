@@ -1,9 +1,10 @@
 "use client";
 
 import { useSession } from "next-auth/react";
-import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ApiErrorMessage } from "@/lib/apiErrors";
 import { type DatasetFeatures, featuresFromBody } from "@/lib/datasetFeatures";
+import { createDatasetMetadataGateway } from "@/lib/datasetMetadata/gateway";
 import {
   createDatasetAccessReader,
   type DatasetAccessReader,
@@ -114,6 +115,7 @@ export interface DatasetPermissionsBinding {
   readonly auth: OnboardingAuthAvailability;
   /** Non-null only when `auth === "available"`. */
   readonly scope: DatasetPermissionsPrincipalScope | null;
+  readonly credentialVersion: number;
   /**
    * The accepted `lib/datasetPermissions` adapter bound to this session's
    * transport. It exposes operations, never the token, and it is memoised on
@@ -122,6 +124,8 @@ export interface DatasetPermissionsBinding {
    */
   readonly gateway: DatasetPermissionsGateway;
 }
+
+type VocabularyReadOptions = AuthRetryPolicy & { signal: AbortSignal };
 
 /**
  * The configured API base is the environment identity — the whole base, not
@@ -155,6 +159,11 @@ export function useApi() {
 
   const sessionError = session?.error;
   const principalId = readablePrincipalId(session?.user?.id);
+  const [credentials, setCredentials] = useState({ token, version: 0 });
+  if (credentials.token !== token) {
+    setCredentials({ token, version: credentials.version + 1 });
+  }
+  const credentialVersion = credentials.version;
 
   // Publish refreshed credentials before request effects run. A callback
   // retained by an earlier account must never send the new account's token.
@@ -260,6 +269,15 @@ export function useApi() {
     [baseUrl],
   );
 
+  const datasetMetadata = useMemo(
+    () =>
+      createDatasetMetadataGateway(
+        makeRequest,
+        authAvailability === "available" ? principalId : null,
+      ),
+    [authAvailability, makeRequest, principalId],
+  );
+
   const datasetOnboarding = useMemo<DatasetOnboardingBinding>(() => {
     const scope: OnboardingScope | null =
       authAvailability === "available" && principalId !== null
@@ -334,7 +352,9 @@ export function useApi() {
   //    mutation case, because that is the direction that cannot cause an
   //    unintended second write.
 
-  const datasetPermissions = useMemo<DatasetPermissionsBinding>(() => {
+  const datasetPermissionScope = useMemo<
+    Omit<DatasetPermissionsBinding, "credentialVersion">
+  >(() => {
     const scope: DatasetPermissionsPrincipalScope | null =
       authAvailability === "available" && principalId !== null
         ? { principalId, gatewayOrigin }
@@ -361,20 +381,32 @@ export function useApi() {
       ),
     };
   }, [makeRequest, authAvailability, principalId, gatewayOrigin]);
+  const datasetPermissions = useMemo(
+    () => ({ ...datasetPermissionScope, credentialVersion }),
+    [datasetPermissionScope, credentialVersion],
+  );
 
   const queryDatasets = useCallback(
-    async (payload: any): Promise<any> => {
+    async (
+      payload: any,
+      read?: { signal: AbortSignal; principalId: string },
+    ): Promise<any> => {
       logApiRequest("queryDatasets", {
         endpoint: "/dataset/query",
       });
 
-      const response = await makeRequest("/dataset/query", {
-        method: "POST",
-        body: JSON.stringify(payload),
-        headers: {
-          "X-Request-Type": "queryDatasets",
+      const response = await makeRequest(
+        "/dataset/query",
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+          headers: {
+            "X-Request-Type": "queryDatasets",
+          },
+          signal: read?.signal,
         },
-      });
+        read && { expectedPrincipalId: read.principalId },
+      );
 
       if (!response.ok) {
         throw await failedRequest("queryDatasets", response);
@@ -1056,29 +1088,39 @@ export function useApi() {
     [makeRequest],
   );
 
-  const getFieldsOfScience = useCallback(async (): Promise<any> => {
-    const response = await makeRequest("/vocabulary/fields-of-science", {
-      method: "GET",
-    });
+  const getFieldsOfScience = useCallback(
+    async (options?: VocabularyReadOptions): Promise<any> => {
+      const response = await makeRequest(
+        "/vocabulary/fields-of-science",
+        { method: "GET", signal: options?.signal },
+        options,
+      );
 
-    if (!response.ok) {
-      throw await failedRequest("getFieldsOfScience", response);
-    }
+      if (!response.ok) {
+        throw await failedRequest("getFieldsOfScience", response);
+      }
 
-    return response.json();
-  }, [makeRequest]);
+      return response.json();
+    },
+    [makeRequest],
+  );
 
-  const getLicenses = useCallback(async (): Promise<any> => {
-    const response = await makeRequest("/vocabulary/license", {
-      method: "GET",
-    });
+  const getLicenses = useCallback(
+    async (options?: VocabularyReadOptions): Promise<any> => {
+      const response = await makeRequest(
+        "/vocabulary/license",
+        { method: "GET", signal: options?.signal },
+        options,
+      );
 
-    if (!response.ok) {
-      throw await failedRequest("getLicenses", response);
-    }
+      if (!response.ok) {
+        throw await failedRequest("getLicenses", response);
+      }
 
-    return response.json();
-  }, [makeRequest]);
+      return response.json();
+    },
+    [makeRequest],
+  );
 
   const queryUsers = useCallback(
     async (payload: UserLookup): Promise<UserQueryResult> => {
@@ -1888,6 +1930,7 @@ export function useApi() {
     datasetPermissions,
     classifyIntent,
     queryDatasets,
+    datasetMetadata,
     queryCollections,
     queryUserCollections,
     createUserCollection,

@@ -11,7 +11,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mockUseSession = vi.fn();
 const mockGetSession = vi.fn();
 const mockPush = vi.fn();
-const mockSearchParams = vi.fn(() => new URLSearchParams());
 
 vi.mock("next-auth/react", () => ({
   useSession: () => mockUseSession(),
@@ -20,7 +19,6 @@ vi.mock("next-auth/react", () => ({
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: mockPush, replace: vi.fn() }),
-  useSearchParams: () => mockSearchParams(),
 }));
 
 // The shell's collections context. It is unrelated to onboarding and is the
@@ -45,6 +43,7 @@ import { PROCESS_INSTANCE_ID } from "@/lib/datasetOnboarding/fixtures";
 import { FEATURE_FLAGS_STORAGE_KEY } from "@/lib/featureFlags/storage";
 import { clearVocabularyCache } from "@/lib/vocabularyService";
 import AddDatasetForm from "./AddDatasetForm";
+import EditDatasetForm from "./EditDatasetForm";
 
 // The real editor's internals are not under test here (MarkdownEditor.test.tsx
 // covers it); the stub removes its slow load. The description still flows
@@ -72,6 +71,7 @@ const API_BASE = "https://gateway.test/dg";
 const PRINCIPAL = "0d6f2a3c-1b44-4e9a-8f07-52c1a7d9e380";
 const STAGED = "/storage/datagems/gw/dataset_upload/readings.csv";
 
+const EDIT_DATASET_ID = "0f8f6f4e-0f0c-4a6e-9b1b-2b0f1f1d7a10";
 const OTHER_PRINCIPAL = "f19c5b02-77ae-4d31-9c5e-2a840be6f1cc";
 
 const session = (
@@ -167,9 +167,15 @@ const stubBoundaries = (options: GatewayOptions = {}): Ledger => {
         body: typeof init?.body === "string" ? init.body : "",
       });
 
-      if (url.endsWith("/dataset/query") && options.editDataset) {
-        const query = JSON.parse(String(init?.body));
-        const fields: string[] = query.project.fields;
+      const parsed = new URL(url);
+      if (parsed.pathname.endsWith("/principal/me")) {
+        return Response.json({ permissions: [] });
+      }
+      if (
+        parsed.pathname.endsWith(`/dataset/${EDIT_DATASET_ID}`) &&
+        options.editDataset
+      ) {
+        const fields = parsed.searchParams.getAll("f");
         // Unlike the Gateway, retain a supplied legacy citation field so the
         // precedence cases verify that hydration ignores it in favor of citeAs.
         const item = Object.fromEntries(
@@ -177,7 +183,7 @@ const stubBoundaries = (options: GatewayOptions = {}): Ledger => {
             ([key]) => key === "citation" || fields.includes(key),
           ),
         );
-        return new Response(JSON.stringify({ items: [item] }), { status: 200 });
+        return Response.json({ ...item, permissions: ["editdataset"] });
       }
       if (url.includes("/storage/upload/allowed-extension")) {
         return new Response(JSON.stringify([".csv"]), { status: 200 });
@@ -358,7 +364,6 @@ beforeEach(() => {
   window.localStorage.clear();
   window.sessionStorage.clear();
   mockUseSession.mockReturnValue(session());
-  mockSearchParams.mockReturnValue(new URLSearchParams());
   setFlags({ datasetOnboarding: true, datasetOnboardingMonitoring: true });
 });
 
@@ -869,7 +874,7 @@ describe("AddDatasetForm rollout flags", () => {
   });
 });
 
-describe("AddDatasetForm identity and edit guards", () => {
+describe("AddDatasetForm identity guards", () => {
   it("refuses to start without a resolved principal", async () => {
     const ledger = stubBoundaries();
     mockUseSession.mockReturnValue(session({ userId: undefined }));
@@ -885,38 +890,6 @@ describe("AddDatasetForm identity and edit guards", () => {
       await Promise.resolve();
     });
     expect(ledger.starts()).toHaveLength(0);
-  });
-
-  it("never creates a dataset from an edit URL", async () => {
-    const ledger = stubBoundaries();
-    mockSearchParams.mockReturnValue(
-      new URLSearchParams({
-        datasetId: "0f8f6f4e-0f0c-4a6e-9b1b-2b0f1f1d7a10",
-      }),
-    );
-    const { container } = mount();
-
-    await waitFor(() => {
-      expect(
-        screen.getByText("This page can't edit an existing dataset"),
-      ).toBeInTheDocument();
-    });
-    expect(startButton()).toBeDisabled();
-
-    fireEvent.submit(container.querySelector("form") as HTMLFormElement);
-    await act(async () => {
-      await Promise.resolve();
-    });
-
-    await waitFor(() => {
-      expect(
-        screen.getByText(
-          "This page can't edit an existing dataset. Your changes haven't been saved.",
-        ),
-      ).toBeInTheDocument();
-    });
-    expect(ledger.starts()).toHaveLength(0);
-    expect(mockPush).not.toHaveBeenCalled();
   });
 });
 
@@ -1288,16 +1261,20 @@ describe("AddDatasetForm draft lifetime across an unavailable session", () => {
   });
 });
 
-describe("AddDatasetForm citation hydration", () => {
+const mountEditor = () =>
+  render(<EditDatasetForm datasetId={EDIT_DATASET_ID} />);
+
+describe("EditDatasetForm citation hydration", () => {
   it("requests citeAs and fills the citation from the Gateway response", async () => {
     const citeAs = "Marine Institute (2026). Sea surface temperature.";
     const ledger = stubBoundaries({
-      editDataset: { id: "ds-1", name: "Sea surface temperature", citeAs },
+      editDataset: {
+        id: EDIT_DATASET_ID,
+        name: "Sea surface temperature",
+        citeAs,
+      },
     });
-    mockSearchParams.mockReturnValue(
-      new URLSearchParams({ datasetId: "ds-1" }),
-    );
-    mount();
+    mountEditor();
 
     await waitFor(() =>
       expect(
@@ -1305,10 +1282,10 @@ describe("AddDatasetForm citation hydration", () => {
       ).toHaveValue(citeAs),
     );
     const request = ledger.requests.find(({ url }) =>
-      url.endsWith("/dataset/query"),
+      new URL(url).pathname.endsWith(`/dataset/${EDIT_DATASET_ID}`),
     );
     expect(request).toBeDefined();
-    const fields = JSON.parse(request?.body ?? "{}").project.fields;
+    const fields = request ? new URL(request.url).searchParams.getAll("f") : [];
     expect(fields).toContain("citeAs");
     expect(fields).not.toContain("citation");
     expect(ledger.starts()).toHaveLength(0);
@@ -1328,11 +1305,10 @@ describe("AddDatasetForm citation hydration", () => {
     "hydrates a %s citation without using the unsupported field",
     async (_name, metadata, expected) => {
       const name = "Hydrated dataset";
-      stubBoundaries({ editDataset: { id: "ds-1", name, ...metadata } });
-      mockSearchParams.mockReturnValue(
-        new URLSearchParams({ datasetId: "ds-1" }),
-      );
-      mount();
+      stubBoundaries({
+        editDataset: { id: EDIT_DATASET_ID, name, ...metadata },
+      });
+      mountEditor();
 
       await waitFor(() =>
         expect(screen.getAllByDisplayValue(name).length).toBeGreaterThan(0),
@@ -1344,16 +1320,17 @@ describe("AddDatasetForm citation hydration", () => {
   );
 });
 
-describe("AddDatasetForm fields of science in the edit view", () => {
+describe("EditDatasetForm fields of science", () => {
   const openEdit = async (fieldOfScience: string[]) => {
     stubBoundaries({
-      editDataset: { id: "ds-1", name: "Stored fields", fieldOfScience },
+      editDataset: {
+        id: EDIT_DATASET_ID,
+        name: "Stored fields",
+        fieldOfScience,
+      },
     });
-    mockSearchParams.mockReturnValue(
-      new URLSearchParams({ datasetId: "ds-1" }),
-    );
     const user = userEvent.setup();
-    mount();
+    mountEditor();
     await waitFor(() =>
       expect(
         screen.getAllByDisplayValue("Stored fields").length,
@@ -1366,26 +1343,22 @@ describe("AddDatasetForm fields of science in the edit view", () => {
 
   it("keeps unsaved edit fields without reloading the dataset on token refresh", async () => {
     const ledger = stubBoundaries({
-      editDataset: { id: "ds-1", name: "Stored title" },
+      editDataset: { id: EDIT_DATASET_ID, name: "Stored title" },
     });
-    mockSearchParams.mockReturnValue(
-      new URLSearchParams({ datasetId: "ds-1" }),
-    );
-    const { rerender } = mount();
+    const { rerender } = mountEditor();
     const title = (await screen.findAllByDisplayValue("Stored title"))[0];
     fireEvent.change(title, { target: { value: "Unsaved title" } });
 
     mockUseSession.mockReturnValue(session({ accessToken: "token-2" }));
-    await act(async () => rerender(tree()));
+    await act(async () =>
+      rerender(<EditDatasetForm datasetId={EDIT_DATASET_ID} />),
+    );
 
     expect(title).toBeVisible();
     expect(title).toHaveValue("Unsaved title");
     expect(
-      ledger.requests.filter(({ url }) => url.endsWith("/dataset/query")),
-    ).toHaveLength(1);
-    expect(
       ledger.requests.filter(({ url }) =>
-        url.endsWith("/storage/upload/allowed-extension"),
+        new URL(url).pathname.endsWith(`/dataset/${EDIT_DATASET_ID}`),
       ),
     ).toHaveLength(1);
   });
@@ -1411,16 +1384,13 @@ describe("AddDatasetForm fields of science in the edit view", () => {
   it("still fills the rest of the form when the vocabulary fails", async () => {
     stubBoundaries({
       editDataset: {
-        id: "ds-1",
+        id: EDIT_DATASET_ID,
         name: "Stored fields",
         fieldOfScience: ["1.5"],
       },
       failFieldsOfScience: true,
     });
-    mockSearchParams.mockReturnValue(
-      new URLSearchParams({ datasetId: "ds-1" }),
-    );
-    mount();
+    mountEditor();
 
     await waitFor(() =>
       expect(

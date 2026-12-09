@@ -92,6 +92,18 @@ describe("read contracts", () => {
     expect(result.evidence.names).not.toContain("DeleteDataset");
   });
 
+  it("rejects malformed global permissions instead of granting edit access", async () => {
+    const { request } = recorder(() =>
+      jsonResponse({ permissions: { EditDataset: "false" } }),
+    );
+
+    const result =
+      await createDatasetPermissionsGateway(request).readGlobalPermissions();
+
+    expect(result.evidence.kind).not.toBe("read");
+    expect(result.failure?.kind).toBe("malformed");
+  });
+
   it("projects the exact action permission names for one dataset", async () => {
     const { calls, request } = recorder(() =>
       jsonResponse(datasetActionsGrantedPayload),

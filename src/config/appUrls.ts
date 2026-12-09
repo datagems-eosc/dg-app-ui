@@ -26,6 +26,8 @@ export const APP_ROUTES = {
 
   // Datasets
   DATASET_ADD: "/datasets/add",
+  DATASET_EDIT: (id: string) =>
+    `/datasets/add?datasetId=${encodeURIComponent(id)}`,
   DATASET_DETAILS: (id: string) => `/datasets/${id}`,
 
   // Collections

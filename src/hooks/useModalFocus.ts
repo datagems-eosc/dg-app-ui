@@ -33,7 +33,10 @@ export interface ModalFocusOptions {
    * Where focus starts. Defaults to the first tabbable element, or the
    * container itself when it has none.
    */
-  readonly initialFocus?: "first-tabbable" | "container";
+  readonly initialFocus?:
+    | "first-tabbable"
+    | "container"
+    | ((container: HTMLElement) => HTMLElement | null);
 }
 
 interface Layer {
@@ -107,11 +110,16 @@ export function useModalFocus({
     const current = () => containerRef.current ?? container;
 
     if (container !== null && !container.contains(document.activeElement)) {
-      const first =
-        initialFocusRef.current === "first-tabbable"
-          ? tabbableWithin(container)[0]
-          : undefined;
-      (first ?? container).focus();
+      const initialFocus = initialFocusRef.current;
+      const tabbable = tabbableWithin(container);
+      const preferred =
+        typeof initialFocus === "function" ? initialFocus(container) : null;
+      const target =
+        preferred && tabbable.includes(preferred) ? preferred : tabbable[0];
+      (initialFocus === "container"
+        ? container
+        : (target ?? container)
+      ).focus();
     }
 
     const onKeyDown = (event: KeyboardEvent) => {

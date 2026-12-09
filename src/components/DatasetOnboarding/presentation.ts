@@ -134,6 +134,7 @@ const STAGE_STATE_COPY: Record<StageState, StageStateCopy> = {
   running: { tone: "active", text: "In progress" },
   succeeded: { tone: "success", text: "Completed" },
   failed: { tone: "failure", text: "Failed" },
+  skipped: { tone: "muted", text: "Skipped" },
   "not-run": { tone: "muted", text: "Not run" },
   "not-reported": { tone: "muted", text: "No update available" },
   unknown: { tone: "muted", text: "Status unavailable" },
@@ -470,6 +471,7 @@ const sentence = (text: string): string =>
 export const announcementOf = (
   processing: ProcessingState,
   readHealth: string,
+  getHeadline = headlineOf,
 ): Announcement => {
   const suffix = READ_HEALTH_SUFFIX[readHealth] ?? "";
   return {
@@ -479,6 +481,6 @@ export const announcementOf = (
     text:
       processing === "loading" && suffix !== ""
         ? suffix.trim()
-        : `${sentence(HEADLINES[processing].title)}${suffix}`,
+        : `${sentence(getHeadline(processing).title)}${suffix}`,
   };
 };
