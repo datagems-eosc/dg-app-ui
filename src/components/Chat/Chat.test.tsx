@@ -1330,15 +1330,55 @@ describe("Chat – clearing the selection", () => {
     expect(screen.queryByText("Collection: Weather")).toBeNull();
   });
 
-  it("removing the last handed-over dataset drops it from the address, but not before", async () => {
-    address.params = new URLSearchParams("datasets=ds-a,ds-b");
-    render(<StatefulChat selectedDatasets={["ds-a", "ds-b"]} />);
+  describe("the address follows a handed-over selection", () => {
+    const A = "3e0a9d64-2c51-4b8f-9a7d-6f1b0c2e4d75";
+    const B = "b7c1e4a2-9d38-4f60-8c25-1a7e3b9d05f4";
 
-    await click("Remove ds-a");
-    expect(router.replace).not.toHaveBeenCalled();
+    it("keeps the remaining datasets when one is removed, and drops the hand-over with the last", async () => {
+      address.params = new URLSearchParams(`datasets=${A},${B}&tab=x`);
+      render(<StatefulChat selectedDatasets={[A, B]} />);
 
-    await click("Remove ds-b");
-    expect(router.replace).toHaveBeenCalledExactlyOnceWith("/chat");
+      await click(`Remove ${A}`);
+      expect(router.replace).toHaveBeenLastCalledWith(
+        `/chat?tab=x&datasets=${B}`,
+      );
+
+      await click(`Remove ${B}`);
+      expect(router.replace).toHaveBeenLastCalledWith("/chat?tab=x");
+    });
+
+    it("carries a picked collection's datasets instead of the hand-over", async () => {
+      api.queryDatasets = vi.fn().mockResolvedValue({
+        items: [{ id: B, name: "B", permissions: ["searchdataset"] }],
+      });
+      address.params = new URLSearchParams(`datasets=${A}`);
+      render(<StatefulChat selectedDatasets={[A]} />);
+
+      await click("Pick collection");
+
+      await waitFor(() =>
+        expect(router.replace).toHaveBeenLastCalledWith(`/chat?datasets=${B}`),
+      );
+    });
+
+    it("leaves an address without a hand-over alone", async () => {
+      api.queryDatasets = vi.fn().mockResolvedValue({
+        items: [{ id: B, name: "B", permissions: ["searchdataset"] }],
+      });
+      render(<StatefulChat selectedDatasets={[A]} />);
+
+      await click(`Remove ${A}`);
+      await click("Pick collection");
+      await screen.findAllByText("Collection: Weather");
+
+      expect(router.replace).not.toHaveBeenCalled();
+    });
+  });
+
+  it("offers no Deselect All for a pinned selection (Weather or Math)", () => {
+    render(<StatefulChat selectedDatasets={["ds-a"]} hideCollectionActions />);
+
+    expect(screen.queryByRole("button", { name: "Deselect All" })).toBeNull();
   });
 
   it("offers no Deselect All in the Sources view", async () => {

@@ -119,9 +119,19 @@ export function ChatPageContent({
     conversationId: string;
     ids: ReadonlySet<string> | null;
   }>();
+  // The reopened conversation whose selection is settled (checked or failed).
+  const [settledConversationId, setSettledConversationId] = useState<
+    string | null
+  >(null);
+  const routeConversationId = params?.conversationId as string | undefined;
+  const isReopening =
+    !forcedDatasetIds &&
+    routeConversationId !== undefined &&
+    settledConversationId !== routeConversationId;
 
   const handover = useHandedOverSelection(searchParams, {
     enabled: !forcedDatasetIds && !params?.conversationId,
+    selected: selectedDatasets,
     onSelect: setSelectedDatasets,
   });
 
@@ -190,10 +200,13 @@ export function ChatPageContent({
         });
         setSelectedDatasets(reopened.ids);
         appliedSelectionRef.current = id;
+        setSettledConversationId(id);
       };
       fetchHistory().catch(() => {
         logWarn("Conversation could not be read");
         setSearchableStored({ conversationId: id, ids: new Set() });
+        setSelectedDatasets(forcedDatasetIds ?? []);
+        setSettledConversationId(id);
       });
     } else if (!id && conversationId !== null) {
       appliedSelectionRef.current = null;
@@ -266,7 +279,7 @@ export function ChatPageContent({
       selectedDatasets={selectedDatasets}
       selectedDatasetNames={handover.names}
       selectionNotice={handover.notice ?? shownReopenedNotice}
-      isSelectionLoading={handover.isLoading}
+      isSelectionLoading={handover.isLoading || isReopening}
       onSelectedDatasetsChange={(datasets) => {
         if (forcedDatasetIds) {
           setSelectedDatasets(forcedDatasetIds);

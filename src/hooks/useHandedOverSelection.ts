@@ -20,6 +20,8 @@ import { logWarn } from "@/lib/logger";
 
 interface Options {
   enabled: boolean;
+  /** The current selection: an address that already carries it is kept. */
+  selected: readonly string[];
   onSelect: (ids: string[]) => void;
 }
 
@@ -37,13 +39,15 @@ export interface HandedOverSelection {
 
 export function useHandedOverSelection(
   searchParams: SearchParamsLike | null | undefined,
-  { enabled, onSelect }: Options,
+  { enabled, selected, onSelect }: Options,
 ): HandedOverSelection {
   const api = useApi();
   const apiRef = useRef(api);
   apiRef.current = api;
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
   const lastKeyRef = useRef("");
   const principalUnknown =
     api.sessionPrincipalId === null && Boolean(searchParams?.get("selection"));
@@ -58,6 +62,12 @@ export function useHandedOverSelection(
 
   useEffect(() => {
     if (key === answeredKeyRef.current) return;
+    if (key !== "" && key === selectedRef.current.join(",")) {
+      // Chat wrote its own change to the address: nothing to look up.
+      answeredKeyRef.current = key;
+      setResult((previous) => ({ key, names: previous?.names ?? {} }));
+      return;
+    }
     onSelectRef.current([]);
     answeredKeyRef.current = "";
     setResult(undefined);

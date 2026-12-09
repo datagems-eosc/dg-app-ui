@@ -136,17 +136,15 @@ describe("reopenedSelection", () => {
     ["saved", { saved: [A] }],
     ["proposal", { messages: results(stored(A)) }],
   ])(
-    "selects nothing when the lookup fails (%s source)",
+    "fails when the lookup fails, so nothing counts as checked (%s source)",
     async (_name, over) => {
       const api = {
         queryDatasets: vi.fn().mockRejectedValue(new Error("502")),
       };
 
-      await expect(reopenedSelection(api, sources(over))).resolves.toEqual({
-        ids: [],
-        dropped: 0,
-        searchable: [],
-      });
+      await expect(reopenedSelection(api, sources(over))).rejects.toThrow(
+        "502",
+      );
     },
   );
 

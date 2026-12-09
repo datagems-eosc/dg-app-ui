@@ -504,6 +504,32 @@ describe("ChatPageContent – dataset hand-over", () => {
     expect(lastChatProps().selectedDatasets).toEqual([]);
   });
 
+  it("keeps a selection Chat wrote to the address, without a new lookup", async () => {
+    searchParams = new URLSearchParams({
+      datasets: `${SEARCHABLE_A},${SEARCHABLE_B}`,
+    });
+    const { rerender } = render(<ChatPageContent />);
+    await waitFor(() =>
+      expect(lastChatProps().selectedDatasets).toEqual([
+        SEARCHABLE_A,
+        SEARCHABLE_B,
+      ]),
+    );
+
+    act(() => lastChatProps().onSelectedDatasetsChange([SEARCHABLE_B]));
+    searchParams = new URLSearchParams({ datasets: SEARCHABLE_B });
+    rerender(<ChatPageContent />);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(lastChatProps().selectedDatasets).toEqual([SEARCHABLE_B]);
+    expect(lastChatProps().isSelectionLoading).toBe(false);
+    expect(lastChatProps().selectedDatasetNames).toEqual({
+      [SEARCHABLE_A]: "Air quality",
+      [SEARCHABLE_B]: "Rainfall",
+    });
+    expect(api.queryDatasets).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps a selection made in Chat while the address does not change", async () => {
     const { rerender } = render(<ChatPageContent />);
     const onChange = lastChatProps().onSelectedDatasetsChange as (
@@ -1001,6 +1027,97 @@ describe("ChatPageContent – a conversation keeps its own selection (D18)", () 
     });
 
     expect(api.patchConversationDatasets).not.toHaveBeenCalled();
+  });
+
+  it("saves and stores nothing when the datasets could not be checked", async () => {
+    api.queryDatasets.mockRejectedValue(new Error("502"));
+    render(<ChatPageContent />);
+    await waitFor(() => expect(api.queryDatasets).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    await act(async () => lastChatProps().onSelectedDatasetsChange([]));
+    await act(async () => {
+      await expect(lastChatProps().saveSelection(CONV, [])).resolves.toBe(
+        false,
+      );
+    });
+
+    expect(api.patchConversationDatasets).not.toHaveBeenCalled();
+    expect(stored()).toBeNull();
+  });
+
+  it("tells Chat the selection is loading until the reopened conversation's datasets are checked", async () => {
+    let answer: (value: unknown) => void = () => {};
+    api.queryDatasets.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    render(<ChatPageContent />);
+    expect(lastChatProps().isSelectionLoading).toBe(true);
+    await waitFor(() => expect(api.queryDatasets).toHaveBeenCalled());
+    expect(lastChatProps().isSelectionLoading).toBe(true);
+
+    await act(async () =>
+      answer({ items: [{ id: SEARCHABLE_A, permissions: ["searchdataset"] }] }),
+    );
+
+    await waitFor(() =>
+      expect(lastChatProps().selectedDatasets).toEqual([SEARCHABLE_A]),
+    );
+    expect(lastChatProps().isSelectionLoading).toBe(false);
+  });
+
+  it.each([
+    ["read", () => api.getConversation.mockRejectedValue(new Error("502"))],
+    ["checked", () => api.queryDatasets.mockRejectedValue(new Error("502"))],
+  ])(
+    "stops loading when the reopened conversation can't be %s",
+    async (_name, fail) => {
+      fail();
+      render(<ChatPageContent />);
+
+      await waitFor(() =>
+        expect(lastChatProps().isSelectionLoading).toBe(false),
+      );
+      expect(lastChatProps().selectedDatasets).toEqual([]);
+    },
+  );
+
+  it("is loading again while the next conversation is checked", async () => {
+    const { rerender } = render(<ChatPageContent />);
+    await waitFor(() => expect(lastChatProps().isSelectionLoading).toBe(false));
+
+    api.queryDatasets.mockReturnValue(new Promise(() => {}));
+    params = { conversationId: "c0ffee00-0000-4000-8000-0000000000d2" };
+    rerender(<ChatPageContent />);
+
+    expect(lastChatProps().isSelectionLoading).toBe(true);
+  });
+
+  it("does not wait for a forced selection (Weather or Math)", () => {
+    api.getConversation.mockReturnValue(new Promise(() => {}));
+    render(
+      <ChatPageContent
+        forcedDatasetIds={["9c8b7a65-4321-4def-90ab-cdef01234567"]}
+      />,
+    );
+
+    expect(lastChatProps().isSelectionLoading).toBe(false);
+  });
+
+  it("drops the previous conversation's selection when the next one can't be checked", async () => {
+    const { rerender } = render(<ChatPageContent />);
+    await waitFor(() =>
+      expect(lastChatProps().selectedDatasets).toEqual([SEARCHABLE_A]),
+    );
+
+    api.queryDatasets.mockRejectedValue(new Error("502"));
+    params = { conversationId: "c0ffee00-0000-4000-8000-0000000000d2" };
+    rerender(<ChatPageContent />);
+
+    await waitFor(() => expect(api.queryDatasets).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(lastChatProps().selectedDatasets).toEqual([]));
   });
 
   it("saves nothing for a conversation other than the one applied", async () => {

@@ -67,11 +67,11 @@ export async function reopenedSelection(
       dropped: selected.dropped,
       searchable: searchable.ids,
     };
-  } catch {
+  } catch (error) {
     logWarn("Reopened conversation datasets could not be checked", {
       count: candidates.length,
     });
-    return { ids: [], dropped: 0, searchable: [] };
+    throw error;
   }
 }
 

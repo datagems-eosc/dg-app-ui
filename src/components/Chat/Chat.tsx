@@ -21,6 +21,7 @@ import { useDatasetDetails } from "@/hooks/useDatasetDetails";
 import { ApiErrorMessage } from "@/lib/apiErrors";
 import { collectionSelection } from "@/lib/chatSelection/collection";
 import { loadGlobalPermissions } from "@/lib/chatSelection/globalPermissions";
+import { chatUrlForDatasets } from "@/lib/chatSelection/handover";
 import { canChatWithDataset } from "@/lib/chatSelection/permission";
 import {
   COLLECTION_EMPTY_NOTICE,
@@ -324,6 +325,29 @@ export default function Chat({
     }
   }, [showSelectedPanel, isTablet]);
 
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  // A handed-over selection lives in the address. Keep the address in step
+  // with changes made here, so a reload restores what is selected now.
+  const followSelection = (ids: readonly string[]) => {
+    if (!searchParams?.has("datasets") && !searchParams?.has("selection")) {
+      return;
+    }
+    const rest = new URLSearchParams(searchParams.toString());
+    rest.delete("datasets");
+    rest.delete("selection");
+    const [, handover = ""] = chatUrlForDatasets(
+      ids,
+      api.sessionPrincipalId,
+    ).split("?");
+    const query = [rest.toString(), handover].filter(Boolean).join("&");
+    router.replace(
+      getNavigationUrl(
+        `${pathname ?? APP_ROUTES.CHAT}${query ? `?${query}` : ""}`,
+      ),
+    );
+  };
+
   const collectionPickRef = useRef(0);
   const [isCollectionLoading, setIsCollectionLoading] = useState(false);
 
@@ -336,6 +360,7 @@ export default function Chat({
       if (!collection) {
         setIsCollectionLoading(false);
         onSelectedDatasetsChange([]);
+        followSelection([]);
         setSelectedDatasetNamesMap({});
         return;
       }
@@ -366,6 +391,7 @@ export default function Chat({
         ids,
       );
       onSelectedDatasetsChange(ids);
+      followSelection(ids);
 
       if (ids.length > 0) openSelectionPanel();
     },
@@ -373,6 +399,7 @@ export default function Chat({
       selectedDatasets,
       api,
       onSelectedDatasetsChange,
+      followSelection,
       openSelectionPanel,
       raiseNotice,
     ],
@@ -963,27 +990,10 @@ export default function Chat({
 
   const chatInputRef = React.useRef<ChatInputRef>(null);
 
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
-  const forgetHandedOverSelection = () => {
-    if (!searchParams?.has("datasets") && !searchParams?.has("selection")) {
-      return;
-    }
-    const rest = new URLSearchParams(searchParams.toString());
-    rest.delete("datasets");
-    rest.delete("selection");
-    const query = rest.toString();
-    router.replace(
-      getNavigationUrl(
-        `${pathname ?? APP_ROUTES.CHAT}${query ? `?${query}` : ""}`,
-      ),
-    );
-  };
-
   const handleDeselectAll = () => {
     onSelectedDatasetsChange([]);
     setSelectedCollection(null);
-    forgetHandedOverSelection();
+    followSelection([]);
   };
 
   const handleRecommendationClick = (recommendation: string) => {
@@ -1123,10 +1133,10 @@ export default function Chat({
       (datasetId) => datasetId !== id,
     );
     onSelectedDatasetsChange(newSelectedDatasets);
+    followSelection(newSelectedDatasets);
 
     if (newSelectedDatasets.length === 0) {
       setSelectedCollection(null);
-      forgetHandedOverSelection();
     }
   };
 
@@ -1416,7 +1426,11 @@ export default function Chat({
               }
               datasets={datasets}
               onRemoveDataset={handleRemoveSelectedDataset}
-              onDeselectAll={isSourcesPanel ? undefined : handleDeselectAll}
+              onDeselectAll={
+                isSourcesPanel || hideCollectionActions
+                  ? undefined
+                  : handleDeselectAll
+              }
               onClose={handleClosePanel}
               selectedDatasetNamesMap={{
                 ...selectedDatasetNames,
@@ -1444,7 +1458,10 @@ export default function Chat({
         isVisible={showAddDatasetsModal}
         onClose={() => setShowAddDatasetsModal(false)}
         datasets={datasets}
-        onSelectedDatasetsChange={onSelectedDatasetsChange}
+        onSelectedDatasetsChange={(ids) => {
+          onSelectedDatasetsChange(ids);
+          followSelection(ids);
+        }}
       />
     </div>
   );

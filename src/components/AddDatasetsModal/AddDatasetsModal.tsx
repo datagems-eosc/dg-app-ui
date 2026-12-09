@@ -98,6 +98,7 @@ export default function AddDatasetsModal(props: AddDatasetsModalProps) {
             selectedDatasets={selectedIds}
             onSelectedDatasetsChange={handleSelectionChange}
             isModal={true}
+            selectsForChat={!search}
           />
         </div>
 

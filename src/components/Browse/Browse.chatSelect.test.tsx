@@ -4,6 +4,7 @@ import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { forgetGlobalPermissions } from "@/lib/chatSelection/globalPermissions";
 import { CHAT_SELECT_DISABLED_REASON } from "@/lib/chatSelection/permission";
+import AddDatasetsModal from "../AddDatasetsModal";
 import Browse from "./Browse";
 
 const principal = vi.hoisted(() => ({
@@ -254,5 +255,53 @@ describe("Browse – Select for chat follows the search grant", () => {
         within(cardOf("Soil")).getByRole("button", { name: "Select" }),
       ).toBeDisabled();
     });
+  });
+});
+
+describe("Add datasets modal – Select follows what the modal adds to", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    forgetGlobalPermissions();
+    principal.id = null;
+  });
+
+  it("lets a custom collection add a dataset the user can't search", async () => {
+    const onRecordsSelected = vi.fn();
+    render(
+      <AddDatasetsModal
+        isVisible
+        onClose={vi.fn()}
+        search={{ datasets, isLoading: false } as never}
+        onRecordsSelected={onRecordsSelected}
+      />,
+    );
+
+    const select = within(cardOf("Census")).getByRole("button", {
+      name: "Select",
+    });
+    expect(select).toBeEnabled();
+    await userEvent.click(select);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Add Selected (1)" }),
+    );
+
+    expect(onRecordsSelected).toHaveBeenCalledExactlyOnceWith([
+      expect.objectContaining({ id: "b" }),
+    ]);
+  });
+
+  it("keeps the search check when the modal adds to the chat", () => {
+    render(
+      <AddDatasetsModal
+        isVisible
+        onClose={vi.fn()}
+        datasets={datasets}
+        onSelectedDatasetsChange={vi.fn()}
+      />,
+    );
+
+    expect(
+      within(cardOf("Census")).getByRole("button", { name: "Select" }),
+    ).toBeDisabled();
   });
 });

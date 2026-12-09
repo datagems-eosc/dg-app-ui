@@ -86,6 +86,8 @@ interface BrowseProps {
   onReopenSidebar?: () => void;
   onChatWithData?: () => void;
   isModal?: boolean;
+  /** Select picks datasets to chat with, so it needs the search grant. */
+  selectsForChat?: boolean;
   isEditMode?: boolean;
   onRemoveDataset?: (datasetId: string) => void;
   onBulkRemoveDatasets?: (datasetIds: string[]) => Promise<void> | void;
@@ -212,6 +214,7 @@ export default function Browse({
   onReopenSidebar,
   onChatWithData,
   isModal = false,
+  selectsForChat = true,
   isEditMode = false,
   onRemoveDataset,
   onBulkRemoveDatasets,
@@ -247,8 +250,8 @@ export default function Browse({
 }: BrowseProps) {
   const api = useApi();
   const { permissions: globalPermissions } = useGlobalPermissions();
-  const canChat = (dataset: { permissions?: unknown }) =>
-    canChatWithDataset(dataset, globalPermissions);
+  const canSelect = (dataset: { permissions?: unknown }) =>
+    !selectsForChat || canChatWithDataset(dataset, globalPermissions);
   const { notifyCollectionModified, refreshExtraCollections } =
     useCollections();
   const router = useRouter();
@@ -672,7 +675,7 @@ export default function Browse({
     selection: string;
   }>();
   const selectAll = () => {
-    const allIds = filteredDatasets.filter(canChat).map((d) => d.id);
+    const allIds = filteredDatasets.filter(canSelect).map((d) => d.id);
     const text = dropNotice(
       "selectAll",
       filteredDatasets.length - allIds.length,
@@ -1329,7 +1332,9 @@ export default function Browse({
                     }
                     showSelectButton
                     selectDisabledReason={
-                      canChat(dataset) ? undefined : CHAT_SELECT_DISABLED_REASON
+                      canSelect(dataset)
+                        ? undefined
+                        : CHAT_SELECT_DISABLED_REASON
                     }
                     isEditMode={isEditMode}
                     onRemove={
