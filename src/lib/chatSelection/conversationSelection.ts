@@ -1,15 +1,3 @@
-/**
- * A conversation's live chat selection in this tab (D18).
- *
- * Chat writes it on every selection change and reads it first when the
- * conversation reopens, so details → Back and reload keep what the user left.
- * It lives in `sessionStorage` (per tab, cleared with the tab) under
- * `chatSelection:<conversationId>`, tagged with the principal that wrote it.
- * The Gateway copy is saved before each question in an existing
- * conversation ({@link saveConversationSelection}). Every storage access is
- * guarded: blocked storage reads as no entry and never throws.
- */
-
 import { GatewayError } from "@/lib/gatewayError";
 import { logWarn } from "@/lib/logger";
 import { keysWithPrefix, normalizeIds } from "./handover";
@@ -64,15 +52,9 @@ export function storeConversationSelection(
   };
   try {
     storage()?.setItem(keyFor(conversationId), JSON.stringify(entry));
-  } catch {
-    // Full or blocked storage: the selection just isn't kept.
-  }
+  } catch {}
 }
 
-/**
- * The stored selection, `[]` when the user deselected everything, or `null`
- * when there is no usable entry. Another principal's entry is removed.
- */
 export function readConversationSelection(
   conversationId: string,
   principalId: string | null,
@@ -95,41 +77,32 @@ export function readConversationSelection(
 export function clearConversationSelection(conversationId: string): void {
   try {
     storage()?.removeItem(keyFor(conversationId));
-  } catch {
-    // Nothing to clear.
-  }
+  } catch {}
 }
 
-/** Removes every conversation's entry (see `clearTabSelections`). */
 export function clearConversationSelections(): void {
   try {
     const target = storage();
     if (!target) return;
     for (const key of keysWithPrefix(target, PREFIX)) target.removeItem(key);
-  } catch {
-    // Nothing to clear.
-  }
+  } catch {}
 }
 
-/** A saved link between the conversation and one dataset. */
 export interface ConversationDatasetLink {
   id: string;
   eTag: string;
   datasetId: string;
 }
 
-/** The conversation's ETag and its saved dataset links, read before a save. */
 export interface ConversationDatasetLinks {
   eTag: string;
   links: ConversationDatasetLink[];
 }
 
-/** One entry of the save: a kept link with its id and ETag, or a new one. */
 export type ConversationDatasetPatchItem =
   | { id: string; datasetId: string; eTag: string }
   | { id: null; datasetId: string };
 
-/** The Gateway's "etag conflict" error code (`errors.json` `HashConflict`). */
 const HASH_CONFLICT = 107;
 
 interface ConversationDatasetsApi {
@@ -146,12 +119,6 @@ const isHashConflict = (error: unknown) =>
 
 const key = (id: string) => id.toLowerCase();
 
-/**
- * The save for `datasetIds`, built like the Gateway's own
- * `SetConversationDatasets`: a dataset already saved keeps its link (id and
- * ETag), a new one gets `id: null`, and links left out are deleted. `null`
- * when the selection equals the saved set.
- */
 function patchItems(
   links: readonly ConversationDatasetLink[],
   datasetIds: readonly string[],
@@ -172,13 +139,6 @@ function patchItems(
   });
 }
 
-/**
- * Saves the selection a question is asked with as the conversation's
- * datasets; the search endpoints don't store them. The ETag goes stale only
- * on a rename, but is read with the links right before the save, and once
- * more after a conflict. Never throws: a failure is logged without IDs and
- * the tab keeps its selection. Resolves to whether the saved set now matches.
- */
 export async function saveConversationSelection(
   api: ConversationDatasetsApi,
   conversationId: string,

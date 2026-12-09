@@ -12,7 +12,6 @@ interface MessageItemProps {
   onDatasetProposalReselect?: (messageId: string) => void;
   onDatasetProposalToggle?: (id: string, title: string) => void;
   selectedDatasetIds?: string[];
-  /** A chat request is under way; proposal buttons wait for it. */
   isRequestPending?: boolean;
   isLastAIMessage?: boolean;
   isLatestProposal?: boolean;

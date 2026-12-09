@@ -202,8 +202,6 @@ vi.mock("../SelectedDatasetsPanel", () => ({
     isRemoveDisabled?: boolean;
   }) => (
     <>
-      {/* The notice in a status region, as in the real panel; the mock
-          leaves the region out without a notice, so tests can tell. */}
       {notice == null ? null : <div role="status">{notice}</div>}
       <ul aria-label="Selected datasets panel">
         {selectedDatasetIds.map((id) => {
@@ -269,7 +267,6 @@ const renderChat = (props: Partial<React.ComponentProps<typeof Chat>> = {}) =>
     />,
   );
 
-/** Chat with the selection kept in state, as ChatPageContent does. */
 function StatefulChat(props: Partial<React.ComponentProps<typeof Chat>>) {
   const [selected, setSelected] = useState<string[]>(
     props.selectedDatasets ?? [],
@@ -1051,7 +1048,6 @@ describe("Chat – collection selection", () => {
       await waitFor(() =>
         expect(screen.getByRole("status")).toHaveTextContent(/collection/i),
       );
-      // A loop asks again on every render round; let several rounds settle.
       for (let round = 0; round < 5; round += 1) {
         await act(async () => {});
       }

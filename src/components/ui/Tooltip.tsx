@@ -4,7 +4,6 @@ import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-/** Smallest gap kept between a tooltip and the screen edge. */
 const SCREEN_EDGE_GAP = 8;
 
 interface TooltipProps {
@@ -50,8 +49,6 @@ export function Tooltip({
       const container = containerRef.current;
       const containerRect = container.getBoundingClientRect();
 
-      // Centred over the trigger, but kept on screen; the arrow still
-      // points at the trigger.
       const width = tooltipRef.current.offsetWidth;
       const centre = containerRect.left + containerRect.width / 2;
       const left = Math.max(

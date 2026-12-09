@@ -44,11 +44,8 @@ import SelectedDatasetsPanel from "../SelectedDatasetsPanel";
 
 interface ChatProps {
   selectedDatasets: string[];
-  /** Names known before the datasets' details load (a handed-over selection). */
   selectedDatasetNames?: Record<string, string>;
-  /** What happened to a handed-over selection, shown under the panel header. */
   selectionNotice?: string;
-  /** A handed-over selection is still being looked up: asking waits for it. */
   isSelectionLoading?: boolean;
   onSelectedDatasetsChange: (selected: string[]) => void;
   conversationId?: string | null;
@@ -58,11 +55,6 @@ interface ChatProps {
   initialCollectionId?: string | null; // Collection ID from URL parameter
   /** A pending Home question handoff (UI #352), submitted at most once. */
   initialHandoff?: { id: string; originalQuery: string };
-  /**
-   * Saves the datasets a question in an existing conversation is asked with
-   * as the conversation's selection (D18). Awaited before the question is
-   * sent; a failed save never blocks it.
-   */
   saveSelection?: (
     conversationId: string,
     datasetIds: string[],
@@ -75,7 +67,6 @@ interface CrossDatasetSearchResult {
     id: string;
     code?: string;
     name: string;
-    /** The caller's own grants, e.g. `searchdataset`. */
     permissions?: string[];
   };
 }
@@ -293,8 +284,6 @@ export default function Chat({
     }
   }, []);
 
-  // A drop notice raised here (proposal, collection pick) explains the
-  // selection it was raised with; any other selection hides it (D10).
   const [localNotice, setLocalNotice] = useState<{
     text: string;
     selection: string;
@@ -309,8 +298,6 @@ export default function Chat({
       ? localNotice.text
       : undefined) ?? selectionNotice;
 
-  // The notice lives in the panel, which starts closed below 1024 px; open
-  // it so the notice is seen.
   useEffect(() => {
     if (notice) setShowSelectedPanel(true);
   }, [notice]);
@@ -326,7 +313,6 @@ export default function Chat({
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
-  // Show the Selected Datasets panel (not Sources), sliding in if closed.
   const openSelectionPanel = useCallback(() => {
     setIsSourcesPanel(false);
     if (showSelectedPanel) return;
@@ -338,7 +324,6 @@ export default function Chat({
     }
   }, [showSelectedPanel, isTablet]);
 
-  // Only the latest collection pick applies; the question box waits for it.
   const collectionPickRef = useRef(0);
   const [isCollectionLoading, setIsCollectionLoading] = useState(false);
 
@@ -355,8 +340,6 @@ export default function Chat({
         return;
       }
 
-      // Only the datasets the user may search are selected, checked and
-      // named as for a hand-over (D11). A failed check selects nothing.
       setIsCollectionLoading(true);
       let resolved: ResolvedHandover | undefined;
       try {
@@ -416,8 +399,6 @@ export default function Chat({
     };
   }, [isTablet, showSelectedPanel, handleClosePanel]);
 
-  // The address's collection is picked once per ID. A pick that selects
-  // nothing clears the collection, so picking again would loop.
   const appliedInitialCollectionRef = useRef<string | null>(null);
   useEffect(() => {
     if (
@@ -570,21 +551,13 @@ export default function Chat({
     }
   }, [selectedDatasets, previousDatasets, messages.length, conversationId]);
 
-  /**
-   * Saves the selection a question is asked with before it is sent (D18).
-   * Nothing is saved without a session. The save logs its own failures; the
-   * question goes out either way.
-   */
   const saveBeforeAsking = async (id: string, datasetIds: string[]) => {
     if (!api.hasToken) return;
     try {
       await saveSelection?.(id, datasetIds);
-    } catch {
-      // Not blocking: the tab keeps its selection.
-    }
+    } catch {}
   };
 
-  /** Asks an open conversation's datasets, once their selection is saved. */
   const askInData = async (id: string, query: string, datasetIds: string[]) => {
     await saveBeforeAsking(id, datasetIds);
     return api.searchInDataExplore({
@@ -672,8 +645,6 @@ export default function Chat({
           setIsGeneratingAIResponse(false);
           return;
         }
-        // Step 1: an open conversation saves its now empty selection (D18)
-        // and keeps the question; otherwise a conversation is created.
         if (conversationId) await saveBeforeAsking(conversationId, []);
         const conversationIdFromPersist =
           conversationId ??
@@ -698,8 +669,6 @@ export default function Chat({
               "dataset.id",
               "dataset.code",
               "dataset.name",
-              // The caller's own search grant: only searchable datasets are
-              // proposed for chat.
               "dataset.permissions.searchDataset",
               "sourceId",
               "chunkId",
@@ -714,9 +683,6 @@ export default function Chat({
           api.searchCrossDataset(payload),
           loadGlobalPermissions(api, api.sessionPrincipalId),
         ]);
-        // Discovery filters by browse only; chat needs search, so keep the
-        // datasets the user may search, globally or through their own grant
-        // (fail closed, as Select does).
         const found = Array.isArray(data.result)
           ? (data.result as CrossDatasetSearchResult[])
           : [];
@@ -726,7 +692,6 @@ export default function Chat({
             globalPermissions,
           ),
         );
-        // Results are per passage: count each left-out dataset once.
         const kept = new Set(results.map((item) => item.dataset?.id));
         const leftOut = new Set(
           found
@@ -791,7 +756,6 @@ export default function Chat({
           }
           return;
         } else {
-          // The Gateway already added the question to an open conversation.
           if (conversationId) {
             setMessages((prev) => [...prev, userMessage]);
             setInputValue("");
@@ -999,8 +963,6 @@ export default function Chat({
 
   const chatInputRef = React.useRef<ChatInputRef>(null);
 
-  // An emptied selection must not come back from the address on reload:
-  // drop the hand-over (?datasets= / ?selection=) and keep the rest (D12).
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const forgetHandedOverSelection = () => {
@@ -1071,8 +1033,6 @@ export default function Chat({
       return;
     }
 
-    // The button answers from the chat selection as it is now (D13); the
-    // proposal only offered a starting point.
     const datasetIds = [...selectedDatasets];
 
     if (!conversationId || datasetIds.length === 0) {
@@ -1097,7 +1057,6 @@ export default function Chat({
     };
 
     setMessages((prev) => [...prev, simulatedUserMessage]);
-    // Like a typed question: a later change to the selection warns.
     setPreviousDatasets(datasetIds);
     setShowDatasetChangeWarning(false);
     setIsLoading(true);
@@ -1146,8 +1105,6 @@ export default function Chat({
     }
   };
 
-  // With nothing selected, the proposal button puts its datasets back,
-  // named, without answering (D13). They were filtered for search already.
   const handleDatasetProposalReselect = (proposalMessageId: string) => {
     const proposal = messages.find(
       (m) => m.id === proposalMessageId,
@@ -1167,15 +1124,12 @@ export default function Chat({
     );
     onSelectedDatasetsChange(newSelectedDatasets);
 
-    // If all datasets are removed, clear the collection and the
-    // hand-over in the address
     if (newSelectedDatasets.length === 0) {
       setSelectedCollection(null);
       forgetHandedOverSelection();
     }
   };
 
-  // A proposal chip selects or deselects its dataset (D16).
   const handleDatasetProposalToggle = (id: string, title: string) => {
     if (selectedDatasets.includes(id)) {
       handleRemoveSelectedDataset(id);

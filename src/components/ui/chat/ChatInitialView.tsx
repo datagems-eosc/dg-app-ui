@@ -1,7 +1,6 @@
 import DGIcon from "@ui/chat/DGIcon";
 
 interface ChatInitialViewProps {
-  /** Mention the added datasets only while some are selected. */
   hasSelectedDatasets?: boolean;
 }
 

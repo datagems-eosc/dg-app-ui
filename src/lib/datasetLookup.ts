@@ -1,4 +1,3 @@
-/** The Gateway's `MaximumDatasetQueryPageSize`; larger pages answer 400. */
 export const MAX_DATASETS_PER_QUERY = 100;
 
 interface DatasetQueryApi {
@@ -7,12 +6,6 @@ interface DatasetQueryApi {
   ): Promise<{ items?: unknown[] } | undefined>;
 }
 
-/**
- * Loads a known list of datasets with `POST /dataset/query`, in pages the
- * Gateway accepts, and merges the answers. The Gateway refuses paging without
- * ordering, so each page orders by code; callers that care about order
- * restore their own. Fails when any page fails.
- */
 export async function queryDatasetsByIds<T = unknown>(
   api: DatasetQueryApi,
   ids: readonly string[],

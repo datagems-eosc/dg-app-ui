@@ -33,7 +33,6 @@ async function showTooltip(position: "top" | "bottom" = "top") {
   );
   await user.hover(screen.getByText("Trigger"));
   const tooltip = await screen.findByText("Reason", { selector: "div" });
-  // The tooltip is placed after it first renders.
   await waitFor(() => expect(tooltip.style.left).not.toBe(""));
   return tooltip;
 }
@@ -49,7 +48,6 @@ describe("Tooltip", () => {
 
     const tooltip = await showTooltip();
 
-    // Centre 195 minus half the width.
     expect(tooltip.style.left).toBe("45px");
   });
 

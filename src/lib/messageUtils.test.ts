@@ -135,10 +135,6 @@ describe("parseSearchInDataExploreResponse", () => {
   });
 });
 
-/**
- * A successful run with nothing to show: HTTP 200, `status` 0 and a result of
- * kind 0 (`InDataExploreResultKind.None`), no table and no message.
- */
 const emptyAnswer = {
   question: "What was the average temperature in Athens in July 2020?",
   status: 0,

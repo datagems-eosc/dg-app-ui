@@ -12,7 +12,6 @@ const meta: Meta<typeof DatasetCard> = {
   },
   tags: ["autodocs"],
   decorators: [
-    // No session, so the favourites provider sends no request.
     (Story) => (
       <SessionProvider session={null}>
         <DatasetProvider>
@@ -44,10 +43,8 @@ const meta: Meta<typeof DatasetCard> = {
 export default meta;
 type Story = StoryObj<typeof DatasetCard>;
 
-/** The user may search the dataset, so it can be selected for chat. */
 export const Default: Story = {};
 
-/** Browse-only dataset: Select is disabled and says why (CS-02). */
 export const SelectDisabled: Story = {
   args: {
     selectDisabledReason: CHAT_SELECT_DISABLED_REASON,

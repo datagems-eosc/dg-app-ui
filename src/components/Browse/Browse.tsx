@@ -173,10 +173,6 @@ interface BrowseProps {
   onPackageSelect?: (packageId: string) => void;
   onPackageDeselect?: (packageId: string) => void;
   onDeselectAll?: () => void;
-  /**
-   * The collection list keeps only datasets this page still shows (Favorites,
-   * a custom collection). Off by default, so a list survives a new search.
-   */
   collectionListShownOnly?: boolean;
 }
 
@@ -266,12 +262,7 @@ export default function Browse({
   const [isMounted, setIsMounted] = useState(false);
   const [showCreateCollectionModal, setShowCreateCollectionModal] =
     useState(false);
-  // The datasets the collection modal opens for.
   const [modalDatasetIds, setModalDatasetIds] = useState<string[]>([]);
-  // A card's Add builds this list, kept apart from the chat selection; it has
-  // its own Selected panel whose action is "Add to collection". Each dataset
-  // is kept as it was when added, so the panel still names it after a search
-  // leaves it off the page.
   const [collectionList, setCollectionList] = useState<
     DatasetWithCollections[]
   >([]);
@@ -634,7 +625,6 @@ export default function Browse({
     }
   };
 
-  // Opening one Selected panel closes the other.
   const openCollectionPanel = () => {
     if (showSelectedPanel) handleClosePanel();
     if (!isCollectionPanelOpen) {
@@ -677,8 +667,6 @@ export default function Browse({
     [filters],
   );
 
-  // Only datasets the user may search can be selected for chat (CS-02); the
-  // skipped ones are counted until the selection changes (D10).
   const [selectAllNotice, setSelectAllNotice] = useState<{
     text: string;
     selection: string;
@@ -749,9 +737,6 @@ export default function Browse({
     setShowFilterModal(false);
   };
 
-  // A card's Add puts the dataset on the collection list and opens that
-  // list's panel; "Added" takes it off. Inside the Add datasets modal, Add
-  // opens the collection modal for that dataset.
   const handleAddToCollection = (dataset: DatasetWithCollections) => {
     if (isModal) {
       setModalDatasetIds([dataset.id]);

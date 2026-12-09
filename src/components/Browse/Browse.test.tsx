@@ -52,7 +52,6 @@ const mockDatasets = [
     access: "Open Access" as const,
     lastUpdated: "2024-01-01",
     tags: ["test"],
-    // The user may search it, so it can be selected for chat.
     permissions: ["searchdataset"],
   },
 ];

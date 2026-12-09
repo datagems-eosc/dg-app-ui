@@ -839,11 +839,6 @@ export function useApi() {
     return Array.isArray(data) ? data : [];
   }, [makeRequest]);
 
-  /**
-   * The caller's global permissions (`/principal/me`), e.g. `SearchDataset`.
-   * Only `permissions` is requested; deferred (context-dependent) permissions
-   * are not read.
-   */
   const getPrincipalPermissions = useCallback(async (): Promise<string[]> => {
     logApiRequest("getPrincipalPermissions", { endpoint: "/principal/me" });
     const response = await makeRequest("/principal/me?f=permissions", {
@@ -1088,12 +1083,6 @@ export function useApi() {
     [makeRequest],
   );
 
-  /**
-   * The conversation's ETag and its saved dataset links, read right before a
-   * save. The ETag changes on a rename, not on answers or dataset saves. The
-   * read model names the links `datasets` (`conversationDatasets` is only the
-   * write model's name). Incomplete links are left out.
-   */
   const getConversationDatasetLinks = useCallback(
     async (id: string): Promise<ConversationDatasetLinks> => {
       const response = await makeRequest(
@@ -1133,12 +1122,6 @@ export function useApi() {
     [makeRequest],
   );
 
-  /**
-   * Replaces the conversation's saved dataset links with `items`: links left
-   * out are deleted, kept ones (id and ETag) stay, new ones (`id: null`) are
-   * created (`dg-app-api` `60fecca`, `ConversationService.PatchAsync`). A
-   * stale `eTag` fails with code 107.
-   */
   const patchConversationDatasets = useCallback(
     async (
       id: string,
@@ -1465,7 +1448,6 @@ export function useApi() {
         "dataset.datePublished",
         "dataset.license",
         "dataset.url",
-        // The caller's search grant, for Select for chat (CS-02).
         "dataset.permissions.searchDataset",
         "dataset.collections.id",
         "dataset.collections.name",

@@ -9,11 +9,6 @@ export function datasetProposalPrompt(count: number): string {
     : `These ${count} datasets look relevant to your question. Use them to answer?`;
 }
 
-/**
- * What the proposal button does (D13, placeholder wording HI-06): answer from
- * the current chat selection while it holds anything, otherwise put the
- * proposed datasets back into the selection.
- */
 export function datasetProposalAction(
   selectedCount: number,
   proposedCount: number,
@@ -36,15 +31,10 @@ export function datasetProposalAction(
 
 interface DatasetProposalBlockProps {
   datasets: Array<{ id: string; title: string }>;
-  /** IDs in the chat selection now; defaults to the proposed datasets. */
   selectedDatasetIds?: string[];
-  /** Answers from the current selection. */
   onConfirm: () => void;
-  /** Puts the proposed datasets back into the selection. */
   onReselect?: () => void;
-  /** Selects or deselects one dataset from its chip. */
   onToggleDataset?: (id: string, title: string) => void;
-  /** Only the latest proposal in a conversation offers its button. */
   showAction?: boolean;
   isSubmitting?: boolean;
   isResolved?: boolean;

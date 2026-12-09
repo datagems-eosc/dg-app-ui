@@ -13,7 +13,6 @@ import {
   type SearchParamsLike,
 } from "./handover";
 
-// Short lists go in the address whoever is signed in.
 const toChat = (list: readonly string[]) => chatUrlForDatasets(list, null);
 const fromAddress = (query: SearchParamsLike | null | undefined) =>
   readChatSelection(query, null);

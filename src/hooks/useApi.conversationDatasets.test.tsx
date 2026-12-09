@@ -105,8 +105,6 @@ describe("useApi().getConversationDatasetLinks", () => {
 
     const url = new URL(String(fetchMock.mock.calls[0][0]));
     expect(url.pathname).toBe(`/dg/gw/api/conversation/${CONV}`);
-    // The read model names the links `datasets`; `conversationDatasets` is
-    // only the write model's name.
     expect(url.searchParams.getAll("f")).toEqual([
       "eTag",
       "datasets.id",

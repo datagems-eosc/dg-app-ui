@@ -1,42 +1,15 @@
-/**
- * Chat dataset hand-over — the one owner of how a dataset selection made on a
- * dataset list reaches Chat.
- *
- * Pages open Chat through `useChatWithDatasets`, which calls
- * `chatUrlForDatasets(selected, principalId)`; Chat reads the list back with
- * `readChatSelection(searchParams, principalId)`. The selection travels in the
- * Chat address (`/chat?datasets=<id>,<id>`), so it survives reload and
- * Back/Forward. Longer lists go to this tab's storage for a day, tagged with
- * the signed-in principal: only that principal reads them back, so a list
- * never reaches another account that signs in on the same tab. Sign-out also
- * clears them.
- *
- * Dataset IDs are GUIDs on the Gateway (`DatasetLookup.Ids`). Anything else is
- * dropped here, so a hand-edited address never sends a value that would fail
- * model binding and turn the whole dataset lookup into an error.
- */
-
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const CHAT_PATH = "/chat";
 
-/** About 1.9 kB of GUIDs; longer lists go through the tab-local store. */
 export const MAX_URL_DATASETS = 50;
 
-/**
- * Most datasets read from a `?datasets=` address. Far above what the app puts
- * there ({@link MAX_URL_DATASETS}); it stops a crafted address from sending
- * one oversized lookup to the Gateway.
- */
 export const MAX_HANDOVER_DATASETS = 500;
 
-/** Stored long lists older than this read as empty and are pruned on write. */
 export const SELECTION_TTL_MS = 24 * 60 * 60 * 1000;
 
-/** Key prefix of the stored long lists. */
 const STORAGE_PREFIX = "dg.chatSelection.";
 
-/** The part of `URLSearchParams` / Next's `ReadonlyURLSearchParams` used here. */
 export interface SearchParamsLike {
   get(name: string): string | null;
 }
@@ -53,13 +26,11 @@ interface StoredSelection {
 }
 
 interface ChatSelectionOptions {
-  /** May throw (blocked site data); every access is guarded. */
   storage?: () => StorageLike | null;
   now?: () => number;
   randomId?: () => string;
 }
 
-/** Every key of `target` that starts with `prefix`, read before any removal. */
 export function keysWithPrefix(
   target: Pick<Storage, "key" | "length">,
   prefix: string,
@@ -72,7 +43,6 @@ export function keysWithPrefix(
   return keys;
 }
 
-/** Valid IDs only, each once, first occurrence wins, at most `max`. */
 export function normalizeIds(
   ids: readonly unknown[],
   max = Number.POSITIVE_INFINITY,
@@ -111,19 +81,10 @@ function parseStored(value: string | null): StoredSelection | null {
     ) {
       return parsed as StoredSelection;
     }
-  } catch {
-    // A corrupted entry reads as missing.
-  }
+  } catch {}
   return null;
 }
 
-/**
- * Lists longer than {@link MAX_URL_DATASETS} are written to `sessionStorage`
- * under a fresh random key and the address carries `?selection=<key>`.
- * `sessionStorage` is per tab and survives reload, so reload and Back keep the
- * selection without leaking it into other tabs. Without a signed-in principal
- * or usable storage, the long list falls back to the address form.
- */
 export function createChatSelection({
   storage = defaultStorage,
   now = Date.now,
@@ -178,7 +139,6 @@ export function createChatSelection({
   };
 
   return {
-    /** `principalId` is the signed-in principal; it owns a stored long list. */
     chatUrlForDatasets(
       ids: readonly string[],
       principalId: string | null,
@@ -192,11 +152,6 @@ export function createChatSelection({
       return `${CHAT_PATH}?datasets=${valid.join(",")}`;
     },
 
-    /**
-     * The handed-over dataset IDs, valid and de-duplicated. A missing, empty,
-     * malformed, unknown or expired value gives `[]`, and so does a stored
-     * list read without its own principal; this never throws.
-     */
     readChatSelection(
       searchParams: SearchParamsLike | null | undefined,
       principalId: string | null,
@@ -205,13 +160,9 @@ export function createChatSelection({
       if (ref) return principalId ? resolve(ref, principalId) : [];
       const raw = searchParams?.get("datasets");
       if (!raw) return [];
-      // Only an address can be hand-edited; the app's own lists stay whole.
       return normalizeIds(raw.split(","), MAX_HANDOVER_DATASETS);
     },
 
-    /**
-     * Removes every stored long list (sign-out). Never throws.
-     */
     clearStoredHandovers(): void {
       const target = getStorage();
       if (!target) return;
@@ -219,9 +170,7 @@ export function createChatSelection({
         for (const key of keysWithPrefix(target, STORAGE_PREFIX)) {
           target.removeItem(key);
         }
-      } catch {
-        // Nothing to clear.
-      }
+      } catch {}
     },
   };
 }

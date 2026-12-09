@@ -10,16 +10,12 @@ interface Answer {
 }
 
 export interface GlobalPermissionsState {
-  /** `undefined` until answered, `null` when the request failed. */
   permissions: string[] | null | undefined;
   settled: boolean;
 }
 
-/** The signed-in user's global permissions, fetched once per session (D9). */
 export function useGlobalPermissions(): GlobalPermissionsState {
   const api = useApi();
-  // useApi returns a new object on every render; keep the latest without
-  // making it an effect dependency.
   const apiRef = useRef(api);
   apiRef.current = api;
   const principalId = api.sessionPrincipalId ?? null;

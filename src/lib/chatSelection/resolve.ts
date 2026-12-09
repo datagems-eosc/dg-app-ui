@@ -1,11 +1,5 @@
-/**
- * Resolving a handed-over selection (D5): which of the handed-over datasets
- * Chat keeps, their names, and the notices for what it could not keep.
- */
-
 import { canChatWithDataset, type GlobalPermissions } from "./permission";
 
-/** Where datasets were left out of a chat selection (D10). */
 export type DropPath =
   | "handover"
   | "selectAll"
@@ -44,37 +38,25 @@ const DROP_WORDING: Record<
   },
 };
 
-/**
- * The notice under the Selected Datasets header for datasets left out on
- * `path`; none when nothing was left out (placeholder wording, HI-06).
- */
 export function dropNotice(path: DropPath, count: number): string | undefined {
   if (count <= 0) return undefined;
   const wording = DROP_WORDING[path];
   return count === 1 ? wording.one : wording.many(count);
 }
 
-/** The hand-over notice (D5). */
 export function droppedDatasetsNotice(count: number): string {
   return dropNotice("handover", count) ?? "";
 }
 
-/** Says what to do next; Chat appends the Gateway support reference. */
 export const HANDOVER_FAILED_NOTICE =
   "We couldn't load the datasets you selected. Reload the page to try again, or select them again from Datasets.";
 
-/** A picked collection whose datasets could not be checked (placeholder, HI-06). */
 export const COLLECTION_FAILED_NOTICE =
   "We couldn't load this collection's datasets. Pick it again to retry.";
 
-/**
- * A picked collection with nothing to select and nothing left out: the
- * Gateway lists no dataset for it (CS-03; placeholder, HI-06).
- */
 export const COLLECTION_EMPTY_NOTICE =
   "This collection has no datasets you can search right now.";
 
-/** Fields Chat requests to resolve a hand-over: only what it uses. */
 export const HANDOVER_DATASET_FIELDS = [
   "id",
   "name",
@@ -88,10 +70,8 @@ export interface HandoverDataset {
 }
 
 export interface ResolvedHandover {
-  /** Handed-over IDs the Gateway returned with the search grant, in order. */
   ids: string[];
   names: Record<string, string>;
-  /** Handed-over IDs that were not kept (unknown, inaccessible, not searchable). */
   dropped: number;
 }
 

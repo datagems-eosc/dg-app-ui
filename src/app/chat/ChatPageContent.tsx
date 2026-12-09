@@ -94,8 +94,6 @@ export function ChatPageContent({
   );
   const isInitializedRef = useRef(false);
   const lastConversationIdRef = useRef<string | null>(null);
-  // The conversation whose reopened selection is on screen. Until then a
-  // change belongs to the previous page and is not stored under it (D18).
   const appliedSelectionRef = useRef<string | null>(null);
   // A Home question handoff (UI #352) applies only to a new general chat.
   // `peek` is pure; `Chat` consumes the handoff when it submits.
@@ -108,8 +106,6 @@ export function ChatPageContent({
       : undefined;
   });
 
-  // Stored discovery results a reopened conversation could not reselect,
-  // explained until the selection changes (D10).
   const [reopenedNotice, setReopenedNotice] = useState<{
     text: string;
     selection: string;
@@ -119,8 +115,6 @@ export function ChatPageContent({
       ? reopenedNotice.text
       : undefined;
 
-  // The datasets a reopened conversation may propose: its own plus the
-  // stored results the user may search (D13); `null` filters nothing.
   const [searchableStored, setSearchableStored] = useState<{
     conversationId: string;
     ids: ReadonlySet<string> | null;
@@ -198,7 +192,6 @@ export function ChatPageContent({
         appliedSelectionRef.current = id;
       };
       fetchHistory().catch(() => {
-        // Fail closed: show the history, but propose no stored results.
         logWarn("Conversation could not be read");
         setSearchableStored({ conversationId: id, ids: new Set() });
       });
@@ -259,8 +252,6 @@ export function ChatPageContent({
     fetchMessages();
   }, [conversationId, api.hasToken]);
 
-  // History waits for the check, so a stored proposal never offers a
-  // dataset the user can't search, not even briefly.
   const historyMessages = useMemo(() => {
     if (!chatInitialMessages || !conversationId) return chatInitialMessages;
     if (searchableStored?.conversationId !== conversationId) return undefined;
@@ -282,7 +273,6 @@ export function ChatPageContent({
           return;
         }
         setSelectedDatasets(datasets);
-        // The tab keeps each conversation's selection; forced ones are fixed.
         if (conversationId && appliedSelectionRef.current === conversationId) {
           storeConversationSelection(
             conversationId,
@@ -297,15 +287,10 @@ export function ChatPageContent({
       hideCollectionActions={hideCollectionActions}
       initialCollectionId={initialCollectionId}
       initialHandoff={initialHandoff}
-      // A question's selection is saved as the conversation's datasets
-      // before it is sent; a failed save only logs (D18). Forced selections
-      // stay as they are.
       saveSelection={
         forcedDatasetIds
           ? undefined
           : (id, datasetIds) =>
-              // Until this conversation's own selection is on screen, a save
-              // would overwrite its datasets with something it never showed.
               appliedSelectionRef.current === id
                 ? saveConversationSelection(api, id, datasetIds)
                 : Promise.resolve(false)

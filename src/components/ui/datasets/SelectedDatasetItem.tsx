@@ -36,7 +36,6 @@ interface SelectedDatasetItemProps {
   onToggleExpanded: (datasetId: string) => void;
   onRemoveDataset: (id: string) => void;
   hideRemoveDataset?: boolean;
-  /** Shown but not usable, e.g. while a chat request is under way. */
   removeDisabled?: boolean;
 }
 

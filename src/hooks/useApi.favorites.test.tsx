@@ -38,8 +38,6 @@ describe("useApi().getUserFavorites", () => {
 
     const url = new URL(String(fetchMock.mock.calls[0][0]));
     const fields = url.searchParams.getAll("f");
-    // A bare `dataset.permissions` names no permission, so the Gateway
-    // returns none and every Select for chat would stay disabled.
     expect(fields).toContain("dataset.permissions.searchDataset");
     expect(fields.filter((f) => f.startsWith("dataset.permissions"))).toEqual([
       "dataset.permissions.searchDataset",

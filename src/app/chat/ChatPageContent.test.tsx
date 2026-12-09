@@ -538,7 +538,6 @@ describe("ChatPageContent – dataset hand-over", () => {
     await waitFor(() =>
       expect(lastChatProps().selectedDatasets).toEqual([SEARCHABLE_B]),
     );
-    // The saved datasets are checked too (D18).
     expect(api.queryDatasets.mock.calls[0][0].ids).toEqual([SEARCHABLE_B]);
   });
 
@@ -563,7 +562,6 @@ describe("ChatPageContent – dataset hand-over", () => {
         { id: SEARCHABLE_B, permissions: ["searchdataset"] },
         { id: SEARCHABLE_A, permissions: ["searchdataset"] },
         { id: BROWSE_ONLY, permissions: ["browsedataset"] },
-        // No dataset grants: the Gateway leaves the key out.
         { id: NO_PERMISSIONS },
       ],
     });

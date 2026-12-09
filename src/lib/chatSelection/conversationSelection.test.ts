@@ -128,7 +128,6 @@ const conflict = () => gatewayError(400, 107);
 
 const C = "c1b9e4a7-5d23-4f80-8e6a-9f0d3b7c1e52";
 
-/** The conversation's ETag and links, each link `[linkId, datasetId]`. */
 const saved = (eTag: string, ...links: [string, string][]) => ({
   eTag,
   links: links.map(([id, datasetId]) => ({ id, eTag: `e-${id}`, datasetId })),
@@ -168,7 +167,6 @@ describe("saveConversationSelection", () => {
   it("keeps the link of a dataset removed and added back", async () => {
     const api = gateway(saved("tag-1", ["link-a", A], ["link-b", B]));
 
-    // A removed, C added, A added back.
     await saveConversationSelection(api, CONV, [B, C, A]);
 
     expect(api.patchConversationDatasets).toHaveBeenCalledOnce();

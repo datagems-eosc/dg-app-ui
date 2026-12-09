@@ -12,11 +12,6 @@ const isFailedAnswer = (status: unknown): boolean =>
   status === 1 ||
   (typeof status === "string" && status.toLowerCase() === "error");
 
-/**
- * A successful run with nothing to show: the first entry, the one Chat
- * displays, has no table, or its result is of kind 0 (None; dg-app-api
- * `InDataExploreResultKind`). It reads as a failed answer.
- */
 const isEmptyAnswer = (entries: unknown): boolean => {
   const result = Array.isArray(entries)
     ? (entries[0] as { result?: { kind?: unknown; table?: unknown } })?.result

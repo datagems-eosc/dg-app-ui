@@ -22,20 +22,16 @@ interface SelectedDatasetsPanelProps {
   selectedDatasetIds: string[];
   datasets: DatasetUnion[];
   onRemoveDataset: (id: string) => void;
-  /** Footer action when the panel is open for a collection; opens the modal. */
   onAddToCollection?: () => void;
-  /** Footer action when the panel is open for chat. */
   onChatWithData?: () => void;
   onClose?: () => void;
   selectedDatasetNamesMap?: Record<string, string>;
   hideRemoveDataset?: boolean;
-  /** Removing is shown but disabled, e.g. while a chat request is under way. */
   isRemoveDisabled?: boolean;
   customHeaderTitle?: string;
   onDeselectAll?: () => void;
   selectedPackageIds?: string[];
   packages?: DatasetPackage[];
-  /** A short line under the header about the selection itself. */
   notice?: React.ReactNode;
   packageDatasets?: DatasetUnion[];
 }
@@ -111,7 +107,6 @@ export default function SelectedDatasetsPanel({
             )}
           </div>
         </div>
-        {/* Mounted empty, so screen readers announce a notice added later. */}
         <div role="status" className={notice == null ? undefined : "mt-3"}>
           {notice}
         </div>
@@ -211,7 +206,6 @@ export default function SelectedDatasetsPanel({
         )}
       </div>
 
-      {/* Footer actions: the panel's primary action and Deselect All */}
       {(onDeselectAll || onChatWithData || onAddToCollection) && (
         <div className="p-4 bg-white flex-shrink-0">
           <div className="flex flex-col gap-4">

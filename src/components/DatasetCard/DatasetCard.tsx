@@ -91,12 +91,10 @@ interface DatasetCardProps {
   viewMode?: "grid" | "list";
   onAddToCollection?: (dataset: Dataset) => void;
   showAddButton?: boolean; // NEW PROP
-  /** On the list to add to a collection: Add reads "Added" and takes it off. */
   isAddedToCollection?: boolean;
   hasSidePanelOpen?: boolean; // NEW PROP to indicate if side panels are open
   isSmartSearchEnabled?: boolean; // NEW PROP for smart search functionality
   defaultExpanded?: boolean; // TEMP: opens card by default in smart test mode
-  /** When set, Select is disabled and this says why (CS-02). */
   selectDisabledReason?: string;
 }
 
@@ -345,9 +343,6 @@ export default function DatasetCard({
             {showSelectButton &&
               onSelect &&
               (selectDisabledReason && !isMultiSelected ? (
-                // A disabled button gets no pointer events, so the tooltip
-                // wraps it; the reason is also its accessible description.
-                // A tap on it must not reach the card and open the dataset.
                 <Tooltip content={selectDisabledReason} position="top">
                   <span
                     data-testid="select-disabled-reason"

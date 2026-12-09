@@ -15,14 +15,10 @@ interface AIMessageProps {
   onRecommendationClick?: (recommendation: string) => void;
   onDatasetProposalConfirm?: () => void;
   onDatasetProposalReselect?: () => void;
-  /** A proposal chip selects or deselects its dataset. */
   onDatasetProposalToggle?: (id: string, title: string) => void;
-  /** IDs in the chat selection now; the proposal follows it. */
   selectedDatasetIds?: string[];
-  /** A chat request is under way; proposal buttons wait for it. */
   isRequestPending?: boolean;
   isLastAIMessage?: boolean;
-  /** Only the conversation's latest proposal offers its button. */
   isLatestProposal?: boolean;
 }
 

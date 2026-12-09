@@ -22,11 +22,8 @@ interface ChatMessagesProps {
   onRecommendationClick?: (recommendation: string) => void;
   onDatasetProposalConfirm?: (messageId: string) => void;
   onDatasetProposalReselect?: (messageId: string) => void;
-  /** A proposal chip selects or deselects its dataset. */
   onDatasetProposalToggle?: (id: string, title: string) => void;
-  /** Datasets in the chat selection now; proposal buttons follow it. */
   selectedDatasetIds?: string[];
-  /** A chat request is under way; proposal buttons wait for it. */
   isRequestPending?: boolean;
   showSelectedPanel?: boolean;
 }
@@ -83,7 +80,6 @@ export default function ChatMessages({
   const lastAIMessageId = [...sortedMessages]
     .reverse()
     .find((msg) => msg.type === "ai")?.id;
-  // Only the latest proposal offers its button; earlier ones keep their chips.
   const latestProposalId = [...sortedMessages]
     .reverse()
     .find((msg) => (msg.datasetProposal?.length ?? 0) > 0)?.id;

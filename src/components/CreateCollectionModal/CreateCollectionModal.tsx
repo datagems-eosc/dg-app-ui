@@ -21,7 +21,6 @@ interface CreateCollectionModalProps {
   isVisible: boolean;
   onClose: () => void;
   onCreateCollection?: (name: string) => void;
-  /** The selected datasets went into a collection (added or created). */
   onDatasetsAdded?: () => void;
   selectedDatasets: string[];
   datasets: Dataset[];

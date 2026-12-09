@@ -64,7 +64,6 @@ vi.mock("../CreateCollectionModal", () => ({
       </div>
     ) : null,
 }));
-// The stub names each panel by its action and lists the datasets it holds.
 vi.mock("../SelectedDatasetsPanel", () => ({
   default: (props: {
     selectedDatasetIds: string[];
@@ -326,7 +325,6 @@ describe("Browse – chat selection and collection list", () => {
   });
 
   it("makes room for the collection panel the way it does for the chat panel", async () => {
-    // The list's wrapper takes right padding while a panel is beside it.
     const listClass = () =>
       (
         screen

@@ -51,10 +51,6 @@ export function mergeMessages(
     localMessagesMap.set(msg.id, msg);
   });
 
-  // Merge server messages with what only the local copy knows: its
-  // recommendations, and whether its dataset proposal is being answered or
-  // was answered (the stored copy carries neither, so a re-sync would
-  // re-enable the proposal button).
   const mergedServerMessages = serverMessages.map((serverMsg) => {
     const localMsg = localMessagesMap.get(serverMsg.id);
     if (!localMsg) return serverMsg;

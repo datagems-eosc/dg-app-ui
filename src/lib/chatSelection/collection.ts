@@ -1,9 +1,3 @@
-/**
- * The chat selection a picked collection gives (D11): its datasets the user
- * may search, named by the Gateway, through the same check as a hand-over.
- * Fails when any lookup fails; the caller selects nothing then.
- */
-
 import {
   MAX_DATASETS_PER_QUERY,
   queryDatasetsByIds,
@@ -30,7 +24,6 @@ function listedIds(collection: PickedCollection): string[] {
   );
 }
 
-/** Every dataset of the collection, page by page (no overall cap). */
 async function allCollectionDatasets(
   api: DatasetQueryApi,
   collectionId: string,
@@ -48,7 +41,6 @@ async function allCollectionDatasets(
     const fresh = page.filter((d) => d?.id && !seen.has(d.id));
     for (const d of fresh) seen.add(d.id as string);
     items.push(...fresh);
-    // A short page ends the list; a repeated one means paging is ignored.
     if (page.length < MAX_DATASETS_PER_QUERY || fresh.length === 0) {
       return items;
     }

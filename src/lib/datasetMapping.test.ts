@@ -55,8 +55,6 @@ describe("publication is never inferred from the caller's permissions", () => {
 });
 
 describe("the caller's own permissions are kept for the caller's own controls", () => {
-  // Chat's Select reads the caller's search grant (CS-02); it decodes the raw
-  // value itself, so the mapper passes it on untouched.
   it.each([
     ["a Gateway array", ["searchdataset"]],
     ["an empty array", []],

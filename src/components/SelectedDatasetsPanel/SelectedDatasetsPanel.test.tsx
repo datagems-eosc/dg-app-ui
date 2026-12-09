@@ -53,7 +53,6 @@ describe("SelectedDatasetsPanel – close button", () => {
 
     const close = screen.getByRole("button", { name: "Close panel" });
     await user.hover(close);
-    // Longer than the tooltip delay the button used to have.
     await new Promise((resolve) => setTimeout(resolve, 400));
 
     expect(screen.queryByText("Close panel")).not.toBeInTheDocument();
@@ -137,7 +136,6 @@ describe("SelectedDatasetsPanel – one primary action", () => {
     ).not.toBeInTheDocument();
     const buttons = screen.getAllByRole("button");
     const add = screen.getByRole("button", { name: "Add to collection" });
-    // Right above Deselect All, where Chat with your data sits otherwise.
     expect(buttons.indexOf(add)).toBe(
       buttons.indexOf(screen.getByRole("button", { name: "Deselect All" })) - 1,
     );

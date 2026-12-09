@@ -20,7 +20,6 @@ describe("queryDatasetsByIds", () => {
       project: { fields: ["id", "name"] },
       ids: ["a", "b"],
       page: { Offset: 0, Size: 2 },
-      // The Gateway refuses paging without ordering.
       Order: { Items: ["+code"] },
     });
   });
