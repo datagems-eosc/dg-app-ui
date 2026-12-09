@@ -89,8 +89,15 @@ export function useHandedOverSelection(
         ids,
         principalId,
       );
-      writtenKeysRef.current.push(
-        readChatSelection(new URLSearchParams(query), principalId).join(","),
+      const written = readChatSelection(
+        new URLSearchParams(query),
+        principalId,
+      ).join(",");
+      if (written !== answeredKeyRef.current) {
+        writtenKeysRef.current.push(written);
+      }
+      setResult((previous) =>
+        previous ? { key: previous.key, names: previous.names } : previous,
       );
       router.replace(
         getNavigationUrl(

@@ -566,6 +566,20 @@ describe("ChatPageContent – dataset hand-over", () => {
     expect(router.replace).not.toHaveBeenCalled();
   });
 
+  it("drops the failure notice once the same datasets are picked in Chat", async () => {
+    api.queryDatasets.mockRejectedValueOnce(new Error("502"));
+    searchParams = new URLSearchParams({ datasets: SEARCHABLE_A });
+    render(<ChatPageContent />);
+    await waitFor(() =>
+      expect(lastChatProps().selectionNotice).toMatch(/^We couldn't load/),
+    );
+
+    editInChat([SEARCHABLE_A]);
+
+    expect(lastChatProps().selectedDatasets).toEqual([SEARCHABLE_A]);
+    expect(lastChatProps().selectionNotice).toBeUndefined();
+  });
+
   it("keeps the last of two quick changes while the address catches up", async () => {
     searchParams = new URLSearchParams({
       datasets: `${SEARCHABLE_A},${SEARCHABLE_B}`,
