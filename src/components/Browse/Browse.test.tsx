@@ -911,6 +911,77 @@ describe("Browse – selected datasets actions", () => {
   const selectedActionsButton = () =>
     screen.getByRole("button", { name: "Selected dataset actions" });
 
+  it("keeps a selection across pages without using sample dataset details", () => {
+    const selection = {
+      title: "Browse",
+      subtitle: "",
+      showSelectedPanel: true,
+      selectedDatasets: ["1"],
+      onSelectedDatasetsChange: vi.fn(),
+    };
+    const { rerender } = render(
+      <Browse {...selection} datasets={mockDatasets} />,
+    );
+
+    expect(screen.getByText("Selected Datasets (1)")).toBeVisible();
+    rerender(<Browse {...selection} datasets={[]} />);
+
+    expect(screen.getByText("Selected Datasets (1)")).toBeVisible();
+    expect(screen.queryByText("ERA5land")).not.toBeInTheDocument();
+  });
+
+  it("previews an example package without enabling dataset actions", () => {
+    mockUseFeatureFlag.mockImplementation((id) => id === "datasetPackage");
+    render(
+      <Browse
+        datasets={[]}
+        title="Browse"
+        subtitle=""
+        showSelectedPanel
+        selectedPackageIds={["pkg-1"]}
+        onChatWithData={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("Selected Datasets (0)")).toBeVisible();
+    fireEvent.click(
+      screen.getByRole("button", { name: /Climate Analysis Bundle/ }),
+    );
+    expect(screen.getByText("ERA5land")).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Chat with your data" }),
+    ).toBeDisabled();
+    expect(
+      screen.queryByRole("button", { name: "Add to collection" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("hides example previews when the packaging flag is turned off", () => {
+    const selection = {
+      title: "Browse",
+      subtitle: "",
+      showSelectedPanel: true,
+      selectedDatasets: ["1"],
+      selectedPackageIds: ["pkg-1"],
+      onSelectedDatasetsChange: vi.fn(),
+    };
+    mockUseFeatureFlag.mockImplementation((id) => id === "datasetPackage");
+    const { rerender } = render(
+      <Browse {...selection} datasets={mockDatasets} />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Climate Analysis Bundle/ }),
+    );
+    expect(screen.getByText("ERA5land")).toBeVisible();
+    expect(screen.getAllByText("Test Dataset")).toHaveLength(2);
+
+    mockUseFeatureFlag.mockReturnValue(false);
+    rerender(<Browse {...selection} datasets={mockDatasets} />);
+    expect(screen.queryByText("ERA5land")).not.toBeInTheDocument();
+    expect(screen.getByText("Selected Datasets (1)")).toBeVisible();
+  });
+
   it("names the actions button and links it to the panel it opens", async () => {
     renderWithSelection();
 

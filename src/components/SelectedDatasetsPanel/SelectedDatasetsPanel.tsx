@@ -37,6 +37,7 @@ interface SelectedDatasetsPanelProps {
   packages?: DatasetPackage[];
   /** A short line under the header about the selection itself. */
   notice?: React.ReactNode;
+  packageDatasets?: DatasetUnion[];
 }
 
 export default function SelectedDatasetsPanel({
@@ -54,6 +55,7 @@ export default function SelectedDatasetsPanel({
   selectedPackageIds = [],
   packages = [],
   notice,
+  packageDatasets = [],
 }: SelectedDatasetsPanelProps) {
   const [expandedDatasets, setExpandedDatasets] = React.useState<string[]>([]);
   const [expandedPackages, setExpandedPackages] = React.useState<string[]>([]);
@@ -67,18 +69,8 @@ export default function SelectedDatasetsPanel({
   const selectedPackages = packages.filter((p) =>
     selectedPackageIds.includes(p.id),
   );
-  const datasetIdsInPackages = new Set(
-    selectedPackages.flatMap((p) => p.datasetIds),
-  );
-  const orphanDatasetIds = selectedDatasetIds.filter(
-    (id) => !datasetIdsInPackages.has(id),
-  );
-  const orphanDatasets = selectedDatasets.filter((d) =>
-    orphanDatasetIds.includes(d.id),
-  );
-  const orphanMissingIds = missingDatasetIds.filter((id) =>
-    orphanDatasetIds.includes(id),
-  );
+  const isEmpty =
+    selectedDatasetIds.length === 0 && selectedPackages.length === 0;
 
   const toggleExpanded = (datasetId: string) => {
     setExpandedDatasets((prev) =>
@@ -127,7 +119,7 @@ export default function SelectedDatasetsPanel({
 
       {/* Selected Datasets List (scrollable area) */}
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
-        {selectedDatasetIds.length === 0 ? (
+        {isEmpty ? (
           <NoData
             icon={Database}
             title="Your selected datasets will appear here"
@@ -137,11 +129,8 @@ export default function SelectedDatasetsPanel({
           <>
             {selectedPackages.map((pkg) => {
               const isPkgExpanded = expandedPackages.includes(pkg.id);
-              const pkgDatasets = selectedDatasets.filter((d) =>
+              const pkgDatasets = packageDatasets.filter((d) =>
                 pkg.datasetIds.includes(d.id),
-              );
-              const pkgMissingIds = pkg.datasetIds.filter(
-                (id) => !selectedDatasets.some((ds) => ds.id === id),
               );
 
               return (
@@ -175,39 +164,27 @@ export default function SelectedDatasetsPanel({
                     <div className={styles.packageContent}>
                       <div className={styles.packageList}>
                         {pkgDatasets.map((dataset) => {
-                          const isExpanded = expandedDatasets.includes(
-                            dataset.id,
-                          );
+                          const previewKey = `${pkg.id}:${dataset.id}`;
                           return (
                             <SelectedDatasetItem
                               key={dataset.id}
                               dataset={dataset}
-                              isExpanded={isExpanded}
-                              onToggleExpanded={toggleExpanded}
+                              isExpanded={expandedDatasets.includes(previewKey)}
+                              onToggleExpanded={() =>
+                                toggleExpanded(previewKey)
+                              }
                               onRemoveDataset={onRemoveDataset}
-                              hideRemoveDataset={hideRemoveDataset}
-                              removeDisabled={isRemoveDisabled}
+                              hideRemoveDataset
                             />
                           );
                         })}
-                        {pkgMissingIds.map((id) => (
-                          <MissingDatasetItem
-                            key={id}
-                            id={id}
-                            displayName={selectedDatasetNamesMap[id] || id}
-                            onRemoveDataset={onRemoveDataset}
-                            hideRemoveDataset={
-                              hideRemoveDataset || isRemoveDisabled
-                            }
-                          />
-                        ))}
                       </div>
                     </div>
                   )}
                 </div>
               );
             })}
-            {orphanDatasets.map((dataset) => {
+            {selectedDatasets.map((dataset) => {
               const isExpanded = expandedDatasets.includes(dataset.id);
               return (
                 <SelectedDatasetItem
@@ -221,7 +198,7 @@ export default function SelectedDatasetsPanel({
                 />
               );
             })}
-            {orphanMissingIds.map((id) => (
+            {missingDatasetIds.map((id) => (
               <MissingDatasetItem
                 key={id}
                 id={id}
@@ -270,14 +247,14 @@ export default function SelectedDatasetsPanel({
             )}
             {onDeselectAll && (
               <Button
-                disabled={selectedDatasetIds.length === 0 || isRemoveDisabled}
+                disabled={isEmpty || isRemoveDisabled}
                 variant="outline"
                 className="flex-1"
                 onClick={onDeselectAll}
               >
                 <ArrowUp
                   className={`w-4 h-4 !stroke-icon transform -rotate-45 mr-1 ${
-                    selectedDatasetIds.length === 0 ? "!stroke-slate-350" : ""
+                    isEmpty ? "!stroke-slate-350" : ""
                   }`}
                 />
                 Deselect All

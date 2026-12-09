@@ -16,6 +16,7 @@ let params = new URLSearchParams();
 
 const api = {
   hasToken: true,
+  sessionPrincipalId: "user-a",
   persistConversation: vi.fn(),
   searchCrossDataset: vi.fn(),
   queryDatasets: vi.fn(),
@@ -43,8 +44,6 @@ vi.mock("@/components/DashboardLayout", () => ({
   default: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 
-vi.mock("@/components/CreateCollectionModal", () => ({ default: () => null }));
-
 vi.mock("@/components/Browse", () => ({
   default: (props: {
     searchTerm: string;
@@ -64,6 +63,8 @@ vi.mock("@/components/Browse", () => ({
     onSelectedDatasetsChange?: (ids: string[]) => void;
     onChatWithData?: () => void;
     selectedDatasets?: string[];
+    onPackageSelect: (id: string) => void;
+    onPackageDeselect: (id: string) => void;
   }) => (
     <div>
       {props.error && <p data-testid="error">{props.error}</p>}
@@ -83,6 +84,25 @@ vi.mock("@/components/Browse", () => ({
         Chat with your data
       </button>
       <span data-testid="applied">{props.appliedSearchTerm}</span>
+      <button
+        type="button"
+        onClick={() =>
+          props.onSelectedDatasetsChange?.(
+            (props.datasets as { id: string }[]).map((dataset) => dataset.id),
+          )
+        }
+      >
+        Select returned dataset
+      </button>
+      <button type="button" onClick={() => props.onPackageSelect("pkg-1")}>
+        Preview example
+      </button>
+      <button type="button" onClick={() => props.onPackageDeselect("pkg-1")}>
+        Close example
+      </button>
+      <button type="button" onClick={props.onChatWithData}>
+        Chat with data
+      </button>
       {props.loadMoreError && (
         <p data-testid="load-more-error">{props.loadMoreError}</p>
       )}
@@ -155,6 +175,29 @@ import { storeConversationSelection } from "@/lib/chatSelection/conversationSele
 import { handoffStore } from "@/lib/intentRouting/handoffStore";
 import BrowseClient from "./BrowseClient";
 
+const RETURNED = "5a1d0c3e-7b2f-4e8a-9c61-0d4f2b7e1a01";
+const NEXT_RETURNED = "5a1d0c3e-7b2f-4e8a-9c61-0d4f2b7e1a02";
+
+it("keeps example package IDs out of the chat action", async () => {
+  params = new URLSearchParams();
+  api.queryDatasets.mockResolvedValue({
+    items: [{ id: RETURNED, name: "Returned dataset" }],
+  });
+  render(<BrowseClient />);
+  await waitFor(() =>
+    expect(screen.getByTestId("shown")).toHaveTextContent("1"),
+  );
+
+  fireEvent.click(
+    screen.getByRole("button", { name: "Select returned dataset" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Preview example" }));
+  expect(screen.getByTestId("selected").textContent).toBe(RETURNED);
+
+  fireEvent.click(screen.getByRole("button", { name: "Chat with data" }));
+  expect(push).toHaveBeenLastCalledWith(`/chat?datasets=${RETURNED}`);
+});
+
 const handOff = (
   retrievalQuery: string | null = "education Greece",
   originalQuery = "Do you have any datasets about education in Greece?",
@@ -176,6 +219,7 @@ describe("BrowseClient – Home handoff", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     params = new URLSearchParams();
+    api.sessionPrincipalId = "user-a";
     api.persistConversation.mockResolvedValue({ id: "conv-1" });
     api.searchCrossDataset.mockResolvedValue({ result: [] });
     api.queryDatasets.mockResolvedValue({ items: [] });
@@ -543,6 +587,79 @@ describe("BrowseClient – Home handoff", () => {
 
     expect(screen.getByTestId("shown")).toHaveTextContent("2");
   });
+
+  it("loads the current account's collection and ignores the previous account's pending reply", async () => {
+    let answerPreviousAccount: (value: unknown) => void = () => {};
+    params = new URLSearchParams({ collection: "shared", isCustom: "true" });
+    api.queryUserCollections
+      .mockResolvedValueOnce({
+        items: [{ id: "shared", datasets: [{ id: "old" }] }],
+      })
+      .mockResolvedValueOnce({
+        items: [{ id: "shared", datasets: [{ id: "new-a" }, { id: "new-b" }] }],
+      });
+    api.queryDatasets
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          answerPreviousAccount = resolve;
+        }),
+      )
+      .mockResolvedValueOnce({ items: [{ id: "new-a" }, { id: "new-b" }] });
+    const { rerender } = render(<BrowseClient />);
+    await waitFor(() => expect(api.queryDatasets).toHaveBeenCalledTimes(1));
+
+    api.sessionPrincipalId = "user-b";
+    rerender(<BrowseClient />);
+    await waitFor(() =>
+      expect(screen.getByTestId("shown")).toHaveTextContent("2"),
+    );
+    await act(async () => answerPreviousAccount({ items: [{ id: "old" }] }));
+
+    expect(screen.getByTestId("shown")).toHaveTextContent("2");
+  });
+
+  it.each(["account", "collection"])(
+    "keeps the previous %s selection out of the chat action",
+    async (changedScope) => {
+      params = new URLSearchParams({ collection: "shared", isCustom: "true" });
+      api.queryUserCollections
+        .mockResolvedValueOnce({
+          items: [{ id: "shared", datasets: [{ id: RETURNED }] }],
+        })
+        .mockResolvedValueOnce({
+          items: [
+            {
+              id: changedScope === "collection" ? "next" : "shared",
+              datasets: [{ id: NEXT_RETURNED }],
+            },
+          ],
+        });
+      api.queryDatasets
+        .mockResolvedValueOnce({ items: [{ id: RETURNED }] })
+        .mockResolvedValueOnce({ items: [{ id: NEXT_RETURNED }] });
+      const { rerender } = render(<BrowseClient />);
+      await waitFor(() =>
+        expect(screen.getByTestId("shown")).toHaveTextContent("1"),
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "Select returned dataset" }),
+      );
+      expect(screen.getByTestId("selected").textContent).toBe(RETURNED);
+
+      if (changedScope === "account") api.sessionPrincipalId = "user-b";
+      else
+        params = new URLSearchParams({ collection: "next", isCustom: "true" });
+      rerender(<BrowseClient />);
+      await waitFor(() =>
+        expect(api.queryDatasets).toHaveBeenLastCalledWith(
+          expect.objectContaining({ ids: [NEXT_RETURNED] }),
+        ),
+      );
+      expect(screen.getByTestId("selected").textContent).toBe("");
+      fireEvent.click(screen.getByRole("button", { name: "Chat with data" }));
+      expect(push).toHaveBeenLastCalledWith("/chat");
+    },
+  );
 
   it("claims no access for a Smart result the user can browse", async () => {
     handOff();

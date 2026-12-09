@@ -41,8 +41,8 @@ the bundled defaults is
 | Variable | Purpose and default |
 | --- | --- |
 | `PUBLIC_APP_BASE_URL` | Public origin of the UI, for example `https://ui.example.org`, without a trailing slash or base path. Default: `http://localhost:3000`. |
-| `PUBLIC_DATAGEMS_API_BASE_URL` | Gateway base URL used by the UI. Default: `https://datagems-dev.scayle.es`. Use the Gateway's external base URL, not a component's direct endpoint. |
-| `PUBLIC_AAI_ACCOUNT_URL` | Keycloak account-management URL. Default: the development realm's account page. Set it for the same realm used to sign in. |
+| `PUBLIC_DATAGEMS_API_BASE_URL` | Required for Gateway requests. Set it to the external Gateway base URL for this environment. |
+| `PUBLIC_AAI_ACCOUNT_URL` | Keycloak account-management URL for the sign-in realm. The account settings button is unavailable when this value is missing. |
 | `PUBLIC_DEPLOYMENT_ENV` | Selects feature-flag defaults: `playground`, `staging` or `production`. The container defaults to `playground`. Unknown values normalize to `production`; set a recognized value explicitly. |
 | `PUBLIC_BASE_PATH` | Runtime base path, empty for root deployments. For a custom subpath, it must agree with the image's build-time `NEXT_PUBLIC_BASE_PATH` and the authentication settings. |
 | `NEXT_PUBLIC_APP_BASE_URL` | Also read directly by the authentication route. Startup derives it from `PUBLIC_APP_BASE_URL` when it is unset. If set explicitly, use the same origin. |
@@ -85,7 +85,7 @@ DataGEMS authentication setup; see the
 
 | Server variable | Purpose and requirement |
 | --- | --- |
-| `KEYCLOAK_ISSUER` | Realm issuer URL. Defaults to the development realm; set explicitly for the target environment. |
+| `KEYCLOAK_ISSUER` | Realm issuer URL for sign-in and token requests. Required for authentication. |
 | `KEYCLOAK_CLIENT_ID` | Registered client ID. Default: `dg-app-ui`. |
 | `KEYCLOAK_CLIENT_SECRET` | Defaults to empty for the current PKCE public-client configuration. Supplying a secret does not change the configured authentication method. |
 | `NEXTAUTH_URL` | Externally reachable UI URL including any base path. If absent, the route constructs it from `NEXT_PUBLIC_APP_BASE_URL` and `NEXT_PUBLIC_BASE_PATH`. Set explicitly and consistently behind a proxy. |
