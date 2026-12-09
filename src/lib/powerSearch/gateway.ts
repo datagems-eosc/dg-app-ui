@@ -159,6 +159,19 @@ const failureReference = (body: unknown): string | null =>
 const isRefusal = (status: number, body: unknown) =>
   status === 403 || (status === 401 && Number(record(body)?.code) === 101);
 
+function previewCsv(body: string): string {
+  // Dev can wrap the entire CSV, including its line breaks, in another JSON string.
+  if (body.startsWith('"') && !/[\r\n]/.test(body)) {
+    try {
+      const decoded: unknown = JSON.parse(body);
+      if (typeof decoded === "string" && /[\r\n]/.test(decoded)) return decoded;
+    } catch {
+      // A quoted CSV header can also start with a double quote.
+    }
+  }
+  return body;
+}
+
 export function createPowerSearchGateway(
   transport: PowerSearchTransport,
 ): PowerSearchGateway {
@@ -239,7 +252,7 @@ export function createPowerSearchGateway(
         signal,
       );
       return result.ok && typeof result.body === "string"
-        ? { kind: "read", table: parseCsv(result.body) }
+        ? { kind: "read", table: parseCsv(previewCsv(result.body)) }
         : { kind: "failed" };
     },
 

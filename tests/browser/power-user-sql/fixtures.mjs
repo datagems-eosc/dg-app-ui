@@ -2,10 +2,8 @@
  * Synthetic data for the Expert mode browser tests. Every value here is
  * invented; shapes follow dg-app-api `60fecca`/`3b50041`
  * (`DeconstructedDatasetAnalyticalPattern`, `AdHocQuery`, the common error
- * format), the dev run of 11 November (preview = CSV text as one JSON string,
- * 424 for a failed run, 401 code 101 for a refusal) and the dev reads of
- * 8 December 2026 (properties labels and parent links; dataset permissions
- * null for an administrator; errors still in the older format on dev).
+ * format) and dev observations: run errors on 11 November, dataset properties
+ * and permissions on 8 December, and double-encoded preview CSV on 9 December.
  */
 
 export const ERA5 = {

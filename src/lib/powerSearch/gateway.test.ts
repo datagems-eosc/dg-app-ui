@@ -265,6 +265,16 @@ describe("ad-hoc runs", () => {
     expect(transport.mock.calls[0][0]).toBe("/search/ad-hoc/run-1/preview/50");
   });
 
+  it("reads every row of the JSON-encoded CSV returned by dev", async () => {
+    const rows = Array.from({ length: 52 }, () => ["1"]);
+    const csv = `smoke_value\n${"1\n".repeat(52)}`;
+    const { gateway } = gatewayWith(json(JSON.stringify(csv)));
+    await expect(gateway.preview("run-1", 52)).resolves.toEqual({
+      kind: "read",
+      table: { columns: ["smoke_value"], rows },
+    });
+  });
+
   it("reports a preview it cannot read as failed", async () => {
     const { gateway } = gatewayWith(json({}, 500));
     await expect(gateway.preview("run-1", 50)).resolves.toEqual({

@@ -266,7 +266,7 @@ async function answerGateway(route, world, local) {
     if (!run) return route.fulfill(json({}, 404));
     if (run.previewFails) return route.fulfill(json({}, 500));
     const lines = run.csv.split("\n").slice(0, Number(preview[2]) + 1);
-    return route.fulfill(json(`${lines.join("\n")}\n`));
+    return route.fulfill(json(JSON.stringify(`${lines.join("\n")}\n`)));
   }
 
   const download = pathname.match(
