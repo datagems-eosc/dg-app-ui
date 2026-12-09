@@ -6,29 +6,26 @@ import { headlineOf } from "@/components/DatasetOnboarding/presentation";
 import { Button } from "@/components/ui/Button";
 import { Notice } from "@/components/ui/Notice";
 import { useApi } from "@/hooks/useApi";
-import { useDatasetOnboardingRoute } from "@/hooks/useDatasetOnboardingRoute";
+import type { DatasetOnboardingRouteController } from "@/hooks/useDatasetOnboardingRoute";
 import type { MetadataWorkflowJob } from "@/hooks/useMetadataWorkflowJob";
 import { matchesMetadataUpdate } from "@/lib/datasetMetadata/form";
 import type { ProcessingState, StageView } from "@/lib/datasetOnboarding/types";
 
-export type MetadataWorkflowStatus =
-  | "submitted"
-  | "in-progress"
-  | "failed"
-  | "succeeded"
-  | "unavailable";
-
 const stageLabels = new Map([
-  ["update_moma", "Save dataset metadata"],
-  ["update_cdd_profile", "Update dataset profile"],
-  ["update_cdd", "Refresh the search index"],
-  ["update_packaging", "Update dataset packaging"],
-  ["update_recommender", "Update recommendations"],
-  ["update_linking", "Update dataset linking"],
+  ["DatasetDmmMetadataUpdate", "Save dataset metadata"],
+  ["DatasetCddMetadataUpdate", "Refresh the search index"],
+  ["DatasetPackagingMetadataUpdate", "Update dataset packaging"],
+  ["DatasetRecommenderMetadataUpdate", "Update recommendations"],
+  ["DatasetLinkingMetadataUpdate", "Update dataset linking"],
 ]);
 
-const metadataStage = (stage: StageView): StageView =>
-  stage.state === "not-run" ? { ...stage, state: "pending" } : stage;
+function metadataStage(stage: StageView, failed: boolean): StageView {
+  if (failed && stage.state === "pending")
+    return { ...stage, state: "not-run" };
+  if (!failed && stage.state === "not-run")
+    return { ...stage, state: "pending" };
+  return stage;
+}
 
 function metadataHeadline(state: ProcessingState) {
   const headline = headlineOf(state);
@@ -54,24 +51,23 @@ function metadataHeadline(state: ProcessingState) {
 export function MetadataWorkflowProgress({
   job,
   datasetId,
+  workflow,
   onDone,
-  onStatusChange,
+  onEditAfterFailure,
 }: {
   job: MetadataWorkflowJob;
   datasetId: string;
+  workflow: DatasetOnboardingRouteController;
   onDone?: () => void;
-  onStatusChange?: (status: MetadataWorkflowStatus) => void;
+  onEditAfterFailure: () => void;
 }) {
-  const workflow = useDatasetOnboardingRoute({
-    processInstanceIdParam: job.id,
-    storage: null,
-  });
   const readMetadata = useApi().datasetMetadata.read;
+  const expected = job.submission?.update;
   const [verification, setVerification] = useState<
     "checking" | "verified" | "unconfirmed"
   >("checking");
   const [verificationAttempt, setVerificationAttempt] = useState(0);
-  const progress = useRef<HTMLDivElement>(null);
+  const progress = useRef<HTMLElement>(null);
   const completed = workflow.view.processing === "succeeded";
   const reportedDataset = workflow.snapshot?.datasetId;
   const matchingDataset =
@@ -79,29 +75,8 @@ export function MetadataWorkflowProgress({
   const processing = workflow.view.processing;
 
   useEffect(() => {
-    progress.current?.focus();
+    progress.current?.focus({ preventScroll: true });
   }, []);
-
-  useEffect(() => {
-    if (reportedDataset && !matchingDataset) {
-      onStatusChange?.("unavailable");
-    } else if (processing === "succeeded" || processing === "failed") {
-      onStatusChange?.(processing);
-    } else if (
-      workflow.stopReason === "access-denied" ||
-      workflow.stopReason === "reference-unavailable"
-    ) {
-      onStatusChange?.("unavailable");
-    } else if (processing === "running" || processing === "pending") {
-      onStatusChange?.("in-progress");
-    }
-  }, [
-    matchingDataset,
-    onStatusChange,
-    processing,
-    reportedDataset,
-    workflow.stopReason,
-  ]);
 
   useEffect(() => {
     if (!completed) return;
@@ -115,8 +90,7 @@ export function MetadataWorkflowProgress({
       (metadata) => {
         if (controller.signal.aborted) return;
         setVerification(
-          metadata &&
-            (!job.expected || matchesMetadataUpdate(metadata, job.expected))
+          metadata && (!expected || matchesMetadataUpdate(metadata, expected))
             ? "verified"
             : "unconfirmed",
         );
@@ -129,7 +103,7 @@ export function MetadataWorkflowProgress({
   }, [
     completed,
     datasetId,
-    job.expected,
+    expected,
     matchingDataset,
     readMetadata,
     verificationAttempt,
@@ -141,76 +115,99 @@ export function MetadataWorkflowProgress({
     );
   }
 
+  const failed = processing === "failed";
+  const canCheckMetadata =
+    completed &&
+    matchingDataset &&
+    (verification === "unconfirmed" ||
+      (verification === "checking" && verificationAttempt > 0));
+  const missingReference = workflow.stopReason === "reference-unavailable";
+  const canFinish =
+    onDone && (missingReference || (completed && verification !== "checking"));
+
   return (
-    <div
-      ref={progress}
-      tabIndex={-1}
-      className="min-h-0 overflow-y-auto overscroll-contain p-px"
-    >
-      <ProcessingProgress
-        view={{
-          ...workflow.view,
-          stages: workflow.view.stages.map(metadataStage),
-          unmatchedSteps: workflow.view.unmatchedSteps.map(metadataStage),
-        }}
-        read={{
-          phase: workflow.phase,
-          failure: workflow.lastFailure,
-          reference: workflow.reference,
-          session:
-            workflow.auth === "available" || workflow.auth === "loading"
-              ? "available"
-              : "unavailable",
-          reading: workflow.reading,
-        }}
-        onCheckAgain={workflow.checkAgain}
-        onRetryConfiguration={workflow.retryConfiguration}
-        getHeadline={metadataHeadline}
-        getStageLabel={(stage) =>
-          stageLabels.get(stage.taskId ?? "") ?? "Processing step"
-        }
-        stageHeading="h3"
-      />
-      {completed && (
-        <div className="mt-4 flex flex-col gap-3" aria-live="polite">
-          {verification === "checking" ? (
-            <Notice tone="neutral" title="Checking saved metadata" active />
-          ) : verification === "verified" ? (
-            <Notice
-              tone="success"
-              title={
-                job.expected
-                  ? "Dataset metadata verified"
-                  : "Dataset metadata refreshed"
-              }
-            />
-          ) : (
-            <Notice
-              tone="caution"
-              title="We couldn't verify the saved metadata"
-            />
-          )}
-          <div className="flex flex-wrap justify-end gap-3">
-            {matchingDataset &&
-              (verification === "unconfirmed" ||
-                (verification === "checking" && verificationAttempt > 0)) && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={verification === "checking"}
-                  onClick={() =>
-                    setVerificationAttempt((attempt) => attempt + 1)
-                  }
-                >
-                  Check saved metadata
-                </Button>
-              )}
-            {onDone && verification !== "checking" && (
-              <Button type="button" onClick={onDone}>
-                Done
-              </Button>
+    <div className="flex min-h-0 flex-col gap-3">
+      <section
+        ref={progress}
+        tabIndex={-1}
+        aria-label="Metadata update status"
+        className="min-h-0 overflow-y-auto overscroll-contain p-px focus:outline-none"
+      >
+        <ProcessingProgress
+          view={{
+            ...workflow.view,
+            stages: workflow.view.stages.map((stage) =>
+              metadataStage(stage, failed),
+            ),
+            unmatchedSteps: workflow.view.unmatchedSteps.map((stage) =>
+              metadataStage(stage, failed),
+            ),
+          }}
+          read={{
+            phase: workflow.phase,
+            failure: workflow.lastFailure,
+            reference: workflow.reference,
+            session:
+              workflow.auth === "available" || workflow.auth === "loading"
+                ? "available"
+                : "unavailable",
+            reading: workflow.reading,
+          }}
+          onCheckAgain={completed || failed ? undefined : workflow.checkAgain}
+          onRetryConfiguration={workflow.retryConfiguration}
+          getHeadline={metadataHeadline}
+          getStageLabel={(stage) =>
+            (stage.kind?.kind === "known" &&
+              stageLabels.get(stage.kind.name)) ||
+            "Processing step"
+          }
+          stageHeading="h3"
+          compact
+        />
+        {completed && (
+          <div className="mt-3" aria-live="polite">
+            {verification === "checking" ? (
+              <Notice tone="neutral" title="Checking saved metadata" active />
+            ) : verification === "verified" ? (
+              <Notice
+                tone="success"
+                title={
+                  expected
+                    ? "Dataset metadata verified"
+                    : "Dataset metadata refreshed"
+                }
+              />
+            ) : (
+              <Notice
+                tone="caution"
+                title="We couldn't verify the saved metadata"
+              />
             )}
           </div>
+        )}
+      </section>
+      {(failed || canCheckMetadata || canFinish) && (
+        <div className="flex shrink-0 flex-wrap justify-end gap-2">
+          {failed && (
+            <Button type="button" onClick={onEditAfterFailure}>
+              Edit metadata
+            </Button>
+          )}
+          {canCheckMetadata && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={verification === "checking"}
+              onClick={() => setVerificationAttempt((attempt) => attempt + 1)}
+            >
+              Check saved metadata
+            </Button>
+          )}
+          {canFinish && (
+            <Button type="button" onClick={onDone}>
+              {missingReference ? "Dismiss progress" : "Done"}
+            </Button>
+          )}
         </div>
       )}
     </div>

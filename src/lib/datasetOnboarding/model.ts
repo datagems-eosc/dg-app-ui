@@ -22,17 +22,19 @@ import type {
   ProcessingState,
   ProcessSnapshot,
   ProcessStatus,
+  ProcessStatusCode,
   ProcessStepSnapshot,
   StageState,
   StageView,
   StepDefinitionId,
 } from "./types";
 
-const STATUS_TO_STAGE_STATE: Record<number, StageState> = {
+const STATUS_TO_STAGE_STATE: Record<ProcessStatusCode, StageState> = {
   0: "running",
   1: "failed",
   2: "succeeded",
   3: "pending",
+  4: "skipped",
 };
 
 const stageStateOf = (status: ProcessStatus): StageState =>
@@ -49,6 +51,8 @@ const processingStateOf = (status: ProcessStatus): ProcessingState => {
       return "succeeded";
     case 3:
       return "pending";
+    case 4:
+      return "unknown";
   }
 };
 

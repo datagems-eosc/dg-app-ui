@@ -12,10 +12,8 @@ const metadataFields = [
   "license",
   "language",
   "country",
-  "datePublished",
   "url",
   "citeAs",
-  "doi",
   "permissions.editDataset",
 ];
 
@@ -27,20 +25,18 @@ export interface DatasetMetadata {
   keywords: string[];
   fieldOfScience: string[];
   license: string;
-  datePublished: string;
   language: string[];
   country: string[];
   url: string;
   citeAs: string;
-  doi?: string;
   permissions: unknown;
 }
 
 export type DatasetMetadataUpdate = Omit<
   DatasetMetadata,
-  "language" | "country" | "url" | "citeAs" | "doi" | "permissions"
+  "language" | "url" | "citeAs" | "permissions"
 > &
-  Partial<Pick<DatasetMetadata, "language" | "country" | "url" | "citeAs">>;
+  Partial<Pick<DatasetMetadata, "language" | "url" | "citeAs">>;
 
 export function isDatasetId(value: string): boolean {
   return /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value);
@@ -80,7 +76,6 @@ function list(value: unknown, allowLegacyString = false): string[] {
 function readMetadata(
   data: Record<string, unknown> & { id: string },
 ): DatasetMetadata {
-  const datePublished = text(data.datePublished);
   const rawCountry = data.country;
   // The Gateway wraps its scalar country, including an absent or cleared value.
   const country =
@@ -89,15 +84,6 @@ function readMetadata(
     (rawCountry[0] === null || rawCountry[0] === "")
       ? []
       : list(rawCountry);
-  if (
-    datePublished &&
-    (!/^\d{4}-\d{2}-\d{2}$/.test(datePublished) ||
-      !Number.isFinite(Date.parse(datePublished)) ||
-      new Date(datePublished).toISOString().slice(0, 10) !== datePublished)
-  ) {
-    throw new Error("Invalid dataset publication date");
-  }
-
   return {
     id: data.id,
     name: text(data.name),
@@ -106,12 +92,10 @@ function readMetadata(
     keywords: list(data.keywords, true),
     fieldOfScience: list(data.fieldOfScience, true),
     license: text(data.license),
-    datePublished,
     language: list(data.language),
     country,
     url: text(data.url),
     citeAs: text(data.citeAs),
-    ...(typeof data.doi === "string" && { doi: data.doi }),
     permissions: data.permissions,
   };
 }
@@ -159,32 +143,13 @@ export function createDatasetMetadataGateway(
   principalId: string | null,
 ) {
   return {
-    async startUpdate(
-      update: DatasetMetadataUpdate,
-      current: DatasetMetadata,
-      signal: AbortSignal,
-    ) {
+    async startUpdate(update: DatasetMetadataUpdate, signal: AbortSignal) {
       if (!principalId || !isDatasetId(update.id)) {
         throw new Error("Dataset metadata update is unavailable");
       }
-      const {
-        country = current.country,
-        language = current.language,
-        url = current.url,
-        citeAs = current.citeAs,
-        ...required
-      } = update;
-      const body = {
-        ...required,
-        ...(country.length && { country }),
-        ...(language.length && { language }),
-        ...(url && { url }),
-        ...(citeAs && { citeAs }),
-        ...(current.doi && { doi: current.doi }),
-      };
       const response = await request(
-        "/workflow-process/update-metadata",
-        { method: "POST", body: JSON.stringify(body), signal },
+        "/workflow-process/update-metadata?f=id",
+        { method: "POST", body: JSON.stringify(update), signal },
         { retryOn401: false },
       );
       if (response.status === 400) {

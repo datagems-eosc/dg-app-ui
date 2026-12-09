@@ -53,6 +53,7 @@ export const PROCESS_STATUS_NAMES = {
   1: "Failed",
   2: "Succeeded",
   3: "Pending",
+  4: "Skipped",
 } as const;
 
 export type ProcessStatusCode = keyof typeof PROCESS_STATUS_NAMES;
@@ -72,17 +73,15 @@ export type ProcessStatus =
   | { readonly kind: "unknown"; readonly code: number };
 
 export const isKnownStatusCode = (value: number): value is ProcessStatusCode =>
-  value === 0 || value === 1 || value === 2 || value === 3;
+  Object.hasOwn(PROCESS_STATUS_NAMES, value);
 
 // ---------------------------------------------------------------------------
 // Configuration kinds — two separate enum spaces
 // ---------------------------------------------------------------------------
 
 /**
- * Config *item* kind is `WorkflowProcessKind` (0–5). Config *step* kind is
- * `WorkflowDefinitionKind` (0–10) and legitimately carries the `_test` variants
- * 6–10 in the checked-in default configuration. Conflating the two would make a
- * valid deployed configuration look unknown, so they are modelled separately.
+ * Earlier onboarding configurations use 6–10 for test steps. Gateway dbe7f12
+ * uses the same codes for metadata update steps, under process kind 6.
  *
  * Process-instance steps carry **no** kind field at all
  * (`App/Model/WorkflowProcessStep.cs`); they join configuration by `stepId`.
@@ -94,7 +93,16 @@ export const PROCESS_KIND_NAMES = {
   3: "DatasetPackaging",
   4: "DatasetRecommendationRegistering",
   5: "CddIngest",
+  6: "DatasetMetadataUpdate",
 } as const;
+
+export const METADATA_DEFINITION_KIND_NAMES: Partial<Record<number, string>> = {
+  6: "DatasetDmmMetadataUpdate",
+  7: "DatasetCddMetadataUpdate",
+  8: "DatasetPackagingMetadataUpdate",
+  9: "DatasetRecommenderMetadataUpdate",
+  10: "DatasetLinkingMetadataUpdate",
+};
 
 export const DEFINITION_KIND_NAMES = {
   0: "DatasetOnboarding",
@@ -398,6 +406,7 @@ export type StageState =
   | "running"
   | "failed"
   | "succeeded"
+  | "skipped"
   | "unknown"
   /** Configured, but no matching step arrived. Not success. */
   | "not-reported"

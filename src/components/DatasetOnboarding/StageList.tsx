@@ -77,15 +77,31 @@ const StageIcon = ({ tone }: { tone: StageTone }) => {
   }
 };
 
-const StageRow = ({ stage, label }: { stage: StageView; label: string }) => {
+const StageRow = ({
+  stage,
+  label,
+  compact,
+}: {
+  stage: StageView;
+  label: string;
+  compact: boolean;
+}) => {
   const { tone, text } = stageStateCopyOf(stage.state);
   const unrecognised = label === UNRECOGNISED_STAGE_LABEL;
 
   return (
-    <div className="rounded-lg bg-slate-75 px-4 py-3">
+    <div
+      className={clsx(
+        "rounded-lg bg-slate-75",
+        compact
+          ? "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 px-3 py-1.5"
+          : "px-4 py-3",
+      )}
+    >
       <p
         className={clsx(
-          "text-body-16-medium break-words",
+          "min-w-0 break-words",
+          compact ? "text-body-14-medium" : "text-body-16-medium",
           // A stage that has not run still names itself, so it recedes to the
           // secondary text colour rather than to the tertiary one the uploader
           // export uses for a row with no live outcome: that lighter tone reads
@@ -98,7 +114,8 @@ const StageRow = ({ stage, label }: { stage: StageView; label: string }) => {
       </p>
       <p
         className={clsx(
-          "mt-1 flex items-center gap-1.5 text-body-14-regular",
+          "flex items-center gap-1.5 text-body-14-regular",
+          !compact && "mt-1",
           TONE_TEXT[tone],
         )}
       >
@@ -112,6 +129,7 @@ const StageRow = ({ stage, label }: { stage: StageView; label: string }) => {
 
 export interface StageListProps {
   readonly stages: readonly StageView[];
+  readonly compact?: boolean;
   /**
    * `configured` stages carry a confirmed execution order and render as an
    * ordered list. `unmatched` steps have no confirmed position, so they render
@@ -124,6 +142,7 @@ export interface StageListProps {
 
 export function StageList({
   stages,
+  compact = false,
   variant = "configured",
   labelledBy,
   getLabel,
@@ -138,6 +157,7 @@ export function StageList({
     >
       <StageRow
         stage={stage}
+        compact={compact}
         label={getLabel?.(stage) ?? stageLabelOf(stage.kind)}
       />
     </li>

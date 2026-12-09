@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import {
+  API_BASE,
   editableDataset,
   mockGetSession,
   mockUseSession,
@@ -12,8 +13,30 @@ import {
 } from "./page-test-support";
 
 describe("/datasets/add metadata editor", () => {
-  it("starts one metadata workflow on the direct edit route without posting files", async () => {
-    const dataset = editableDataset();
+  it("checks current edit access before showing a stored workflow on the direct route", async () => {
+    window.localStorage.setItem(
+      `metadata-update:${JSON.stringify([API_BASE, PRINCIPAL, PRINCIPAL])}`,
+      OTHER_PRINCIPAL,
+    );
+    const urls = stubFetch({ ...editableDataset(), permissions: [] });
+    mountEditRoute();
+
+    expect(
+      await screen.findByText("You can't edit this dataset"),
+    ).toBeVisible();
+    expect(screen.queryByText("Metadata update progress")).toBeNull();
+    expect(
+      urls.some((url) => new URL(url).pathname.includes("/workflow-process/")),
+    ).toBe(false);
+  });
+
+  it("starts the workflow for a dataset without a publication date using only contract fields", async () => {
+    const dataset = {
+      ...editableDataset(),
+      datePublished: null,
+      doi: "10.0000/example",
+      url: "legacy URI",
+    };
     const update = vi.fn((_body: Record<string, unknown>) =>
       Response.json({ id: OTHER_PRINCIPAL, processId: PRINCIPAL }),
     );
@@ -36,11 +59,17 @@ describe("/datasets/add metadata editor", () => {
       license: dataset.license,
       keywords: dataset.keywords,
       fieldOfScience: dataset.fieldOfScience,
-      datePublished: dataset.datePublished,
       country: dataset.country,
-      url: dataset.url,
-      citeAs: dataset.citeAs,
     });
+    expect(
+      urls.some((url) => {
+        const { pathname, searchParams } = new URL(url);
+        return (
+          pathname.endsWith("/workflow-process/update-metadata") &&
+          searchParams.get("f") === "id"
+        );
+      }),
+    ).toBe(true);
     await waitFor(() =>
       expect(
         urls.some((url) =>
@@ -58,6 +87,193 @@ describe("/datasets/add metadata editor", () => {
         ),
       ),
     ).toBe(false);
+  });
+
+  it("reloads the persisted metadata before editing after a failed workflow", async () => {
+    const dataset = editableDataset();
+    const startUpdate = vi.fn((body: Record<string, unknown>) => {
+      Object.assign(dataset, body);
+      return Response.json({ id: OTHER_PRINCIPAL });
+    });
+    stubFetch(dataset, startUpdate, {
+      workflow: (path) =>
+        path.endsWith("/config")
+          ? Response.json({ items: [] })
+          : Response.json({
+              id: OTHER_PRINCIPAL,
+              status: 1,
+              dataset: { id: PRINCIPAL },
+            }),
+    });
+    mountEditRoute();
+
+    fireEvent.change(await screen.findByRole("textbox", { name: /Title/ }), {
+      target: { value: "Persisted title before the workflow failed" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    fireEvent.click(
+      await screen.findByRole(
+        "button",
+        { name: "Edit metadata" },
+        { timeout: 4000 },
+      ),
+    );
+
+    const title = await screen.findByRole("textbox", { name: /Title/ });
+    expect(title).toHaveValue("Persisted title before the workflow failed");
+    expect(screen.getByRole("button", { name: "Retry update" })).toBeEnabled();
+    fireEvent.change(title, {
+      target: { value: "Revised title after failure" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(startUpdate).toHaveBeenCalledTimes(2));
+    expect(startUpdate).toHaveBeenLastCalledWith(
+      expect.objectContaining({ name: "Revised title after failure" }),
+    );
+  });
+
+  it("renders the five configured Gateway metadata steps and the reported skipped state", async () => {
+    const steps = [
+      { id: "dmm", kind: 6, order: 0, taskId: "DatasetDmmMetadataUpdate" },
+      { id: "cdd", kind: 7, order: 1, taskId: "DatasetCddMetadataUpdate" },
+      {
+        id: "package",
+        kind: 8,
+        order: 2,
+        taskId: "DatasetPackagingMetadataUpdate",
+      },
+      {
+        id: "recommend",
+        kind: 9,
+        order: 3,
+        taskId: "DatasetRecommenderMetadataUpdate",
+      },
+      {
+        id: "link",
+        kind: 10,
+        order: 4,
+        taskId: "DatasetLinkingMetadataUpdate",
+      },
+    ];
+    const dataset = editableDataset();
+    const startUpdate = vi.fn((body: Record<string, unknown>) => {
+      Object.assign(dataset, body);
+      return Response.json({ id: OTHER_PRINCIPAL });
+    });
+    stubFetch(dataset, startUpdate, {
+      workflow: (path) =>
+        path.endsWith("/config")
+          ? Response.json({ items: [{ id: "metadata", kind: 6, steps }] })
+          : Response.json({
+              id: OTHER_PRINCIPAL,
+              processId: "metadata",
+              status: 2,
+              dataset: { id: PRINCIPAL },
+              steps: steps.map(({ id, order }) => ({
+                id: `run-${id}`,
+                stepId: id,
+                status: order === 1 ? 4 : 2,
+              })),
+            }),
+    });
+    mountEditRoute();
+
+    fireEvent.change(await screen.findByRole("textbox", { name: /Title/ }), {
+      target: { value: "Updated ocean readings" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(await screen.findByText("Save dataset metadata")).toBeVisible();
+    expect(screen.getByText("Refresh the search index")).toBeVisible();
+    expect(screen.getByText("Update dataset packaging")).toBeVisible();
+    expect(screen.getByText("Update recommendations")).toBeVisible();
+    expect(screen.getByText("Update dataset linking")).toBeVisible();
+    expect(screen.getByText("Skipped", { exact: true })).toBeVisible();
+  });
+
+  it.each([
+    ["retries the same metadata after a partial failure", null],
+    [
+      "does not retry after someone else changes the saved metadata",
+      "A colleague changed the title",
+    ],
+  ])("%s", async (_scenario, concurrentTitle) => {
+    const dataset = editableDataset();
+    const startUpdate = vi.fn((body: Record<string, unknown>) => {
+      Object.assign(dataset, body);
+      return Response.json({ id: OTHER_PRINCIPAL });
+    });
+    stubFetch(dataset, startUpdate, {
+      workflow: (path) =>
+        path.endsWith("/config")
+          ? Response.json({ items: [] })
+          : Response.json({
+              id: OTHER_PRINCIPAL,
+              status: 1,
+              dataset: { id: PRINCIPAL },
+            }),
+    });
+    mountEditRoute();
+
+    fireEvent.change(await screen.findByRole("textbox", { name: /Title/ }), {
+      target: { value: "Title saved before indexing failed" },
+    });
+    fireEvent.change(screen.getByDisplayValue(dataset.citeAs), {
+      target: { value: "Citation saved before indexing failed" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Edit metadata" }),
+    );
+
+    expect(await screen.findByRole("textbox", { name: /Title/ })).toHaveValue(
+      "Title saved before indexing failed",
+    );
+    expect(startUpdate).toHaveBeenCalledOnce();
+    if (concurrentTitle) dataset.name = concurrentTitle;
+    fireEvent.click(screen.getByRole("button", { name: "Retry update" }));
+
+    if (concurrentTitle) {
+      expect(
+        await screen.findByText("The dataset changed while you were editing"),
+      ).toBeVisible();
+      expect(startUpdate).toHaveBeenCalledOnce();
+      return;
+    }
+    await waitFor(() => expect(startUpdate).toHaveBeenCalledTimes(2));
+    expect(startUpdate.mock.calls[1]).toEqual(startUpdate.mock.calls[0]);
+  });
+
+  it("restores the submitted draft if the metadata write itself failed", async () => {
+    const dataset = editableDataset();
+    const startUpdate = vi.fn(() => Response.json({ id: OTHER_PRINCIPAL }));
+    stubFetch(dataset, startUpdate, {
+      workflow: (path) =>
+        path.endsWith("/config")
+          ? Response.json({ items: [] })
+          : Response.json({
+              id: OTHER_PRINCIPAL,
+              status: 1,
+              dataset: { id: PRINCIPAL },
+            }),
+    });
+    mountEditRoute();
+
+    fireEvent.change(await screen.findByRole("textbox", { name: /Title/ }), {
+      target: { value: "Title that failed to save" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Edit metadata" }),
+    );
+
+    expect(await screen.findByRole("textbox", { name: /Title/ })).toHaveValue(
+      "Title that failed to save",
+    );
+    expect(startUpdate).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(startUpdate).toHaveBeenCalledTimes(2));
+    expect(startUpdate.mock.calls[1]).toEqual(startUpdate.mock.calls[0]);
   });
 
   it("keeps the draft and blocks duplicate submission when Gateway returns no process ID", async () => {
@@ -165,7 +381,7 @@ describe("/datasets/add metadata editor", () => {
     expect(update).not.toHaveBeenCalled();
   });
 
-  it("keeps the country draft and does not assume how the workflow clears it", async () => {
+  it("requires a country when the editor removes the stored country", async () => {
     const update = vi.fn(() => Response.json({ id: OTHER_PRINCIPAL }));
     stubFetch(editableDataset(), update);
     mountEditRoute();
@@ -175,13 +391,11 @@ describe("/datasets/add metadata editor", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
-    expect(
-      await screen.findByText("Country can’t be cleared yet"),
-    ).toBeVisible();
+    expect(await screen.findByText("Enter one country")).toBeVisible();
     expect(update).not.toHaveBeenCalled();
   });
 
-  it("can edit a dataset whose country projection is a single null value", async () => {
+  it("requires a country on legacy datasets and keeps other edits while it is added", async () => {
     const dataset = { ...editableDataset(), country: [null] };
     const update = vi.fn((body: Record<string, unknown>) => {
       Object.assign(dataset, body);
@@ -191,17 +405,26 @@ describe("/datasets/add metadata editor", () => {
     mountEditRoute();
 
     const title = await screen.findByRole("textbox", { name: /Title/ });
-    expect(screen.getByRole("textbox", { name: "Country" })).toHaveValue("");
+    const country = screen.getByRole("textbox", { name: "Country" });
+    expect(country).toHaveValue("");
     fireEvent.change(title, { target: { value: "Title without a country" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByText("Enter one country")).toBeVisible();
+    expect(update).not.toHaveBeenCalled();
+    expect(title).toHaveValue("Title without a country");
 
+    fireEvent.change(country, { target: { value: "PL" } });
+    fireEvent.keyDown(country, { key: "Enter" });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     expect(
       await screen.findByText("Metadata update progress"),
     ).toBeInTheDocument();
     expect(update).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ name: "Title without a country" }),
+      expect.objectContaining({
+        name: "Title without a country",
+        country: ["PL"],
+      }),
     );
-    expect(update.mock.calls[0][0]).not.toHaveProperty("country");
   });
 
   it("preserves attempted optional clears in the draft without submitting them", async () => {
@@ -264,7 +487,14 @@ describe("/datasets/add metadata editor", () => {
   ] as const)(
     "keeps the draft on workflow start HTTP %i",
     async (status, notice) => {
-      const update = vi.fn(() => new Response(null, { status }));
+      const update = vi.fn(() =>
+        status === 409
+          ? Response.json(
+              { code: 116, message: "Another workflow is in progress" },
+              { status },
+            )
+          : new Response(null, { status }),
+      );
       stubFetch(editableDataset(), update);
       mountEditRoute();
 

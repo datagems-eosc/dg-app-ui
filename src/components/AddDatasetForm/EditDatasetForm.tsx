@@ -18,8 +18,10 @@ import {
 import { MetadataWorkflowProgress } from "@/components/DatasetMetadata/MetadataWorkflowProgress";
 import { APP_ROUTES } from "@/config/appUrls";
 import { useApi } from "@/hooks/useApi";
+import { useDatasetOnboardingRoute } from "@/hooks/useDatasetOnboardingRoute";
 import {
   type MetadataWorkflowJob,
+  type MetadataWorkflowSubmission,
   useMetadataWorkflowJob,
 } from "@/hooks/useMetadataWorkflowJob";
 import {
@@ -75,11 +77,13 @@ export interface EditDatasetDialogActions {
 interface EditDatasetFormProps {
   datasetId: string;
   dialog?: EditDatasetDialogActions;
+  failedSubmission?: MetadataWorkflowSubmission;
 }
 
 export default function EditDatasetForm({
   datasetId,
   dialog,
+  failedSubmission,
 }: EditDatasetFormProps) {
   const { datasetPermissions } = useApi();
   const { scope, auth } = datasetPermissions;
@@ -99,17 +103,29 @@ export default function EditDatasetForm({
       key={JSON.stringify([scope.principalId, scope.gatewayOrigin, datasetId])}
       datasetId={datasetId}
       dialog={dialog}
+      failedSubmission={failedSubmission}
     />
   );
 }
 
-function ScopedEditDataset({ datasetId, dialog }: EditDatasetFormProps) {
+function ScopedEditDataset({
+  datasetId,
+  dialog,
+  failedSubmission,
+}: EditDatasetFormProps) {
   const { datasetMetadata, datasetPermissions, getFieldsOfScience } = useApi();
   const [state, setState] = useState<ReadState>({ kind: "loading" });
+  const [editingAfterFailure, setEditingAfterFailure] = useState(false);
   const { job, setJob } = useMetadataWorkflowJob(
     dialog ? null : datasetPermissions.scope,
     datasetId,
   );
+  const showProgress =
+    state.kind === "ready" && job !== null && !editingAfterFailure;
+  const workflow = useDatasetOnboardingRoute({
+    processInstanceIdParam: showProgress ? job.id : undefined,
+    storage: null,
+  });
   const router = useRouter();
 
   const { readGlobalPermissions } = datasetPermissions.gateway;
@@ -137,7 +153,7 @@ function ScopedEditDataset({ datasetId, dialog }: EditDatasetFormProps) {
   const retryAfterRefresh =
     state.kind === "unauthenticated" ? state.retryAfterRefresh : undefined;
   useEffect(() => {
-    if (job) return;
+    if (showProgress) return;
     const refreshed = retryAfterRefresh && retryAfterRefresh !== readWithAccess;
     if (state.kind !== "loading" && !refreshed) return;
     const controller = new AbortController();
@@ -188,17 +204,29 @@ function ScopedEditDataset({ datasetId, dialog }: EditDatasetFormProps) {
     }
     void load();
     return () => controller.abort();
-  }, [getFieldsOfScience, job, readWithAccess, retryAfterRefresh, state.kind]);
+  }, [
+    getFieldsOfScience,
+    showProgress,
+    readWithAccess,
+    retryAfterRefresh,
+    state.kind,
+  ]);
 
-  if (job) {
+  if (showProgress) {
     const back = () =>
       router.push(getNavigationUrl(APP_ROUTES.DATASET_DETAILS(datasetId)));
     return (
       <section className="space-y-4">
         <h2 className="text-xl font-semibold">Metadata update progress</h2>
         <MetadataWorkflowProgress
+          key={job.id}
           job={job}
           datasetId={datasetId}
+          workflow={workflow}
+          onEditAfterFailure={() => {
+            setState({ kind: "loading" });
+            setEditingAfterFailure(true);
+          }}
           onDone={() => {
             setJob(null);
             back();
@@ -216,7 +244,17 @@ function ScopedEditDataset({ datasetId, dialog }: EditDatasetFormProps) {
         dataset={state.dataset}
         vocabulary={state.vocabulary}
         startUpdate={datasetMetadata.startUpdate}
-        onStarted={dialog?.onStarted ?? setJob}
+        failedSubmission={
+          failedSubmission ??
+          (editingAfterFailure ? job?.submission : undefined)
+        }
+        onStarted={
+          dialog?.onStarted ??
+          ((newJob) => {
+            setEditingAfterFailure(false);
+            setJob(newJob);
+          })
+        }
         readWithAccess={readWithAccess}
         dialog={dialog}
       />
@@ -257,6 +295,7 @@ function EditableMetadataForm({
   dataset,
   vocabulary,
   startUpdate,
+  failedSubmission,
   onStarted,
   readWithAccess,
   dialog,
@@ -264,13 +303,25 @@ function EditableMetadataForm({
   dataset: DatasetMetadata;
   vocabulary: FieldOfScienceCategory[];
   startUpdate: ReturnType<typeof useApi>["datasetMetadata"]["startUpdate"];
+  failedSubmission?: MetadataWorkflowSubmission;
   onStarted: (job: MetadataWorkflowJob) => void;
   readWithAccess: ReadWithAccess;
   dialog?: EditDatasetDialogActions;
 }) {
   const router = useRouter();
   const [source, setSource] = useState(dataset);
-  const [draft, setDraft] = useState(() => editDraft(dataset, vocabulary));
+  const [draft, setDraft] = useState(() => {
+    if (!failedSubmission) return editDraft(dataset, vocabulary);
+    const { baseline, update } = failedSubmission;
+    const previousDraft = editDraft({ ...baseline, ...update }, vocabulary);
+    const recovered = prepareMetadataUpdate(
+      baseline,
+      previousDraft,
+      vocabulary,
+      dataset,
+    );
+    return editDraft({ ...dataset, ...recovered.update }, vocabulary);
+  });
   const [errors, setErrors] = useState(emptyFormErrors);
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [restriction, setRestriction] = useState<{
@@ -318,10 +369,15 @@ function EditableMetadataForm({
 
   const saving = saveState === "saving";
   const denied = restriction !== null;
-  const disabled =
-    saving || denied || !source.datePublished || saveState === "unconfirmed";
+  const disabled = saving || denied || saveState === "unconfirmed";
   const isDirty =
     JSON.stringify(draft) !== JSON.stringify(editDraft(source, vocabulary));
+  const failedUpdate = failedSubmission?.update;
+  const retryUpdate =
+    !isDirty && failedUpdate && matchesMetadataUpdate(source, failedUpdate)
+      ? failedUpdate
+      : undefined;
+  const canSubmit = !disabled && (isDirty || retryUpdate !== undefined);
   const onDirtyChange = dialog?.onDirtyChange;
   useLayoutEffect(() => {
     onDirtyChange?.(isDirty);
@@ -336,7 +392,7 @@ function EditableMetadataForm({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (disabled || !isDirty || pending.current) return;
+    if (!canSubmit || pending.current) return;
     const controller = new AbortController();
     pending.current = controller;
     const { signal } = controller;
@@ -356,8 +412,12 @@ function EditableMetadataForm({
         setSaveState("idle");
         return;
       }
-      if (!current?.dataset.datePublished) {
+      if (!current) {
         setSaveState("unavailable");
+        return;
+      }
+      if (retryUpdate && !matchesMetadataUpdate(current.dataset, retryUpdate)) {
+        setSaveState("conflict");
         return;
       }
       const result = prepareMetadataUpdate(
@@ -371,15 +431,23 @@ function EditableMetadataForm({
         setSaveState(result.conflict ? "conflict" : "idle");
         return;
       }
-      if (matchesMetadataUpdate(current.dataset, result.update)) {
+      if (
+        !retryUpdate &&
+        matchesMetadataUpdate(current.dataset, result.update)
+      ) {
         setSource(current.dataset);
         setDraft(editDraft(current.dataset, vocabulary));
         setSaveState("unchanged");
         return;
       }
       submitting = true;
-      const id = await startUpdate(result.update, current.dataset, signal);
-      if (!signal.aborted) onStarted({ id, expected: result.update });
+      const update = retryUpdate ?? result.update;
+      const id = await startUpdate(update, signal);
+      if (!signal.aborted)
+        onStarted({
+          id,
+          submission: { baseline: current.dataset, update },
+        });
     } catch (error) {
       if (signal.aborted) return;
       if (error instanceof MetadataWorkflowValidationError) {
@@ -446,6 +514,7 @@ function EditableMetadataForm({
               errors={errors.classification}
               showCollection={false}
               singleCountry
+              requireCountry
             />
           </FormSectionLayout>
           <FormSectionLayout title="Additional information">
@@ -463,13 +532,6 @@ function EditableMetadataForm({
       <div className={cn("mt-6", dialog && "shrink-0")} aria-live="polite">
         {saving && (
           <Notice tone="neutral" title="Saving dataset metadata" active />
-        )}
-        {!source.datePublished && (
-          <Notice
-            tone="caution"
-            title="This dataset has no publication date"
-            body="A publication date is required to save changes."
-          />
         )}
         {saveState === "unchanged" && !isDirty && (
           <Notice
@@ -540,8 +602,12 @@ function EditableMetadataForm({
           dialog ? "flex-wrap" : "flex-col sm:flex-row",
         )}
       >
-        <Button type="submit" disabled={disabled || !isDirty}>
-          {saving ? "Saving changes…" : "Save changes"}
+        <Button type="submit" disabled={!canSubmit}>
+          {saving
+            ? "Saving changes…"
+            : retryUpdate
+              ? "Retry update"
+              : "Save changes"}
         </Button>
         <Button
           type="button"

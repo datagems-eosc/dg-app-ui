@@ -66,6 +66,7 @@ const stubFetch = (
   options: {
     fieldsOfScience?: () => Response;
     globalPermissions?: () => string[] | Response;
+    workflow?: (path: string) => Response;
     licenses?: { code: string; name: string }[] | (() => Promise<Response>);
   } = {},
 ) => {
@@ -92,6 +93,12 @@ const stubFetch = (
       ) {
         expect(init?.method).toBe("POST");
         return onUpdate(JSON.parse(String(init?.body)));
+      }
+      if (
+        options.workflow &&
+        new URL(url).pathname.includes("/workflow-process/")
+      ) {
+        return options.workflow(new URL(url).pathname);
       }
       if (url.includes("/storage/upload/allowed-extension")) {
         return new Response(JSON.stringify([".csv"]), { status: 200 });
@@ -160,6 +167,7 @@ afterEach(() => {
 });
 
 export {
+  API_BASE,
   OTHER_PRINCIPAL,
   PRINCIPAL,
   editableDataset,

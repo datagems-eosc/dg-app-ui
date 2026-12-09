@@ -137,8 +137,7 @@ export function prepareMetadataUpdate(
     keywords: keywordsChanged ? basicInfo.keywords : current.keywords,
     fieldOfScience,
     license: licenseChanged ? classification.license : current.license,
-    datePublished: current.datePublished,
-    ...(countryChanged ? { country: classification.countries } : {}),
+    country: countryChanged ? classification.countries : current.country,
     ...(!sameList(classification.languages, source.language)
       ? { language: classification.languages }
       : {}),
@@ -186,11 +185,8 @@ export function prepareMetadataUpdate(
   ) {
     errors.classification.license = "License is required";
   }
-  if (countryChanged && classification.countries.length > 1) {
+  if (update.country.length !== 1 || !update.country[0]?.trim()) {
     errors.classification.countries = "Enter one country";
-  }
-  if (update.country?.length === 0 && current.country.length > 0) {
-    errors.classification.countries = "Country can’t be cleared yet";
   }
   if (update.language?.length === 0 && current.language.length > 0) {
     errors.classification.languages = "Language can’t be cleared yet";
@@ -211,7 +207,6 @@ export function prepareMetadataUpdate(
     errors.additionalInfo.referenceString = `Enter a citation of up to ${DATASET_TEXT_LIMITS.citation} characters`;
   }
   if (
-    !update.datePublished ||
     Object.values(errors).some((section) => Object.keys(section).length > 0)
   ) {
     return { errors };

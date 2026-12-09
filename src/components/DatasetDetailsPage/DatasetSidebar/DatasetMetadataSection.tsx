@@ -1,25 +1,46 @@
 "use client";
 
 import { Button } from "@ui/Button";
+import { Chip } from "@ui/Chip";
 import { Modal, ModalBody, ModalHeader } from "flowbite-react";
-import { Pencil } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { Eye, Pencil } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import EditDatasetForm from "@/components/AddDatasetForm/EditDatasetForm";
-import {
-  MetadataWorkflowProgress,
-  type MetadataWorkflowStatus,
-} from "@/components/DatasetMetadata/MetadataWorkflowProgress";
+import { MetadataWorkflowProgress } from "@/components/DatasetMetadata/MetadataWorkflowProgress";
 import { useApi } from "@/hooks/useApi";
+import {
+  type DatasetOnboardingRouteController,
+  useDatasetOnboardingRoute,
+} from "@/hooks/useDatasetOnboardingRoute";
 import { useMetadataWorkflowJob } from "@/hooks/useMetadataWorkflowJob";
 import DatasetSidebarSection from "./DatasetSidebarSection";
 
-const workflowNotes: Record<MetadataWorkflowStatus, string> = {
-  submitted: "Metadata update submitted.",
-  "in-progress": "Last reported status: update in progress.",
-  failed: "Metadata update incomplete.",
-  succeeded: "Metadata update completed.",
-  unavailable: "Metadata update submitted. Progress is unavailable.",
-};
+const workflowLabels = {
+  submitted: { label: "Update submitted", color: "info" },
+  "in-progress": { label: "Update in progress", color: "info" },
+  failed: { label: "Update failed", color: "error" },
+  succeeded: { label: "Update complete", color: "success" },
+  unavailable: { label: "Progress unavailable", color: "grey" },
+} as const;
+
+function workflowStatusOf(
+  workflow: DatasetOnboardingRouteController,
+  datasetId: string,
+): keyof typeof workflowLabels {
+  const reportedDataset = workflow.snapshot?.datasetId?.toLowerCase();
+  if (
+    (reportedDataset && reportedDataset !== datasetId.toLowerCase()) ||
+    workflow.stopReason === "access-denied" ||
+    workflow.stopReason === "reference-unavailable"
+  ) {
+    return "unavailable";
+  }
+  const { processing } = workflow.view;
+  if (processing === "succeeded" || processing === "failed") return processing;
+  if (processing === "running" || processing === "pending")
+    return "in-progress";
+  return "submitted";
+}
 
 export default function DatasetMetadataSection({
   datasetId,
@@ -29,6 +50,7 @@ export default function DatasetMetadataSection({
   onRefresh: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [editingAfterFailure, setEditingAfterFailure] = useState(false);
   const [saving, setSaving] = useState(false);
   const [needsRefresh, setNeedsRefresh] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -36,11 +58,31 @@ export default function DatasetMetadataSection({
   const { job, setJob } = useMetadataWorkflowJob(
     useApi().datasetPermissions.scope,
     datasetId,
+    { observeShared: !open },
   );
-  const [workflowStatus, setWorkflowStatus] =
-    useState<MetadataWorkflowStatus>("submitted");
+  const workflow = useDatasetOnboardingRoute({
+    processInstanceIdParam: job?.id,
+    storage: null,
+  });
+  const workflowStatus = workflowStatusOf(workflow, datasetId);
+  const showProgress = job !== null && !editingAfterFailure;
+  const status = workflowLabels[workflowStatus];
+  const ActionIcon = job ? Eye : Pencil;
   const confirmationActions = useRef<HTMLDivElement>(null);
   const editorFocus = useRef<HTMLElement | null>(null);
+  const refreshedJobId = useRef<string>(null);
+
+  const completedJobId =
+    (workflowStatus === "succeeded" || workflowStatus === "failed") &&
+    workflow.snapshot?.datasetId?.toLowerCase() === datasetId.toLowerCase()
+      ? job?.id
+      : undefined;
+
+  useEffect(() => {
+    if (!completedJobId || refreshedJobId.current === completedJobId) return;
+    refreshedJobId.current = completedJobId;
+    onRefresh();
+  }, [completedJobId, onRefresh]);
 
   useLayoutEffect(() => {
     if (confirmDiscard) {
@@ -56,9 +98,10 @@ export default function DatasetMetadataSection({
   function close() {
     editorFocus.current = null;
     setConfirmDiscard(false);
+    setEditingAfterFailure(false);
     setDirty(false);
     setOpen(false);
-    if (needsRefresh || job) {
+    if (needsRefresh) {
       setNeedsRefresh(false);
       onRefresh();
     }
@@ -83,20 +126,27 @@ export default function DatasetMetadataSection({
   return (
     <DatasetSidebarSection
       title="Metadata"
-      empty={job ? workflowNotes[workflowStatus] : undefined}
       action={
         <Button
           type="button"
           variant="outline"
           size="sm"
+          aria-label={job ? undefined : "Edit metadata"}
           onClick={() => setOpen(true)}
           className="shrink-0 gap-1.5 max-lg:h-11"
         >
-          {!job && <Pencil aria-hidden="true" className="size-4" />}
-          {job ? "View update progress" : "Edit metadata"}
+          <ActionIcon aria-hidden="true" className="size-4" />
+          {job ? "View progress" : "Edit"}
         </Button>
       }
     >
+      {job && (
+        <div role="status" aria-label="Metadata update">
+          <Chip color={status.color} size="xs">
+            {status.label}
+          </Chip>
+        </div>
+      )}
       <Modal
         show={open}
         onClose={requestClose}
@@ -120,19 +170,20 @@ export default function DatasetMetadataSection({
         }}
       >
         <ModalHeader as="h2">
-          {job
+          {showProgress
             ? "Metadata update progress"
             : confirmDiscard
               ? "Discard unsaved changes?"
               : "Edit metadata"}
         </ModalHeader>
         <ModalBody className="flex min-h-0 flex-col overflow-hidden p-4 sm:p-6">
-          {job ? (
+          {showProgress ? (
             <MetadataWorkflowProgress
               key={job.id}
               job={job}
               datasetId={datasetId}
-              onStatusChange={setWorkflowStatus}
+              workflow={workflow}
+              onEditAfterFailure={() => setEditingAfterFailure(true)}
               onDone={() => {
                 close();
                 setJob(null);
@@ -144,6 +195,9 @@ export default function DatasetMetadataSection({
             >
               <EditDatasetForm
                 datasetId={datasetId}
+                failedSubmission={
+                  editingAfterFailure ? job?.submission : undefined
+                }
                 dialog={{
                   onClose: requestClose,
                   onRefreshNeeded: () => setNeedsRefresh(true),
@@ -151,7 +205,7 @@ export default function DatasetMetadataSection({
                   onSavingChange: setSaving,
                   onStarted: (newJob) => {
                     setDirty(false);
-                    setWorkflowStatus("submitted");
+                    setEditingAfterFailure(false);
                     setJob(newJob);
                   },
                 }}

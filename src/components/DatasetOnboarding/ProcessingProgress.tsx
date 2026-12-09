@@ -63,6 +63,7 @@ interface ProcessingProgressProps {
   readonly onRetryConfiguration?: () => void;
   readonly getHeadline?: typeof headlineOf;
   readonly getStageLabel?: (stage: StageView) => string | undefined;
+  readonly compact?: boolean;
   readonly stageHeading?: "h2" | "h3";
 }
 
@@ -73,6 +74,7 @@ export function ProcessingProgress({
   onRetryConfiguration,
   getHeadline = headlineOf,
   getStageLabel,
+  compact = false,
   stageHeading: StageHeading = "h2",
 }: ProcessingProgressProps) {
   const sectionId = useId();
@@ -213,7 +215,7 @@ export function ProcessingProgress({
     ) : null;
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className={clsx("flex flex-col", compact ? "gap-3" : "gap-6")}>
       {/* Polite and atomic: a transition is read once, in full, and never
           interrupts what the user is doing. */}
       <div
@@ -269,7 +271,10 @@ export function ProcessingProgress({
       {showStepsPanel ? (
         <section
           aria-labelledby={stagesHeadingId}
-          className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5"
+          className={clsx(
+            "rounded-xl border border-slate-200 bg-white p-4",
+            !compact && "sm:p-5",
+          )}
         >
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
             <StageHeading
@@ -323,6 +328,7 @@ export function ProcessingProgress({
             <div className="mt-4">
               <StageList
                 stages={view.stages}
+                compact={compact}
                 labelledBy={stagesHeadingId}
                 getLabel={getStageLabel}
               />
@@ -334,7 +340,10 @@ export function ProcessingProgress({
       {view.unmatchedSteps.length === 0 ? null : (
         <section
           aria-labelledby={unmatchedHeadingId}
-          className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5"
+          className={clsx(
+            "rounded-xl border border-slate-200 bg-white p-4",
+            !compact && "sm:p-5",
+          )}
         >
           <StageHeading
             id={unmatchedHeadingId}
@@ -348,6 +357,7 @@ export function ProcessingProgress({
           <div className="mt-4">
             <StageList
               stages={view.unmatchedSteps}
+              compact={compact}
               variant="unmatched"
               labelledBy={unmatchedHeadingId}
               getLabel={getStageLabel}

@@ -1,7 +1,11 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
-import { succeededReadableView } from "@/components/DatasetOnboarding/fixtures";
+import {
+  pendingRunningView,
+  succeededReadableView,
+} from "@/components/DatasetOnboarding/fixtures";
+import type { DatasetOnboardingRouteController } from "@/hooks/useDatasetOnboardingRoute";
 import {
   asDatasetId,
   asProcessInstanceId,
@@ -18,14 +22,26 @@ const expected = {
   keywords: [],
   fieldOfScience: [],
   license: "cc-by-4.0",
-  datePublished: "2024-06-18",
+  country: ["PL"],
+};
+const submission = {
+  baseline: {
+    ...expected,
+    language: [],
+    url: "",
+    citeAs: "",
+    permissions: ["editdataset"],
+  },
+  update: expected,
 };
 const readMetadata = vi.fn();
+const checkAgain = vi.fn();
 let processView = succeededReadableView;
 let reportedDataset = asDatasetId(expected.id);
 
 beforeEach(() => {
   readMetadata.mockReset();
+  checkAgain.mockReset();
   processView = succeededReadableView;
   reportedDataset = asDatasetId(expected.id);
 });
@@ -34,14 +50,29 @@ vi.mock("@/hooks/useApi", () => ({
   useApi: () => ({ datasetMetadata: { read: readMetadata } }),
 }));
 
-vi.mock("@/hooks/useDatasetOnboardingRoute", () => ({
-  useDatasetOnboardingRoute: () => ({
-    view: processView,
-    snapshot: { datasetId: reportedDataset },
-    auth: "available",
-    phase: "stopped",
-  }),
-}));
+const processInstanceId = asProcessInstanceId("metadata-process");
+const workflow = (): DatasetOnboardingRouteController => ({
+  status: "monitoring",
+  auth: "available",
+  reference: "valid",
+  scope: null,
+  processInstanceId,
+  view: processView,
+  snapshot: {
+    processInstanceId,
+    status: { kind: "known", code: 2, name: "Succeeded" },
+    datasetId: reportedDataset,
+  },
+  config: null,
+  configurationUnavailable: false,
+  connection: "fresh",
+  phase: "stopped",
+  lastFailure: null,
+  reading: false,
+  sharingNeedsReconciliation: false,
+  checkAgain,
+  retryConfiguration: vi.fn(),
+});
 
 it("labels known Gateway tasks and preserves an unknown wire status", () => {
   processView = {
@@ -49,10 +80,10 @@ it("labels known Gateway tasks and preserves an unknown wire status", () => {
     stages: [
       {
         stepDefinitionId: asStepDefinitionId("metadata-search"),
-        taskId: "update_cdd",
-        kind: { kind: "unknown", code: 102 },
+        taskId: "DatasetCddMetadataUpdate",
+        kind: { kind: "known", code: 7, name: "DatasetCddMetadataUpdate" },
         state: "unknown",
-        statusCode: 4,
+        statusCode: 99,
       },
     ],
   } satisfies OnboardingView;
@@ -60,7 +91,9 @@ it("labels known Gateway tasks and preserves an unknown wire status", () => {
   render(
     <MetadataWorkflowProgress
       datasetId={expected.id}
-      job={{ id: asProcessInstanceId("prototype-process"), expected }}
+      workflow={workflow()}
+      onEditAfterFailure={vi.fn()}
+      job={{ id: asProcessInstanceId("prototype-process"), submission }}
       onDone={vi.fn()}
     />,
   );
@@ -70,6 +103,59 @@ it("labels known Gateway tasks and preserves an unknown wire status", () => {
   ).toBeInTheDocument();
 });
 
+it("keeps the edit action outside the scrollable status after a failed update", () => {
+  processView = {
+    ...succeededReadableView,
+    processing: "failed",
+    stages: [
+      {
+        stepDefinitionId: asStepDefinitionId("metadata-search"),
+        taskId: "update_cdd",
+        kind: { kind: "unknown", code: 102 },
+        state: "pending",
+      },
+    ],
+  };
+  const onEditAfterFailure = vi.fn();
+  render(
+    <MetadataWorkflowProgress
+      datasetId={expected.id}
+      workflow={workflow()}
+      job={{ id: asProcessInstanceId("failed-process"), submission }}
+      onEditAfterFailure={onEditAfterFailure}
+    />,
+  );
+  const status = screen.getByRole("region", { name: "Metadata update status" });
+  expect(status).toContainElement(
+    screen.getByRole("heading", { name: "Processing steps" }),
+  );
+  expect(status).not.toContainElement(
+    screen.getByRole("button", { name: "Edit metadata" }),
+  );
+  expect(screen.getByText("Not run", { exact: true })).toBeVisible();
+  expect(screen.queryByText("Waiting to start", { exact: true })).toBeNull();
+});
+
+it("offers a status refresh until the process reports a terminal failure", async () => {
+  processView = pendingRunningView;
+  const props = {
+    datasetId: expected.id,
+    job: { id: asProcessInstanceId("update-process"), expected },
+    onEditAfterFailure: vi.fn(),
+  };
+  const { rerender } = render(
+    <MetadataWorkflowProgress {...props} workflow={workflow()} />,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Refresh status" }));
+  expect(checkAgain).toHaveBeenCalledOnce();
+
+  processView = { ...processView, processing: "failed" };
+  rerender(<MetadataWorkflowProgress {...props} workflow={workflow()} />);
+
+  expect(screen.queryByRole("button", { name: "Refresh status" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Edit metadata" })).toBeVisible();
+});
+
 it("rechecks saved metadata after a failed read without losing completed progress", async () => {
   readMetadata.mockRejectedValueOnce(new Error("Temporary read failure"));
   readMetadata.mockResolvedValueOnce(expected);
@@ -77,7 +163,9 @@ it("rechecks saved metadata after a failed read without losing completed progres
   render(
     <MetadataWorkflowProgress
       datasetId={expected.id}
-      job={{ id: asProcessInstanceId("prototype-process"), expected }}
+      workflow={workflow()}
+      onEditAfterFailure={vi.fn()}
+      job={{ id: asProcessInstanceId("prototype-process"), submission }}
       onDone={vi.fn()}
     />,
   );
@@ -99,12 +187,12 @@ it("rechecks saved metadata after a failed read without losing completed progres
 
 it("does not show a result for a process belonging to another dataset", () => {
   reportedDataset = asDatasetId("another-dataset");
-  const onStatusChange = vi.fn();
   render(
     <MetadataWorkflowProgress
       datasetId={expected.id}
-      job={{ id: asProcessInstanceId("prototype-process"), expected }}
-      onStatusChange={onStatusChange}
+      workflow={workflow()}
+      onEditAfterFailure={vi.fn()}
+      job={{ id: asProcessInstanceId("prototype-process"), submission }}
     />,
   );
   expect(
@@ -112,5 +200,4 @@ it("does not show a result for a process belonging to another dataset", () => {
   ).toBeVisible();
   expect(screen.queryByText("Metadata processing complete")).toBeNull();
   expect(readMetadata).not.toHaveBeenCalled();
-  expect(onStatusChange).toHaveBeenLastCalledWith("unavailable");
 });

@@ -3,7 +3,6 @@
 import { Button } from "@ui/Button";
 import { Checkbox } from "@ui/Checkbox";
 import { Input } from "@ui/Input";
-import Switch from "@ui/Switch";
 import { Toast } from "@ui/Toast";
 import { FileText, Loader2, Plus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -95,6 +94,8 @@ export default function CreateCollectionModal({
     // Once the rows are visible, this effect could erase a user's first click.
     if (picker.status !== "ready") setSelectedCollectionIds([]);
   }, [picker.owner, picker.status]);
+  const handleTabSwitch = (tab: TabType) => setActiveTab(tab);
+
   const handleCreate = async () => {
     if (!collectionName.trim()) return;
 
@@ -247,17 +248,30 @@ export default function CreateCollectionModal({
           </button>
         </div>
 
+        {/* Tab Toggle */}
         <div className="px-6 pt-4">
-          <Switch
-            label="Collection action"
-            leftLabel="Create New"
-            rightLabel="Add to existing"
-            value={activeTab === "create" ? "left" : "right"}
-            onChange={(side) =>
-              setActiveTab(side === "left" ? "create" : "add")
-            }
-            variant="filled"
-          />
+          <div className="flex bg-slate-100 rounded-[40px] p-1">
+            <button
+              onClick={() => handleTabSwitch("create")}
+              className={`flex-1 py-2.5 px-4 rounded-[40px] text-body-16-regular transition-colors ${
+                activeTab === "create"
+                  ? "bg-white text-gray-750"
+                  : "text-gray-650 hover:text-gray-950 cursor-pointer"
+              }`}
+            >
+              Create New
+            </button>
+            <button
+              onClick={() => handleTabSwitch("add")}
+              className={`flex-1 py-2.5 px-4 rounded-[40px] text-body-16-regular transition-colors ${
+                activeTab === "add"
+                  ? "bg-white text-gray-750"
+                  : "text-gray-650 hover:text-gray-950 cursor-pointer"
+              }`}
+            >
+              Add to existing
+            </button>
+          </div>
         </div>
 
         {/* Modal Content */}

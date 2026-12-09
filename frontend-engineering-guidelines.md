@@ -19,7 +19,6 @@ These guidelines define how we build, test, and maintain frontend code in this c
 - Align with **how the project already works** (naming, folder structure, patterns, dependencies).
 - Reuse existing utilities/hooks/components before adding new ones.
 - Prefer incremental improvements over “rewrite” approaches.
-- For a segmented control that chooses between two modes, use `Switch`. The [Switch stories](src/components/ui/Switch.stories.tsx) define the current interaction and variants. Apply them when working from Figma screens that show older treatments, such as a highlight limited to the icon.
 
 ---
 

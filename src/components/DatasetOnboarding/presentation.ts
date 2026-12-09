@@ -134,6 +134,7 @@ const STAGE_STATE_COPY: Record<StageState, StageStateCopy> = {
   running: { tone: "active", text: "In progress" },
   succeeded: { tone: "success", text: "Completed" },
   failed: { tone: "failure", text: "Failed" },
+  skipped: { tone: "muted", text: "Skipped" },
   "not-run": { tone: "muted", text: "Not run" },
   "not-reported": { tone: "muted", text: "No update available" },
   unknown: { tone: "muted", text: "Status unavailable" },
