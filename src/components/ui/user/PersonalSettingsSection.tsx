@@ -1,7 +1,7 @@
 "use client";
 
 import { Button } from "@ui/Button";
-import { EXTERNAL_URLS } from "@/config/appUrls";
+import { getAccountManagementUrl } from "@/config/appUrls";
 
 type FormData = {
   name: string;
@@ -24,9 +24,10 @@ export default function PersonalSettingsSection({ formData, userData }: Props) {
   const fullName = `${formData.name} ${formData.surname}`.trim();
   const initials =
     `${formData.name?.[0] || ""}${formData.surname?.[0] || ""}`.toUpperCase();
+  const accountUrl = getAccountManagementUrl();
   const handleOpenAccount = () => {
-    if (typeof window === "undefined") return;
-    window.open(EXTERNAL_URLS.AAI_ACCOUNT, "_blank", "noopener,noreferrer");
+    if (!accountUrl) return;
+    window.open(accountUrl, "_blank", "noopener,noreferrer");
   };
 
   return (
@@ -118,6 +119,7 @@ export default function PersonalSettingsSection({ formData, userData }: Props) {
           variant="outline"
           className="h-10 px-4 w-full sm:w-auto"
           onClick={handleOpenAccount}
+          disabled={!accountUrl}
         >
           Open account settings
         </Button>

@@ -13,6 +13,7 @@ const fixture = vi.hoisted(() => ({
 vi.mock("@/hooks/useApi", () => ({
   useApi: () => ({
     hasToken: fixture.hasToken,
+    sessionPrincipalId: fixture.hasToken ? fixture.principal : null,
     queryCollections: async () => ({ items: [] }),
     queryUserCollections: fixture.query,
     addDatasetToUserCollection: fixture.add,

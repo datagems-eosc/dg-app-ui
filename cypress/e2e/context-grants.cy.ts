@@ -6,8 +6,11 @@ describe("Context Grants API", () => {
     cy.login();
 
     apiBaseUrl =
-      Cypress.env("NEXT_PUBLIC_DATAGEMS_API_BASE_URL") ||
-      "https://datagems-dev.scayle.es";
+      Cypress.env("DATAGEMS_API_BASE_URL") ||
+      Cypress.env("NEXT_PUBLIC_DATAGEMS_API_BASE_URL");
+    if (!apiBaseUrl) {
+      throw new Error("Set CYPRESS_DATAGEMS_API_BASE_URL for the context grant tests.");
+    }
 
     cy.window().then((win) => {
       return cy
