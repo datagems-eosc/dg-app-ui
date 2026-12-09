@@ -17,6 +17,9 @@ vi.mock("@/lib/logger", async (importOriginal) => {
 import {
   CORRELATION_ID,
   commonErrorBody,
+  QUESTION_UNANSWERABLE,
+  serviceCause,
+  upstreamErrorCause,
   upstreamFailureBody,
 } from "@/lib/gatewayError.fixtures";
 import { apiLogger, logApiError } from "@/lib/logger";
@@ -85,6 +88,35 @@ describe("useApi Gateway error messages", () => {
 
     await expect(failure).rejects.toThrow(
       "This question can't be answered from the selected data. Try rephrasing it. Reference: 50c7a41b",
+    );
+  });
+
+  it("shows the forwarded user message from a common-format body", async () => {
+    stubFetch(
+      async () =>
+        new Response(
+          JSON.stringify(
+            commonErrorBody({
+              causes: [serviceCause(), upstreamErrorCause(503, "AAI")],
+            }),
+          ),
+          { status: 424 },
+        ),
+    );
+    const { result } = renderHook(() => useApi());
+
+    const failure = result.current.searchInDataExplore({ question: "qwzx" });
+
+    await expect(failure).rejects.toThrow(
+      `${QUESTION_UNANSWERABLE} Reference: 50c7a41b`,
+    );
+    expect(logApiError).toHaveBeenCalledWith(
+      expect.any(String),
+      "Gateway request failed (unavailable)",
+      expect.objectContaining({ source: "AAI", upstreamStatus: 503 }),
+    );
+    expect(JSON.stringify(vi.mocked(logApiError).mock.calls)).not.toContain(
+      QUESTION_UNANSWERABLE,
     );
   });
 

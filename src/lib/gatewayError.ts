@@ -1,13 +1,21 @@
 /**
- * User-facing classification of failed Gateway requests.
+ * User-facing classification of failed Gateway requests, in both formats the
+ * Gateway has used (see docs/docs/error-messages.md).
  *
- * The Gateway reports every partner-service failure as HTTP 424, code 104
- * "error communicating with underpinning service", with the upstream service
- * (`message.source`), its HTTP status (`message.statusCode`, null when it was
- * unreachable), a `correlationId`, and — only when the upstream answered 400 —
- * the upstream body in `message.payload`. That `error` text means nothing to a
- * user, so it is never shown: the failure is classified and the message is the
- * copy for its kind, plus a short reference for support.
+ * Common error format (Gateway v2.0.0 and later): `message` is a string, with
+ * `visibility` (`user` or `system`), an optional `causes` list (original
+ * failure last) and a top-level `correlationId`. Messages marked `user` are
+ * shown; anything else gets the copy for its kind.
+ *
+ * Old format (kept until production runs v2.0.0): every partner-service
+ * failure is HTTP 424, code 104 "error communicating with underpinning
+ * service", with the upstream service (`message.source`), its HTTP status
+ * (`message.statusCode`, null when it was unreachable), a `correlationId`, and
+ * — only when the upstream answered 400 — the upstream body in
+ * `message.payload`. That `error` text means nothing to a user, so it is never
+ * shown: the failure is classified and the message is the copy for its kind.
+ *
+ * Either way the message ends with a short reference for support.
  */
 
 import { ApiErrorMessage } from "./apiErrors";

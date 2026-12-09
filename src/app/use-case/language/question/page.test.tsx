@@ -1,7 +1,12 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { gatewayErrorFromResponse } from "@/lib/gatewayError";
-import { upstreamFailureBody } from "@/lib/gatewayError.fixtures";
+import {
+  commonErrorBody,
+  QUESTION_UNANSWERABLE,
+  serviceCause,
+  upstreamFailureBody,
+} from "@/lib/gatewayError.fixtures";
 
 const api = { getLinguisticFeatures: vi.fn(), queryDatasets: vi.fn() };
 
@@ -54,6 +59,21 @@ describe("LanguageQuestionPage failed analysis", () => {
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/No valid RAG results/)).not.toBeInTheDocument();
+  });
+
+  it("shows the service's user message in the common error format", async () => {
+    api.getLinguisticFeatures.mockRejectedValue(
+      gatewayErrorFromResponse(
+        424,
+        commonErrorBody({ causes: [serviceCause()] }),
+      ),
+    );
+    askAndStart();
+
+    expect(
+      await screen.findByText(`${QUESTION_UNANSWERABLE} Reference: 50c7a41b`),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Try rephrasing it/)).not.toBeInTheDocument();
   });
 
   it("shows the unavailable message for a service failure", async () => {
