@@ -64,7 +64,6 @@ vi.mock("@/components/Browse", () => ({
     onChatWithData?: () => void;
     selectedDatasets?: string[];
     onPackageSelect: (id: string) => void;
-    onPackageDeselect: (id: string) => void;
   }) => (
     <div>
       {props.error && <p data-testid="error">{props.error}</p>}
@@ -96,12 +95,6 @@ vi.mock("@/components/Browse", () => ({
       </button>
       <button type="button" onClick={() => props.onPackageSelect("pkg-1")}>
         Preview example
-      </button>
-      <button type="button" onClick={() => props.onPackageDeselect("pkg-1")}>
-        Close example
-      </button>
-      <button type="button" onClick={props.onChatWithData}>
-        Chat with data
       </button>
       {props.loadMoreError && (
         <p data-testid="load-more-error">{props.loadMoreError}</p>
@@ -194,7 +187,7 @@ it("keeps example package IDs out of the chat action", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Preview example" }));
   expect(screen.getByTestId("selected").textContent).toBe(RETURNED);
 
-  fireEvent.click(screen.getByRole("button", { name: "Chat with data" }));
+  fireEvent.click(screen.getByRole("button", { name: "Chat with your data" }));
   expect(push).toHaveBeenLastCalledWith(`/chat?datasets=${RETURNED}`);
 });
 
@@ -656,7 +649,9 @@ describe("BrowseClient – Home handoff", () => {
         ),
       );
       expect(screen.getByTestId("selected").textContent).toBe("");
-      fireEvent.click(screen.getByRole("button", { name: "Chat with data" }));
+      fireEvent.click(
+        screen.getByRole("button", { name: "Chat with your data" }),
+      );
       expect(push).toHaveBeenLastCalledWith("/chat");
     },
   );

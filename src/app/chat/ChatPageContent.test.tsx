@@ -882,6 +882,58 @@ describe("ChatPageContent – a conversation keeps its own selection (D18)", () 
     );
   });
 
+  it("saves nothing before the conversation's selection is applied", async () => {
+    let answer: (value: unknown) => void = () => {};
+    api.getConversation.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    render(<ChatPageContent />);
+    await waitFor(() => expect(api.getConversation).toHaveBeenCalled());
+
+    await act(async () => {
+      await expect(lastChatProps().saveSelection(CONV, [])).resolves.toBe(
+        false,
+      );
+    });
+
+    expect(api.getConversationDatasetLinks).not.toHaveBeenCalled();
+    expect(api.patchConversationDatasets).not.toHaveBeenCalled();
+    answer({ datasets: [] });
+  });
+
+  it("saves nothing when the conversation could not be read", async () => {
+    api.getConversation.mockRejectedValue(new Error("502"));
+    render(<ChatPageContent />);
+    await waitFor(() => expect(api.getConversation).toHaveBeenCalled());
+
+    await act(async () => {
+      await expect(lastChatProps().saveSelection(CONV, [])).resolves.toBe(
+        false,
+      );
+    });
+
+    expect(api.patchConversationDatasets).not.toHaveBeenCalled();
+  });
+
+  it("saves nothing for a conversation other than the one applied", async () => {
+    render(<ChatPageContent />);
+    await waitFor(() =>
+      expect(lastChatProps().selectedDatasets).toEqual([SEARCHABLE_A]),
+    );
+
+    await act(async () => {
+      await expect(
+        lastChatProps().saveSelection("c0ffee00-0000-4000-8000-0000000000ff", [
+          SEARCHABLE_A,
+        ]),
+      ).resolves.toBe(false);
+    });
+
+    expect(api.patchConversationDatasets).not.toHaveBeenCalled();
+  });
+
   it("changes nothing on screen when saving fails", async () => {
     api.patchConversationDatasets.mockRejectedValueOnce(new Error("502"));
     render(<ChatPageContent />);

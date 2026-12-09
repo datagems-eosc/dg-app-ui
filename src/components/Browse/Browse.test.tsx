@@ -508,6 +508,44 @@ describe("Browse selection availability", () => {
     expect(screen.getByText("Add to Collection")).toBeInTheDocument();
   });
 
+  it("drops a dataset from the collection list once the page no longer shows it", async () => {
+    const { rerender } = render(
+      <Browse
+        datasets={mockDatasets}
+        title="Favorites"
+        subtitle=""
+        collectionListShownOnly
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(screen.getByText("1 to add")).toBeInTheDocument();
+
+    rerender(
+      <Browse
+        datasets={[]}
+        title="Favorites"
+        subtitle=""
+        collectionListShownOnly
+      />,
+    );
+
+    expect(screen.queryByText("1 to add")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Add to collection" }),
+    ).toBeDisabled();
+  });
+
+  it("keeps the collection list across searches by default", async () => {
+    const { rerender } = render(
+      <Browse datasets={mockDatasets} title="Browse" subtitle="" />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+
+    rerender(<Browse datasets={[]} title="Browse" subtitle="" />);
+
+    expect(screen.getByText("1 to add")).toBeInTheDocument();
+  });
+
   it.each(["grid", "list"] as const)(
     "respects caller suppression of Add in %s view",
     (viewMode) => {
@@ -948,6 +986,9 @@ describe("Browse – selected datasets actions", () => {
       screen.getByRole("button", { name: /Climate Analysis Bundle/ }),
     );
     expect(screen.getByText("ERA5land")).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: /^Remove / }),
+    ).not.toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Chat with your data" }),
     ).toBeDisabled();

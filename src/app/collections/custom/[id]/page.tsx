@@ -424,6 +424,7 @@ function CustomCollection({ collectionId }: { collectionId: string | null }) {
       <div className="relative p-6">
         <Browse
           datasets={collectionDatasets}
+          collectionListShownOnly
           title={collection.name}
           subtitle={`Custom collection • ${collectionDatasets.length} datasets`}
           isLoading={members.isLoading}

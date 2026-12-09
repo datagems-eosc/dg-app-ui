@@ -303,7 +303,12 @@ export function ChatPageContent({
       saveSelection={
         forcedDatasetIds
           ? undefined
-          : (id, datasetIds) => saveConversationSelection(api, id, datasetIds)
+          : (id, datasetIds) =>
+              // Until this conversation's own selection is on screen, a save
+              // would overwrite its datasets with something it never showed.
+              appliedSelectionRef.current === id
+                ? saveConversationSelection(api, id, datasetIds)
+                : Promise.resolve(false)
       }
     />
   );

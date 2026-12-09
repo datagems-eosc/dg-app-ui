@@ -173,6 +173,11 @@ interface BrowseProps {
   onPackageSelect?: (packageId: string) => void;
   onPackageDeselect?: (packageId: string) => void;
   onDeselectAll?: () => void;
+  /**
+   * The collection list keeps only datasets this page still shows (Favorites,
+   * a custom collection). Off by default, so a list survives a new search.
+   */
+  collectionListShownOnly?: boolean;
 }
 
 const defaultFilters: FilterState = getDefaultFilters();
@@ -242,6 +247,7 @@ export default function Browse({
   onPackageSelect,
   onPackageDeselect,
   onDeselectAll,
+  collectionListShownOnly = false,
 }: BrowseProps) {
   const api = useApi();
   const { permissions: globalPermissions } = useGlobalPermissions();
@@ -264,7 +270,10 @@ export default function Browse({
   const [modalDatasetIds, setModalDatasetIds] = useState<string[]>([]);
   // A card's Add builds this list, kept apart from the chat selection; it has
   // its own Selected panel whose action is "Add to collection".
-  const [collectionDatasets, setCollectionDatasets] = useState<string[]>([]);
+  const [collectionList, setCollectionList] = useState<string[]>([]);
+  const collectionDatasets = collectionListShownOnly
+    ? collectionList.filter((id) => datasets.some((d) => d.id === id))
+    : collectionList;
   const [collectionPanel, setCollectionPanel] = useState<
     "closed" | "entering" | "open" | "closing"
   >("closed");
@@ -739,12 +748,10 @@ export default function Browse({
       return;
     }
     if (collectionDatasets.includes(dataset.id)) {
-      setCollectionDatasets(
-        collectionDatasets.filter((id) => id !== dataset.id),
-      );
+      setCollectionList(collectionDatasets.filter((id) => id !== dataset.id));
       return;
     }
-    setCollectionDatasets([...collectionDatasets, dataset.id]);
+    setCollectionList([...collectionDatasets, dataset.id]);
     openCollectionPanel();
   };
 
@@ -1442,7 +1449,7 @@ export default function Browse({
           setModalDatasetIds([]);
         }}
         onDatasetsAdded={() => {
-          setCollectionDatasets([]);
+          setCollectionList([]);
           closeCollectionPanel();
         }}
         selectedDatasets={modalDatasetIds}
@@ -1524,13 +1531,11 @@ export default function Browse({
               selectedDatasetIds={collectionDatasets}
               datasets={datasets}
               onRemoveDataset={(id: string) =>
-                setCollectionDatasets(
-                  collectionDatasets.filter((d) => d !== id),
-                )
+                setCollectionList(collectionDatasets.filter((d) => d !== id))
               }
               onAddToCollection={handleAddListToCollection}
               onClose={closeCollectionPanel}
-              onDeselectAll={() => setCollectionDatasets([])}
+              onDeselectAll={() => setCollectionList([])}
             />
           </div>
         </div>

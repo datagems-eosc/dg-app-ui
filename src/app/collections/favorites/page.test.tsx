@@ -3,11 +3,10 @@ import type { ReactNode } from "react";
 import { expect, test, vi } from "vitest";
 import FavoritesPage from "./page";
 
-const FAVORITE = "0b6f2c1e-4a7d-4e59-8b3c-2d9e1f7a6c01";
-
-const state = vi.hoisted(() => ({
-  favoriteDatasets: [{ id: "0b6f2c1e-4a7d-4e59-8b3c-2d9e1f7a6c01" }],
-}));
+const { FAVORITE, state } = vi.hoisted(() => {
+  const FAVORITE = "0b6f2c1e-4a7d-4e59-8b3c-2d9e1f7a6c01";
+  return { FAVORITE, state: { favoriteDatasets: [{ id: FAVORITE }] } };
+});
 const push = vi.hoisted(() => vi.fn());
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));

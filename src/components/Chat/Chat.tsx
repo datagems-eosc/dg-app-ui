@@ -728,6 +728,12 @@ export default function Chat({
           .map((item) => item.dataset?.id)
           .filter((id: string | undefined) => typeof id === "string");
         raiseNotice(dropNotice("proposal", leftOut.size), newSelectedDatasets);
+        const userMessage: Message = {
+          id: Date.now().toString(),
+          type: "user",
+          content: text,
+          timestamp: new Date(),
+        };
         if (results.length > 0) {
           foundDatasetNames = results
             .map((item) => item.dataset?.name)
@@ -741,13 +747,6 @@ export default function Chat({
           });
           setSelectedDatasetNamesMap(namesMap);
           onSelectedDatasetsChange(newSelectedDatasets);
-
-          const userMessage: Message = {
-            id: Date.now().toString(),
-            type: "user",
-            content: text,
-            timestamp: new Date(),
-          };
 
           const datasetProposal: Array<{ id: string; title: string }> = results
             .map((item) => ({
@@ -785,15 +784,7 @@ export default function Chat({
         } else {
           // The Gateway already added the question to an open conversation.
           if (conversationId) {
-            setMessages((prev) => [
-              ...prev,
-              {
-                id: Date.now().toString(),
-                type: "user",
-                content: text,
-                timestamp: new Date(),
-              },
-            ]);
+            setMessages((prev) => [...prev, userMessage]);
             setInputValue("");
           }
           setError("No datasets found for your query.");

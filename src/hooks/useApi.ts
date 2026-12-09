@@ -958,9 +958,12 @@ export function useApi() {
 
   const getConversation = useCallback(
     async (id: string, queryParams: string): Promise<any> => {
-      const response = await makeRequest(`/conversation/${id}${queryParams}`, {
-        method: "GET",
-      });
+      const response = await makeRequest(
+        `/conversation/${encodeURIComponent(id)}${queryParams}`,
+        {
+          method: "GET",
+        },
+      );
 
       if (!response.ok) {
         throw await failedRequest("getConversation", response);
@@ -1069,9 +1072,12 @@ export function useApi() {
 
   const deleteConversation = useCallback(
     async (id: string): Promise<any> => {
-      const response = await makeRequest(`/conversation/${id}`, {
-        method: "DELETE",
-      });
+      const response = await makeRequest(
+        `/conversation/${encodeURIComponent(id)}`,
+        {
+          method: "DELETE",
+        },
+      );
 
       if (!response.ok) {
         throw await failedRequest("deleteConversation", response);

@@ -981,6 +981,7 @@ describe("Chat – Home handoff", () => {
 describe("Chat – collection selection", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    collectionsState.apiCollections = [];
     window.matchMedia = vi.fn().mockReturnValue({
       matches: false,
       addEventListener: vi.fn(),
@@ -1028,21 +1029,18 @@ describe("Chat – collection selection", () => {
       collectionsState.apiCollections = [{ id: "col-9", name: "Empty" }];
       const queryDatasets = vi.fn(answer);
       api.queryDatasets = queryDatasets;
-      try {
-        render(<StatefulChat initialCollectionId="col-9" />);
+      render(<StatefulChat initialCollectionId="col-9" />);
 
-        await waitFor(() =>
-          expect(screen.getByRole("status")).toHaveTextContent(/collection/i),
-        );
-        await act(async () => {
-          await new Promise((resolve) => setTimeout(resolve, 50));
-        });
-
-        expect(queryDatasets).toHaveBeenCalledTimes(1);
-        expect(screen.queryByText("Input locked")).toBeNull();
-      } finally {
-        collectionsState.apiCollections = [];
+      await waitFor(() =>
+        expect(screen.getByRole("status")).toHaveTextContent(/collection/i),
+      );
+      // A loop asks again on every render round; let several rounds settle.
+      for (let round = 0; round < 5; round += 1) {
+        await act(async () => {});
       }
+
+      expect(queryDatasets).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText("Input locked")).toBeNull();
     },
   );
 
@@ -1812,6 +1810,17 @@ describe("Chat – saves the selection before asking (D18)", () => {
 
     await send();
     await waitFor(() => expect(push).toHaveBeenCalledWith("/chat/conv-2"));
+
+    expect(saveSelection).not.toHaveBeenCalled();
+  });
+
+  it("not for a question without datasets in a new chat", async () => {
+    api.searchCrossDataset.mockResolvedValue({ result: [] });
+    const saveSelection = vi.fn().mockResolvedValue(true);
+    renderChat({ selectedDatasets: [], saveSelection });
+
+    await send("rainfall in Zurich");
+    await waitFor(() => expect(api.searchCrossDataset).toHaveBeenCalledOnce());
 
     expect(saveSelection).not.toHaveBeenCalled();
   });

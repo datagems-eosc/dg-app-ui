@@ -35,6 +35,35 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("useApi() conversation paths", () => {
+  const CRAFTED = "x?f=name#y";
+  const ENCODED = "/dg/gw/api/conversation/x%3Ff%3Dname%23y";
+
+  it("keeps the ID inside the path when reading a conversation", async () => {
+    const fetchMock = respond({ id: CRAFTED });
+    vi.stubGlobal("fetch", fetchMock);
+    const { result } = renderHook(() => useApi());
+
+    await result.current.getConversation(CRAFTED, "?f=id");
+
+    const url = new URL(String(fetchMock.mock.calls[0][0]));
+    expect(url.pathname).toBe(ENCODED);
+    expect(url.searchParams.getAll("f")).toEqual(["id"]);
+  });
+
+  it("keeps the ID inside the path when deleting a conversation", async () => {
+    const fetchMock = respond({});
+    vi.stubGlobal("fetch", fetchMock);
+    const { result } = renderHook(() => useApi());
+
+    await result.current.deleteConversation(CRAFTED);
+
+    const url = new URL(String(fetchMock.mock.calls[0][0]));
+    expect(url.pathname).toBe(ENCODED);
+    expect(url.search).toBe("");
+  });
+});
+
 describe("useApi().getConversationDatasetLinks", () => {
   it("keeps the conversation ID inside the path", async () => {
     const fetchMock = respond({ eTag: "tag-1", datasets: [] });
