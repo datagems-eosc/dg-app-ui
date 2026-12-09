@@ -97,13 +97,27 @@ describe("bindTables", () => {
   );
 
   it.each([
-    ["ANTI JOIN", " ON tmean.d = tmin.d"],
-    ["SEMI JOIN", " ON tmean.d = tmin.d"],
-    ["POSITIONAL JOIN", ""],
-  ])("inserts an alias before %s", (join, predicate) => {
-    const sql = `SELECT * FROM tmean ${join} tmin${predicate}`;
+    [
+      "ANTI JOIN tmin ON tmean.d = tmin.d",
+      "ANTI JOIN {{arg2}} AS tmin ON tmean.d = tmin.d",
+    ],
+    [
+      "SEMI JOIN tmin ON tmean.d = tmin.d",
+      "SEMI JOIN {{arg2}} AS tmin ON tmean.d = tmin.d",
+    ],
+    ["POSITIONAL JOIN tmin", "POSITIONAL JOIN {{arg2}} AS tmin"],
+    [
+      "ASOF JOIN tmin ON tmean.d >= tmin.d",
+      "ASOF JOIN {{arg2}} AS tmin ON tmean.d >= tmin.d",
+    ],
+    [
+      "QUALIFY row_number() OVER (ORDER BY tmean.d) = 1",
+      "QUALIFY row_number() OVER (ORDER BY tmean.d) = 1",
+    ],
+  ])("inserts an alias before %s", (suffix, boundSuffix) => {
+    const sql = `SELECT * FROM tmean ${suffix}`;
     expect(bindTables(sql, [TMEAN, TMIN], {}).request?.query).toBe(
-      `SELECT * FROM {{arg1}} AS tmean ${join} {{arg2}} AS tmin${predicate}`,
+      `SELECT * FROM {{arg1}} AS tmean ${boundSuffix}`,
     );
   });
 
@@ -223,6 +237,9 @@ describe("bindTables", () => {
   });
 
   it.each([
+    ["(SELECT * FROM tmean) PIVOT (max(d) FOR d IN (1))", "unsupported-source"],
+    ["tmean PIVOT (max(d) FOR d IN (1))", "unsupported-source"],
+    ["tmean UNPIVOT (v FOR k IN (d))", "unsupported-source"],
     ["@sta", "pending-mention"],
     ["generate_series(1, 2)", "unsupported-source"],
     ["generate_series(1, 2), @sta", "pending-mention"],

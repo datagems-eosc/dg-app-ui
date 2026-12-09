@@ -114,6 +114,10 @@ export const Disabled: Story = {
   },
 };
 
+export const Busy: Story = {
+  args: { busy: true, children: "Run query" },
+};
+
 export const AllVariants: Story = {
   render: () => (
     <div className="flex flex-col gap-4">

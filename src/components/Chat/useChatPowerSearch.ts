@@ -34,8 +34,22 @@ export function useChatPowerSearch({
     usePowerSearchAccess(powerSearchGateway, datasetIds, {
       enabled: powerSearchEnabled,
     });
+  const [lastGrantedPrincipal, setLastGrantedPrincipal] = useState<
+    string | null
+  >(null);
+  useEffect(() => {
+    if (!powerSearchEnabled || powerSearchAccess.status === "denied") {
+      setLastGrantedPrincipal(null);
+    } else if (powerSearchAccess.status === "granted") {
+      setLastGrantedPrincipal(sessionPrincipalId);
+    }
+  }, [powerSearchEnabled, powerSearchAccess.status, sessionPrincipalId]);
+  const showWhileChecking =
+    powerSearchAccess.status === "checking" &&
+    lastGrantedPrincipal === sessionPrincipalId;
   const expertMode =
-    powerSearchEnabled && powerSearchAccess.status === "granted"
+    powerSearchEnabled &&
+    (powerSearchAccess.status === "granted" || showWhileChecking)
       ? { checked: expertModePreferred, onChange: setExpertMode }
       : undefined;
   const powerSearch = useMemo(

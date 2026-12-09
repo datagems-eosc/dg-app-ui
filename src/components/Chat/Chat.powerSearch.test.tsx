@@ -1,14 +1,17 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { PowerSearchGateway } from "@/lib/powerSearch/gateway";
+import type {
+  AccessAnswer,
+  PowerSearchGateway,
+} from "@/lib/powerSearch/gateway";
 import Chat from "./Chat";
 
 let expertModeFlag = true;
 const router = { push: vi.fn(), replace: vi.fn() };
 const gateway = {
-  readGlobalAccess: vi.fn(async () => "granted" as const),
+  readGlobalAccess: vi.fn(async (): Promise<AccessAnswer> => "granted"),
   readDatasetAccess: vi.fn(),
   readTables: vi.fn(async () => ({ kind: "read" as const, tables: [] })),
   evaluate: vi.fn(),
@@ -18,6 +21,7 @@ const gateway = {
 
 const api = {
   hasToken: true,
+  queryDatasets: async () => ({ items: [] }),
   sessionPrincipalId: "user",
   powerSearchGateway: gateway,
 };
@@ -94,6 +98,23 @@ describe("Chat – Expert mode", () => {
     expect(toggle).toHaveAttribute("aria-pressed", "false");
     expect(screen.queryByRole("button", { name: /SQL query/ })).toBeNull();
     expect(window.localStorage.getItem("expertMode")).toBe("0");
+  });
+
+  it("keeps the toggle visible while a new selection is checked and hides it on refusal", async () => {
+    const view = render(chatWith(chatProps));
+    const toggle = await screen.findByRole("button", { name: "Expert mode" });
+    let finish!: (value: AccessAnswer) => void;
+    gateway.readGlobalAccess.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    gateway.readDatasetAccess.mockResolvedValueOnce("not-granted");
+    view.rerender(chatWith({ ...chatProps, selectedDatasets: ["era5"] }));
+    expect(toggle).toBeVisible();
+    await act(async () => finish("not-granted"));
+    expect(screen.queryByRole("button", { name: "Expert mode" })).toBeNull();
   });
 
   it("drops the open SQL draft when the signed-in user changes", async () => {

@@ -140,6 +140,7 @@ const FROM_END_WORDS = [
   "window",
   "fetch",
   "for",
+  "qualify",
 ];
 
 const CLAUSE_WORDS = new Set([
@@ -157,6 +158,9 @@ const CLAUSE_WORDS = new Set([
   "anti",
   "semi",
   "positional",
+  "asof",
+  "pivot",
+  "unpivot",
   "lateral",
   "select",
   "from",
@@ -212,7 +216,6 @@ function scanTables(sql: string) {
       hasAlias = true;
       i += 1;
     }
-    if (isWord(tokens[i], "tablesample")) unsupportedSource = true;
     refs.push({
       name: parts.map(namePart).join("."),
       choiceKey: parts
@@ -272,6 +275,13 @@ function scanTables(sql: string) {
       ) {
         scopes[scopes.length - 1] = "query";
       } else if (scopes.at(-1) === "from") {
+        if (
+          isWord(token, "pivot") ||
+          isWord(token, "unpivot") ||
+          isWord(token, "tablesample")
+        ) {
+          unsupportedSource = true;
+        }
         expectSource = isWord(token, "join") || isPunctuation(token, ",");
       }
     }
