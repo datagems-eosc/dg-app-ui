@@ -20,10 +20,11 @@ export const upstreamFailureBody = (
 });
 
 /*
- * Common error format (Gateway v2.0.0, `dg-feature-tracking#9`). Synthetic:
- * built from the Gateway's ErrorHandlingMiddleware and errors.json at tag
- * v2.0.0 until signed-in dev captures replace them. Null fields are omitted,
- * as the Gateway does.
+ * Common error format (Gateway v2.0.0, `dg-feature-tracking#9`). Shapes and
+ * texts match bodies captured from the dev Gateway on 2026-12-09 (400/102,
+ * 404/113, 424/104 with an in-dataset-discovery cause). Null fields are
+ * omitted, as the Gateway does. Dev repeats the top-level correlationId on each
+ * cause; the fixtures give causes their own id so tests can tell them apart.
  */
 
 export const GATEWAY_UPSTREAM_FAILED =

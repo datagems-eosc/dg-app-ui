@@ -189,13 +189,14 @@ describe("gatewayErrorFromResponse with the common error format", () => {
       404,
       commonErrorBody({
         code: 113,
-        message: "the requested item was not found",
+        message:
+          "Item 00000000-0000-4000-8000-000000000000 of type Dataset not found",
       }),
     );
 
     expect(error).toBeInstanceOf(GatewayError);
     expect(error.message).toBe(
-      "the requested item was not found Reference: 50c7a41b",
+      "Item 00000000-0000-4000-8000-000000000000 of type Dataset not found Reference: 50c7a41b",
     );
   });
 
