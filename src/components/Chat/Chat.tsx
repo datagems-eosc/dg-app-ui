@@ -416,30 +416,28 @@ export default function Chat({
     };
   }, [isTablet, showSelectedPanel, handleClosePanel]);
 
-  // Handle initial collection selection from URL parameter
+  // The address's collection is picked once per ID. A pick that selects
+  // nothing clears the collection, so picking again would loop.
+  const appliedInitialCollectionRef = useRef<string | null>(null);
   useEffect(() => {
     if (
-      initialCollectionId &&
-      (apiCollections.length > 0 || extraCollections.length > 0)
+      !initialCollectionId ||
+      appliedInitialCollectionRef.current === initialCollectionId
     ) {
-      // Find the collection by ID in API and extra collections
-      const allCollections = [...apiCollections, ...extraCollections];
-      const targetCollection = allCollections.find(
-        (collection) => collection.id === initialCollectionId,
-      );
-
-      // Always set the collection if it's different from current selection
-      if (
-        targetCollection &&
-        (!selectedCollection || selectedCollection.id !== targetCollection.id)
-      ) {
-        handleSelectCollection(targetCollection);
-      }
+      return;
+    }
+    const targetCollection = [...apiCollections, ...extraCollections].find(
+      (collection) => collection.id === initialCollectionId,
+    );
+    if (!targetCollection) return;
+    appliedInitialCollectionRef.current = initialCollectionId;
+    if (selectedCollection?.id !== targetCollection.id) {
+      handleSelectCollection(targetCollection);
     }
   }, [
     initialCollectionId,
     apiCollections,
-    extraCollections, // If no collection in URL but we have a selected collection, clear it
+    extraCollections,
     handleSelectCollection,
     selectedCollection,
   ]);
@@ -665,8 +663,9 @@ export default function Chat({
           setIsGeneratingAIResponse(false);
           return;
         }
-        // Step 1: an open conversation keeps the question (its selection can
-        // now be emptied in one click); otherwise create one.
+        // Step 1: an open conversation keeps the question and saves its now
+        // empty selection first (D18); otherwise create one.
+        if (conversationId) await saveBeforeAsking(conversationId, []);
         const conversationIdFromPersist =
           conversationId ??
           (await api.persistConversation({ name: text }, "?f=id&f=etag")).id;
@@ -784,6 +783,19 @@ export default function Chat({
           }
           return;
         } else {
+          // The Gateway already added the question to an open conversation.
+          if (conversationId) {
+            setMessages((prev) => [
+              ...prev,
+              {
+                id: Date.now().toString(),
+                type: "user",
+                content: text,
+                timestamp: new Date(),
+              },
+            ]);
+            setInputValue("");
+          }
           setError("No datasets found for your query.");
           setIsLoading(false);
           setIsGeneratingAIResponse(false);

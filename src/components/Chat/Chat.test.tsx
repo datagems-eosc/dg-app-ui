@@ -15,6 +15,9 @@ const picker = vi.hoisted(() => ({
   collection: { id: "col-7", name: "Weather" } as Record<string, unknown>,
 }));
 const router = { push, replace: vi.fn() };
+const collectionsState = vi.hoisted(() => ({
+  apiCollections: [] as Record<string, unknown>[],
+}));
 
 const api: Record<string, unknown> & {
   persistConversation: ReturnType<typeof vi.fn>;
@@ -42,7 +45,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/hooks/useApi", () => ({ useApi: () => apiProxy }));
 vi.mock("@/contexts/CollectionsContext", () => ({
   useCollections: () => ({
-    apiCollections: [],
+    apiCollections: collectionsState.apiCollections,
     collections: [],
     extraCollections: [],
     isLoading: false,
@@ -495,12 +498,16 @@ describe("Chat – a question without datasets in an open conversation", () => {
     api.searchCrossDataset.mockResolvedValue(crossDatasetResult);
   });
 
-  const askAfterDeselectAll = async (text: string) => {
+  const askAfterDeselectAll = async (
+    text: string,
+    props: Partial<React.ComponentProps<typeof Chat>> = {},
+  ) => {
     render(
       <StatefulChat
         selectedDatasets={["ds-1", "ds-2"]}
         conversationId="conv-1"
         initialMessages={history}
+        {...props}
       />,
     );
     await act(async () => {
@@ -529,6 +536,34 @@ describe("Chat – a question without datasets in an open conversation", () => {
       },
     });
     expect(push).not.toHaveBeenCalled();
+  });
+
+  it("saves the emptied selection before discovering", async () => {
+    const saveSelection = vi.fn().mockResolvedValue(true);
+    await askAfterDeselectAll("rainfall in Zurich", { saveSelection });
+
+    await waitFor(() => expect(api.searchCrossDataset).toHaveBeenCalledOnce());
+    expect(saveSelection).toHaveBeenCalledExactlyOnceWith("conv-1", []);
+    expect(saveSelection.mock.invocationCallOrder[0]).toBeLessThan(
+      api.searchCrossDataset.mock.invocationCallOrder[0],
+    );
+  });
+
+  it("still discovers when saving the emptied selection fails", async () => {
+    const saveSelection = vi.fn().mockRejectedValue(new Error("offline"));
+    await askAfterDeselectAll("rainfall in Zurich", { saveSelection });
+
+    await waitFor(() => expect(api.searchCrossDataset).toHaveBeenCalledOnce());
+  });
+
+  it("keeps the question in the thread when nothing is found", async () => {
+    api.searchCrossDataset.mockResolvedValue({ result: [] });
+    await askAfterDeselectAll("rainfall on Mars");
+
+    expect(await screen.findByText("rainfall on Mars")).toBeInTheDocument();
+    expect(
+      screen.getByText("No datasets found for your query."),
+    ).toBeInTheDocument();
   });
 
   it("adds the question and its proposal below the earlier messages", async () => {
@@ -983,6 +1018,33 @@ describe("Chat – collection selection", () => {
       expect(onSelectedDatasetsChange).toHaveBeenCalledWith(["ds-a", "ds-b"]),
     );
   });
+
+  it.each([
+    ["has no datasets to select", () => Promise.resolve({ items: [] })],
+    ["can't be read", () => Promise.reject(new Error("offline"))],
+  ])(
+    "asks once for the address's collection when it %s",
+    async (_case, answer) => {
+      collectionsState.apiCollections = [{ id: "col-9", name: "Empty" }];
+      const queryDatasets = vi.fn(answer);
+      api.queryDatasets = queryDatasets;
+      try {
+        render(<StatefulChat initialCollectionId="col-9" />);
+
+        await waitFor(() =>
+          expect(screen.getByRole("status")).toHaveTextContent(/collection/i),
+        );
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        });
+
+        expect(queryDatasets).toHaveBeenCalledTimes(1);
+        expect(screen.queryByText("Input locked")).toBeNull();
+      } finally {
+        collectionsState.apiCollections = [];
+      }
+    },
+  );
 
   it("says so when the collection has no datasets to select", async () => {
     api.queryDatasets = vi.fn().mockResolvedValue({ items: [], count: 0 });

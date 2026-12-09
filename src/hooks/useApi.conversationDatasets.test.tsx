@@ -36,6 +36,23 @@ afterEach(() => {
 });
 
 describe("useApi().getConversationDatasetLinks", () => {
+  it("keeps the conversation ID inside the path", async () => {
+    const fetchMock = respond({ eTag: "tag-1", datasets: [] });
+    vi.stubGlobal("fetch", fetchMock);
+    const { result } = renderHook(() => useApi());
+
+    await result.current.getConversationDatasetLinks("x?f=name#y");
+
+    const url = new URL(String(fetchMock.mock.calls[0][0]));
+    expect(url.pathname).toBe("/dg/gw/api/conversation/x%3Ff%3Dname%23y");
+    expect(url.searchParams.getAll("f")).toEqual([
+      "eTag",
+      "datasets.id",
+      "datasets.eTag",
+      "datasets.dataset.id",
+    ]);
+  });
+
   it("reads only the conversation's ETag and its dataset links", async () => {
     const fetchMock = respond({
       eTag: "tag-1",

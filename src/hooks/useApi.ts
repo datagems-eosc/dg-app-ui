@@ -1091,7 +1091,7 @@ export function useApi() {
   const getConversationDatasetLinks = useCallback(
     async (id: string): Promise<ConversationDatasetLinks> => {
       const response = await makeRequest(
-        `/conversation/${id}?f=eTag&f=datasets.id&f=datasets.eTag&f=datasets.dataset.id`,
+        `/conversation/${encodeURIComponent(id)}?f=eTag&f=datasets.id&f=datasets.eTag&f=datasets.dataset.id`,
         { method: "GET" },
       );
 

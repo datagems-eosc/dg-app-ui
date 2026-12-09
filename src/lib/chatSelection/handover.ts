@@ -5,7 +5,8 @@
  * Pages call `router.push(chatUrlForDatasets(selected))`; Chat reads the list
  * back with `readChatSelection(searchParams)`. The selection travels in the
  * Chat address (`/chat?datasets=<id>,<id>`), so it survives reload and
- * Back/Forward and needs no clean-up.
+ * Back/Forward. Longer lists go to this tab's storage for a day and are
+ * cleared on sign-out.
  *
  * Dataset IDs are GUIDs on the Gateway (`DatasetLookup.Ids`). Anything else is
  * dropped here, so a hand-edited address never sends a value that would fail
@@ -29,7 +30,9 @@ export const MAX_HANDOVER_DATASETS = 500;
 /** Stored long lists older than this read as empty and are pruned on write. */
 export const SELECTION_TTL_MS = 24 * 60 * 60 * 1000;
 
-const STORAGE_PREFIX = "dg.chatSelection.";
+/** Key prefix of the stored long lists. */
+export const HANDOVER_STORAGE_PREFIX = "dg.chatSelection.";
+const STORAGE_PREFIX = HANDOVER_STORAGE_PREFIX;
 
 /** The part of `URLSearchParams` / Next's `ReadonlyURLSearchParams` used here. */
 export interface SearchParamsLike {

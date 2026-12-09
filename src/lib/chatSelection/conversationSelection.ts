@@ -5,14 +5,14 @@
  * conversation reopens, so details → Back and reload keep what the user left.
  * It lives in `sessionStorage` (per tab, cleared with the tab) under
  * `chatSelection:<conversationId>`, tagged with the principal that wrote it.
- * The Gateway copy is saved only after an answer ({@link
- * saveConversationSelection}). Every storage access is guarded: blocked
- * storage reads as no entry and never throws.
+ * The Gateway copy is saved before each question in an existing
+ * conversation ({@link saveConversationSelection}). Every storage access is
+ * guarded: blocked storage reads as no entry and never throws.
  */
 
 import { GatewayError } from "@/lib/gatewayError";
 import { logWarn } from "@/lib/logger";
-import { normalizeIds } from "./handover";
+import { HANDOVER_STORAGE_PREFIX, normalizeIds } from "./handover";
 
 const PREFIX = "chatSelection:";
 const VERSION = 1;
@@ -100,7 +100,10 @@ export function clearConversationSelection(conversationId: string): void {
   }
 }
 
-/** Removes every conversation's entry, e.g. on sign-out. */
+/**
+ * Removes every conversation's entry and every handed-over list, e.g. on
+ * sign-out, so none reaches the next user of this tab.
+ */
 export function clearConversationSelections(): void {
   try {
     const target = storage();
@@ -108,7 +111,9 @@ export function clearConversationSelections(): void {
     const keys: string[] = [];
     for (let i = 0; i < target.length; i += 1) {
       const key = target.key(i);
-      if (key?.startsWith(PREFIX)) keys.push(key);
+      if (key?.startsWith(PREFIX) || key?.startsWith(HANDOVER_STORAGE_PREFIX)) {
+        keys.push(key);
+      }
     }
     for (const key of keys) target.removeItem(key);
   } catch {
