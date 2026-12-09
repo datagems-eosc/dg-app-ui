@@ -12,7 +12,7 @@ import {
   saveConversationSelection,
   storeConversationSelection,
 } from "@/lib/chatSelection/conversationSelection";
-import { loadGlobalPermissions } from "@/lib/chatSelection/globalPermissions";
+import { loadGlobalPermissionsOrThrow } from "@/lib/chatSelection/globalPermissions";
 import { dropNotice, REOPEN_FAILED_NOTICE } from "@/lib/chatSelection/resolve";
 import {
   keepSearchableStoredResults,
@@ -196,7 +196,7 @@ export function ChatPageContent({
             saved: datasetIds,
             messages: Array.isArray(data.messages) ? data.messages : [],
           },
-          await loadGlobalPermissions(api, api.sessionPrincipalId),
+          await loadGlobalPermissionsOrThrow(api, api.sessionPrincipalId),
         );
         if (!isCurrent()) return;
         const text = dropNotice("reopened", selection.dropped);

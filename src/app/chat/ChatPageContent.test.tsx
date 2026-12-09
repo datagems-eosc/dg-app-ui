@@ -1236,6 +1236,28 @@ describe("ChatPageContent – a conversation keeps its own selection (D18)", () 
     expect(lastChatProps().selectedDatasets).toEqual([]);
   });
 
+  it("treats a failed permission read as a failed check and saves nothing", async () => {
+    api.getPrincipalPermissions.mockRejectedValue(new Error("down"));
+    api.getConversation.mockResolvedValue({
+      datasets: [{ dataset: { id: NO_PERMISSIONS } }],
+      messages: [],
+    });
+    api.queryDatasets.mockResolvedValue({ items: [{ id: NO_PERMISSIONS }] });
+    render(<ChatPageContent />);
+
+    await waitFor(() =>
+      expect(lastChatProps().selectionNotice).toBe(REOPEN_FAILED_NOTICE),
+    );
+    expect(lastChatProps().selectedDatasets).toEqual([]);
+    let saved: boolean | undefined;
+    await act(async () => {
+      saved = await lastChatProps().saveSelection(CONV, []);
+    });
+    expect(saved).toBe(false);
+    expect(api.patchConversationDatasets).not.toHaveBeenCalled();
+    expect(stored()).toBeNull();
+  });
+
   it("shows no earlier conversation's notice once the next one's check fails", async () => {
     storeTab([BROWSE_ONLY]);
     const { rerender } = render(<ChatPageContent />);

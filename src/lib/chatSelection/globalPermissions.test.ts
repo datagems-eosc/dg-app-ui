@@ -1,7 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   forgetGlobalPermissions,
   loadGlobalPermissions,
+  loadGlobalPermissionsOrThrow,
 } from "./globalPermissions";
 
 const api = (impl: () => Promise<string[]>) => ({
@@ -9,6 +10,7 @@ const api = (impl: () => Promise<string[]>) => ({
 });
 
 beforeEach(() => forgetGlobalPermissions());
+afterEach(() => vi.useRealTimers());
 
 describe("loadGlobalPermissions", () => {
   it("asks once per principal however many callers ask", async () => {
@@ -46,6 +48,44 @@ describe("loadGlobalPermissions", () => {
   it("does not ask without a principal", async () => {
     const source = api(async () => ["SearchDataset"]);
     await expect(loadGlobalPermissions(source, null)).resolves.toBeNull();
+    expect(source.getPrincipalPermissions).not.toHaveBeenCalled();
+  });
+
+  it("asks again once the answer is more than a minute old", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const source = api(async () => ["SearchDataset"]);
+    await loadGlobalPermissions(source, "user-1");
+
+    vi.setSystemTime(Date.now() + 59_000);
+    await loadGlobalPermissions(source, "user-1");
+    expect(source.getPrincipalPermissions).toHaveBeenCalledOnce();
+
+    vi.setSystemTime(Date.now() + 2_000);
+    await loadGlobalPermissions(source, "user-1");
+    expect(source.getPrincipalPermissions).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("loadGlobalPermissionsOrThrow", () => {
+  it("rejects when the permissions cannot be read and asks again next time", async () => {
+    const source = api(async () => {
+      throw new Error("down");
+    });
+    await expect(
+      loadGlobalPermissionsOrThrow(source, "user-1"),
+    ).rejects.toThrow("down");
+
+    source.getPrincipalPermissions.mockResolvedValueOnce(["SearchDataset"]);
+    await expect(
+      loadGlobalPermissionsOrThrow(source, "user-1"),
+    ).resolves.toEqual(["SearchDataset"]);
+  });
+
+  it("resolves to null without a principal", async () => {
+    const source = api(async () => ["SearchDataset"]);
+    await expect(
+      loadGlobalPermissionsOrThrow(source, null),
+    ).resolves.toBeNull();
     expect(source.getPrincipalPermissions).not.toHaveBeenCalled();
   });
 });

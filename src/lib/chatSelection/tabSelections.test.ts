@@ -3,6 +3,7 @@ import {
   readConversationSelection,
   storeConversationSelection,
 } from "./conversationSelection";
+import { loadGlobalPermissions } from "./globalPermissions";
 import { chatUrlForDatasets, readChatSelection } from "./handover";
 import { clearTabSelections } from "./tabSelections";
 
@@ -33,6 +34,18 @@ describe("clearTabSelections", () => {
     expect(readChatSelection(queryOf(url), ME)).toEqual([]);
     expect(sessionStorage.length).toBe(1);
     expect(sessionStorage.getItem("lastConversationId")).toBe(CONV);
+  });
+
+  it("forgets the global permissions read for the signed-out user", async () => {
+    const source = {
+      getPrincipalPermissions: vi.fn(async () => ["SearchDataset"]),
+    };
+    await loadGlobalPermissions(source, ME);
+
+    clearTabSelections();
+    await loadGlobalPermissions(source, ME);
+
+    expect(source.getPrincipalPermissions).toHaveBeenCalledTimes(2);
   });
 
   it("never throws when storage is blocked", () => {
