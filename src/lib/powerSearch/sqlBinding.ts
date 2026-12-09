@@ -154,6 +154,9 @@ const CLAUSE_WORDS = new Set([
   "outer",
   "cross",
   "natural",
+  "anti",
+  "semi",
+  "positional",
   "lateral",
   "select",
   "from",
@@ -170,36 +173,10 @@ const isIdentifier = (token: Token | undefined) =>
 const namePart = (token: Token) =>
   token.kind === "quoted" ? token.value : token.value.toLowerCase();
 
-/** The names a leading WITH clause defines, which are not tables. */
-function withNames(tokens: Token[]): Set<string> {
-  const names = new Set<string>();
-  if (!isWord(tokens[0], "with")) return names;
-  let depth = 0;
-  let expectName = true;
-  for (let i = 1; i < tokens.length; i += 1) {
-    const token = tokens[i];
-    if (token.value === "(") depth += 1;
-    else if (token.value === ")") depth -= 1;
-    else if (depth === 0) {
-      if (isWord(token, "select")) break;
-      if (expectName && isWord(token, "recursive")) continue;
-      if (expectName && isIdentifier(token)) names.add(namePart(token));
-      expectName = token.value === ",";
-    }
-  }
-  return names;
-}
-
-/**
- * The tables a single SELECT reads, in order: each qualified name directly
- * after FROM (and after each comma of a FROM list) or JOIN, except names a
- * WITH clause defines. Strings and comments are skipped.
- */
 function scanTables(sql: string) {
   const tokens = tokenize(sql);
   const refs: TableReference[] = [];
   const mentions: Token[] = [];
-  const defined = withNames(tokens);
   let unsupportedSource = false;
 
   const readTable = (index: number): number => {
@@ -280,6 +257,13 @@ function scanTables(sql: string) {
       if (scopes.length > 1) scopes.pop();
     } else if (scopes.at(-1) !== "expression") {
       if (isWord(token, "from")) {
+        const beforeDistinct = isWord(tokens[i - 2], "not") ? i - 3 : i - 2;
+        if (
+          isWord(tokens[i - 1], "distinct") &&
+          isWord(tokens[beforeDistinct], "is")
+        ) {
+          continue;
+        }
         scopes[scopes.length - 1] = "from";
         expectSource = true;
       } else if (
@@ -293,7 +277,7 @@ function scanTables(sql: string) {
     }
   }
   return {
-    refs: refs.filter((ref) => !defined.has(ref.name)),
+    refs,
     mentions,
     unsupportedSource: unsupportedSource || expectSource,
   };
@@ -342,13 +326,16 @@ export type BindingRow = { id: string; selectedInEditor: boolean } & (
     }
 );
 
-export interface TableBinding {
-  rows: BindingRow[];
-  pendingMention: boolean;
-  unsupportedSource: boolean;
-  conflictingFile: boolean;
-  request: EvaluateRequest | null;
-}
+export type BindingBlocker =
+  | "pending-mention"
+  | "unsupported-source"
+  | "conflicting-file"
+  | "no-table";
+
+export type TableBinding = { rows: BindingRow[] } & (
+  | { blocker: BindingBlocker; request: null }
+  | { blocker: null; request: EvaluateRequest | null }
+);
 
 /**
  * Binds each table name in the SQL to one table of the selected datasets:
@@ -406,16 +393,14 @@ export function bindTables(
   });
 
   const rows = [...rowsById.values()];
-  const pendingMention = mentions.length > 0;
-  const unavailable = {
-    rows,
-    pendingMention,
-    unsupportedSource,
-    conflictingFile: false,
-    request: null,
-  };
-  if (pendingMention || unsupportedSource || rows.length === 0) {
-    return unavailable;
+  if (mentions.length > 0) {
+    return { rows, blocker: "pending-mention", request: null };
+  }
+  if (unsupportedSource) {
+    return { rows, blocker: "unsupported-source", request: null };
+  }
+  if (rows.length === 0) {
+    return { rows, blocker: "no-table", request: null };
   }
 
   // The Gateway adds only one SQL input edge per FileObjectId.
@@ -423,7 +408,7 @@ export function bindTables(
   let query = "";
   let cursor = 0;
   for (const { ref, table } of boundRefs) {
-    if (table === null) return unavailable;
+    if (table === null) return { rows, blocker: null, request: null };
     const fileId = table.fileObjectId.toLowerCase();
     const previous = argumentsByFile.get(fileId);
     if (
@@ -432,7 +417,7 @@ export function bindTables(
         previous.databaseConnectionId?.toLowerCase() !==
           table.databaseConnectionId?.toLowerCase())
     ) {
-      return { ...unavailable, conflictingFile: true };
+      return { rows, blocker: "conflicting-file", request: null };
     }
 
     const argName = previous?.argName ?? `arg${argumentsByFile.size + 1}`;
@@ -453,77 +438,41 @@ export function bindTables(
   query += sql.slice(cursor);
 
   return {
-    ...unavailable,
+    rows,
+    blocker: null,
     request: { query, arguments: [...argumentsByFile.values()] },
   };
 }
 
-export type LimitIssue =
-  | "not-select"
-  | "select-into"
-  | "several-statements"
-  | "with"
-  | "set-operation"
-  | "subquery";
+export type LimitWarning = "set-operation" | "subquery";
 
 function isPunctuation(token: Token | undefined, value: string): boolean {
   return token?.kind === "punct" && token.value === value;
 }
 
-function withSelect(tokens: Token[]): boolean {
-  let depth = 0;
-  let insideDefinition = false;
-  for (let index = 1; index < tokens.length; index += 1) {
-    const token = tokens[index];
-    if (isPunctuation(token, "(")) {
-      if (depth === 0) {
-        const previous = tokens[index - 1];
-        insideDefinition =
-          isWord(previous, "as") || isWord(previous, "materialized");
-        const first = tokens[index + 1];
-        if (
-          insideDefinition &&
-          ["insert", "update", "delete", "merge"].some((word) =>
-            isWord(first, word),
-          )
-        ) {
-          return false;
-        }
-      }
-      depth += 1;
-    } else if (isPunctuation(token, ")")) {
-      depth -= 1;
-      if (depth === 0 && insideDefinition) {
-        const next = tokens[index + 1];
-        if (!isPunctuation(next, ",")) return isWord(next, "select");
-      }
-    }
-  }
-  return false;
-}
-
-export function findLimitIssues(sql: string): LimitIssue[] {
+export function findLimitIssues(sql: string): {
+  blocked: boolean;
+  warnings: LimitWarning[];
+} {
   const tokens = tokenize(sql);
-  const issues = new Set<LimitIssue>();
+  const warnings = new Set<LimitWarning>();
   const first = tokens[0];
-  if (isWord(first, "with")) {
-    issues.add("with");
-    if (!withSelect(tokens)) issues.add("not-select");
-  } else if (first && !isWord(first, "select")) {
-    issues.add("not-select");
-  }
+  let blocked = first !== undefined && !isWord(first, "select");
 
   tokens.forEach((token, index) => {
-    if (isPunctuation(token, ";") && index < tokens.length - 1) {
-      issues.add("several-statements");
+    if (
+      isWord(token, "into") ||
+      (isWord(token, "with") && isPunctuation(tokens[index - 1], "(")) ||
+      (isPunctuation(token, ";") && index < tokens.length - 1)
+    ) {
+      blocked = true;
     }
-    if (isWord(token, "into")) issues.add("select-into");
     if (["union", "intersect", "except"].some((word) => isWord(token, word))) {
-      issues.add("set-operation");
+      warnings.add("set-operation");
     }
     if (isPunctuation(token, "(") && isWord(tokens[index + 1], "select")) {
-      issues.add("subquery");
+      warnings.add("subquery");
     }
   });
-  return [...issues];
+  return { blocked, warnings: [...warnings] };
 }

@@ -17,7 +17,6 @@ export function parseCsv(text: string): CsvTable {
     field = "";
   };
   const endRecord = () => {
-    if (i === recordStart) return;
     endField();
     records.push(record);
     record = [];
@@ -45,7 +44,7 @@ export function parseCsv(text: string): CsvTable {
     } else field += char;
     i += 1;
   }
-  endRecord();
+  if (i > recordStart) endRecord();
 
   const [columns = [], ...rows] = records;
   return { columns, rows };

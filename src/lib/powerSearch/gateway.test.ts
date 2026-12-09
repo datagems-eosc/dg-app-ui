@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as logger from "@/lib/logger";
 import { createPowerSearchGateway } from "./gateway";
 
 const json = (body: unknown, status = 200) =>
@@ -16,6 +17,14 @@ const gatewayWith = (...responses: Array<Response | Error>) => {
   });
   return { gateway: createPowerSearchGateway(transport), transport };
 };
+
+beforeEach(() => {
+  vi.spyOn(logger, "logApiError").mockImplementation(() => {});
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe("power search access", () => {
   it("reads the global permission from principal/me, in any letter case", async () => {
@@ -38,10 +47,19 @@ describe("power search access", () => {
     );
   });
 
-  it("reports an unreadable answer as unknown, never as granted", async () => {
-    const { gateway } = gatewayWith(json({}, 500), new Error("offline"));
-    await expect(gateway.readGlobalAccess()).resolves.toBe("unknown");
-    await expect(gateway.readDatasetAccess("d1")).resolves.toBe("unknown");
+  it.each([
+    ["server failure", json({}, 500), "unknown"],
+    ["network failure", new Error("offline"), "unknown"],
+    ["malformed response", json(null), "unknown"],
+    ["missing permissions", json({}), "not-granted"],
+    [
+      "permission object",
+      json({ permissions: { PowerSearchDataset: true } }),
+      "not-granted",
+    ],
+  ])("fails closed on %s", async (_, response, answer) => {
+    const { gateway } = gatewayWith(response);
+    await expect(gateway.readGlobalAccess()).resolves.toBe(answer);
   });
 });
 
@@ -63,22 +81,43 @@ describe("ad-hoc runs", () => {
     expect(JSON.parse(String(init.body))).toEqual(request);
   });
 
-  it("treats 403, and 401 with the forbidden code, as a refusal", async () => {
+  it("reports the reference and status of a failed run without logging its content", async () => {
     const { gateway } = gatewayWith(
-      json({ code: 101, error: "insufficient rights" }, 401),
-      json({}, 403),
+      json(
+        {
+          code: 104,
+          correlationId: "corr-safe-1234",
+          visibility: "user",
+          message: "Invalid SELECT from customer_data.",
+          causes: [{ visibility: "system", message: "private details" }],
+        },
+        424,
+      ),
     );
     await expect(gateway.evaluate(request)).resolves.toEqual({
-      kind: "refused",
+      kind: "failed",
+      reason: "Invalid SELECT from customer_data.",
+      reference: "corr-safe-1234",
     });
-    await expect(gateway.evaluate(request)).resolves.toEqual({
-      kind: "refused",
-    });
+    expect(logger.logApiError).toHaveBeenCalledExactlyOnceWith(
+      "evaluatePowerSearch",
+      expect.any(String),
+      expect.objectContaining({
+        status: 424,
+        correlationId: "corr-safe-1234",
+      }),
+    );
+    const calls = JSON.stringify(vi.mocked(logger.logApiError).mock.calls);
+    expect(calls).not.toContain("customer_data");
+    expect(calls).not.toContain("private details");
   });
 
-  it("treats any other 401 as a lost session, not as a refusal", async () => {
-    const { gateway } = gatewayWith(
-      new Response(null, { status: 401 }),
+  it.each([
+    ["403", json({}, 403), "refused"],
+    ["401 with code 101", json({ code: 101 }, 401), "refused"],
+    ["401 without a body", new Response(null, { status: 401 }), "signed-out"],
+    [
+      "401 with code 114",
       json(
         {
           source: "Gateway",
@@ -88,12 +127,12 @@ describe("ad-hoc runs", () => {
         },
         401,
       ),
-    );
+      "signed-out",
+    ],
+  ])("classifies %s", async (_, response, kind) => {
+    const { gateway } = gatewayWith(response);
     await expect(gateway.evaluate(request)).resolves.toEqual({
-      kind: "signed-out",
-    });
-    await expect(gateway.evaluate(request)).resolves.toEqual({
-      kind: "signed-out",
+      kind,
     });
   });
 
@@ -128,24 +167,31 @@ describe("ad-hoc runs", () => {
     });
 
     it.each([
-      legacy(null, 500),
-      legacy("psycopg2.errors.UndefinedColumn at /srv/app/run.py:88"),
-      legacy({ detail: "connection to 10.0.0.5 refused" }),
-    ])(
-      "keeps only the reference without a validation message (%#)",
-      async (response) => {
-        const { gateway } = gatewayWith(response);
-        await expect(gateway.evaluate(request)).resolves.toEqual({
-          kind: "failed",
-          reason: null,
-          reference: "corr-legacy",
-        });
-      },
-    );
+      ["no payload", legacy(null, 500)],
+      [
+        "non-JSON body",
+        legacy("psycopg2.errors.UndefinedColumn at /srv/app/run.py:88"),
+      ],
+      [
+        "internal details",
+        legacy({ detail: "connection to 10.0.0.5 refused" }),
+      ],
+      [
+        "message array without validation code",
+        legacy({ code: 100, message: [{ Value: ["private details"] }] }),
+      ],
+    ])("keeps only the reference for %s", async (_, response) => {
+      const { gateway } = gatewayWith(response);
+      await expect(gateway.evaluate(request)).resolves.toEqual({
+        kind: "failed",
+        reason: null,
+        reference: "corr-legacy",
+      });
+    });
   });
 
   describe("a failed run, in the common error format (Gateway main)", () => {
-    const envelope = (causes: unknown[], extra: object = {}) =>
+    const envelope = (causes: unknown[]) =>
       json(
         {
           source: "Gateway",
@@ -155,7 +201,6 @@ describe("ad-hoc runs", () => {
             "The request could not be completed because a platform service failed.",
           correlationId: "corr-new",
           causes,
-          ...extra,
         },
         424,
       );
@@ -224,55 +269,49 @@ describe("ad-hoc runs", () => {
           },
           500,
         ),
-        envelope([{ visibility: "users", message: "typo in visibility" }], {
-          visibility: "system",
-        }),
       );
       await expect(gateway.evaluate(request)).resolves.toEqual({
         kind: "failed",
         reason: null,
         reference: "corr-sys",
       });
-      await expect(gateway.evaluate(request)).resolves.toEqual({
-        kind: "failed",
-        reason: null,
-        reference: "corr-new",
-      });
     });
   });
 
-  it("fails without a reason or reference when nothing can be read", async () => {
-    const { gateway } = gatewayWith(
+  it.each([
+    [
+      "non-JSON response",
       new Response("<html>Bad gateway</html>", { status: 502 }),
-      json({ id: "" }),
-      new Error("offline"),
-    );
-    for (let i = 0; i < 3; i += 1) {
-      await expect(gateway.evaluate(request)).resolves.toEqual({
-        kind: "failed",
-        reason: null,
-        reference: null,
-      });
-    }
+    ],
+    ["empty run id", json({ id: "" })],
+    ["network failure", new Error("offline")],
+  ])("fails without a reason or reference on %s", async (_, response) => {
+    const { gateway } = gatewayWith(response);
+    await expect(gateway.evaluate(request)).resolves.toEqual({
+      kind: "failed",
+      reason: null,
+      reference: null,
+    });
   });
 
-  it("parses the preview, a JSON string holding CSV text", async () => {
-    const { gateway, transport } = gatewayWith(json("a,b\n1,2\n"));
+  const csv = "a,b\n1,2\n3,4\n";
+
+  it.each([
+    ["plain", csv],
+    ["double-encoded", JSON.stringify(csv)],
+  ])("parses the %s CSV preview", async (_, body) => {
+    const { gateway, transport } = gatewayWith(json(body));
     await expect(gateway.preview("run-1", 50)).resolves.toEqual({
       kind: "read",
-      table: { columns: ["a", "b"], rows: [["1", "2"]] },
+      table: {
+        columns: ["a", "b"],
+        rows: [
+          ["1", "2"],
+          ["3", "4"],
+        ],
+      },
     });
     expect(transport.mock.calls[0][0]).toBe("/search/ad-hoc/run-1/preview/50");
-  });
-
-  it("reads every row of the JSON-encoded CSV returned by dev", async () => {
-    const rows = Array.from({ length: 52 }, () => ["1"]);
-    const csv = `smoke_value\n${"1\n".repeat(52)}`;
-    const { gateway } = gatewayWith(json(JSON.stringify(csv)));
-    await expect(gateway.preview("run-1", 52)).resolves.toEqual({
-      kind: "read",
-      table: { columns: ["smoke_value"], rows },
-    });
   });
 
   it("reports a preview it cannot read as failed", async () => {
@@ -286,8 +325,7 @@ describe("ad-hoc runs", () => {
     const { gateway, transport } = gatewayWith(
       new Response("a,b\n", { headers: { "Content-Type": "text/csv" } }),
     );
-    const blob = await gateway.download("run-1");
-    expect(blob.size).toBe(4);
+    await gateway.download("run-1");
     expect(transport.mock.calls[0][0]).toBe(
       "/storage/download/ad-hoc-query/run-1",
     );

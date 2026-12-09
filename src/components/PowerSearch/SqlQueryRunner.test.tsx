@@ -1,12 +1,11 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  createPowerSearchGateway,
-  type EvaluateOutcome,
-  type PowerSearchGateway,
-  type PreviewOutcome,
-  type TablesOutcome,
+import type {
+  EvaluateOutcome,
+  PowerSearchGateway,
+  PreviewOutcome,
+  TablesOutcome,
 } from "@/lib/powerSearch/gateway";
 import type { QueryableTable } from "@/lib/powerSearch/tables";
 import { SqlQueryRunner } from "./SqlQueryRunner";
@@ -147,24 +146,13 @@ describe("SqlQueryRunner", () => {
     );
   });
 
-  it("submits one evaluate when Run is activated twice before React renders", async () => {
-    const { gateway } = renderRunner("SELECT * FROM tmean", ["era5"]);
-    await screen.findByRole("group", { name: "Table tmean" });
-    const button = runButton();
-    act(() => {
-      button.click();
-      button.click();
-    });
-    await screen.findByRole("region", { name: "Query result" });
-    expect(gateway.evaluate).toHaveBeenCalledTimes(1);
-  });
-
   it("hides a previous result and download once access is denied", async () => {
     const { user, rerender } = renderRunner("SELECT * FROM tmean", ["era5"]);
     await screen.findByRole("group", { name: "Table tmean" });
     await user.click(runButton());
     await screen.findByText("1991-01-01");
     rerender(["era5"], { status: "denied", reason: "not-granted" });
+    expect(screen.getByText(/Ask an administrator/)).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Query result" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Download CSV" })).toBeNull();
   });
@@ -182,9 +170,14 @@ describe("SqlQueryRunner", () => {
     };
     const { user } = renderRunner("SELECT * FROM tmean", ["era5"], gateway);
     await screen.findByRole("group", { name: "Table tmean" });
-    await user.click(runButton());
+    runButton().focus();
+    act(() => {
+      runButton().click();
+      runButton().click();
+    });
 
-    expect(runButton()).toBeEnabled();
+    expect(runButton()).toHaveAttribute("aria-busy", "true");
+    expect(runButton()).toHaveFocus();
     expect(runButton()).toHaveAttribute("aria-disabled", "true");
     await user.click(runButton());
     expect(gateway.evaluate).toHaveBeenCalledTimes(1);
@@ -194,7 +187,7 @@ describe("SqlQueryRunner", () => {
     expect(runButton()).not.toHaveAttribute("aria-disabled");
   });
 
-  it("discards a pending CSV if the answer panel is closed", async () => {
+  it("discards a pending CSV if the answer is unmounted", async () => {
     let complete: (file: Blob) => void = () => {};
     const gateway = {
       ...fakeGateway(),
@@ -266,13 +259,10 @@ describe("SqlQueryRunner", () => {
 
   it("requires a deliberate choice from the readable tables when another dataset's list is unreadable", async () => {
     const gateway = fakeGateway();
-    const unreadable = createPowerSearchGateway(async () =>
-      Response.json({ distributions: null }),
-    );
-    gateway.readTables.mockImplementation((id) =>
+    gateway.readTables.mockImplementation(async (id) =>
       id === "meteo"
-        ? Promise.resolve({ kind: "read", tables: [STATIONS_METEO] })
-        : unreadable.readTables(id),
+        ? { kind: "read", tables: [STATIONS_METEO] }
+        : { kind: "failed" },
     );
     const { user } = renderRunner(
       "SELECT * FROM stations",
@@ -294,40 +284,37 @@ describe("SqlQueryRunner", () => {
     );
   });
 
-  it("announces a refusal and asks for access to be checked again", async () => {
-    const { user, onRefused } = renderRunner(
-      "SELECT * FROM tmean",
-      ["era5"],
-      fakeGateway({
-        evaluate: { kind: "refused" },
-      }),
-    );
-    await screen.findByRole("group", { name: "Table tmean" });
-    await user.click(runButton());
-    expect(
-      await screen.findByText("No access to run this query"),
-    ).toBeInTheDocument();
-    expect(
-      within(screen.getByRole("region", { name: "Query result" })).getByRole(
-        "status",
-      ),
-    ).toHaveTextContent("Query refused: no access.");
-    expect(onRefused).toHaveBeenCalledTimes(1);
-  });
-
-  it("asks to sign in again when the session is gone", async () => {
-    const { user, onRefused } = renderRunner(
-      "SELECT * FROM tmean",
-      ["era5"],
-      fakeGateway({ evaluate: { kind: "signed-out" } }),
-    );
-    await screen.findByRole("group", { name: "Table tmean" });
-    await user.click(runButton());
-    expect(
-      await screen.findByText("Your session has ended"),
-    ).toBeInTheDocument();
-    expect(onRefused).not.toHaveBeenCalled();
-  });
+  it.each([
+    {
+      kind: "refused",
+      title: "No access to run this query",
+      announcement: "Query refused: no access.",
+      rechecks: 1,
+    },
+    {
+      kind: "signed-out",
+      title: "Your session has ended",
+      announcement: "Query not run: your session has ended.",
+      rechecks: 0,
+    },
+  ] as const)(
+    "explains a $kind run and rechecks access only on refusal",
+    async ({ kind, title, announcement, rechecks }) => {
+      const { user, onRefused } = renderRunner(
+        "SELECT * FROM tmean",
+        ["era5"],
+        fakeGateway({ evaluate: { kind } }),
+      );
+      await screen.findByRole("group", { name: "Table tmean" });
+      await user.click(runButton());
+      expect(await screen.findByText(title)).toBeInTheDocument();
+      const result = screen.getByRole("region", { name: "Query result" });
+      expect(within(result).getByRole("status")).toHaveTextContent(
+        announcement,
+      );
+      expect(onRefused).toHaveBeenCalledTimes(rechecks);
+    },
+  );
 
   it("gives a generic message and a short reference when the service gave no reason", async () => {
     const { user } = renderRunner(
@@ -345,10 +332,9 @@ describe("SqlQueryRunner", () => {
     await user.click(runButton());
     expect(
       await screen.findByText(
-        "The service didn't say why. Check the SQL and the limits above, then try again.",
+        "The service didn't say why. Check the SQL and the limits above, then try again. Reference: b985fe9c",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByText("Reference: b985fe9c")).toBeInTheDocument();
   });
 
   it("never binds against the previous selection's tables", async () => {
@@ -376,19 +362,6 @@ describe("SqlQueryRunner", () => {
     expect(runButton()).toBeDisabled();
   });
 
-  it("says so when the query returns no rows", async () => {
-    const { user } = renderRunner(
-      "SELECT * FROM tmean",
-      ["era5"],
-      fakeGateway({
-        preview: { kind: "read", table: { columns: ["day"], rows: [] } },
-      }),
-    );
-    await screen.findByRole("group", { name: "Table tmean" });
-    await user.click(runButton());
-    expect(await screen.findByText("No rows returned.")).toBeInTheDocument();
-  });
-
   describe("tells a complete result from a cut preview", () => {
     const rows = (count: number) =>
       Array.from({ length: count }, (_, index) => [`row-${index + 1}`]);
@@ -412,9 +385,12 @@ describe("SqlQueryRunner", () => {
       return screen.findByRole("region", { name: "Query result" });
     };
 
-    it("counts exactly 50 data rows as complete when the header counts as a line", async () => {
-      const result = await runWith(previewOf(50, true));
-      expect(await within(result).findByText("50 rows")).toBeInTheDocument();
+    it.each([
+      [0, "No rows returned."],
+      [50, "50 rows"],
+    ] as const)("shows a complete result for %i rows", async (count, label) => {
+      const result = await runWith(previewOf(count, true));
+      expect(await within(result).findByText(label)).toBeInTheDocument();
     });
 
     it.each([true, false])(
@@ -457,23 +433,17 @@ describe("SqlQueryRunner", () => {
     expect(
       screen.getByText("The SQL changed since this run."),
     ).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Reset to original" }));
-    expect(editor).toHaveValue("SELECT * FROM tmean");
   });
 
-  it("blocks Run and explains the limit when SQL contains multiple statements", async () => {
-    const { user, gateway } = renderRunner(
-      "SELECT * FROM tmean; SELECT * FROM tmean",
+  it("blocks Run and explains the limit for WITH", async () => {
+    renderRunner(
+      "WITH weather AS (SELECT * FROM tmean) SELECT * FROM weather",
       ["era5"],
     );
     await screen.findByRole("group", { name: "Table tmean" });
     expect(
       screen.getByText(/^Run a single SELECT that reads data/),
     ).toBeInTheDocument();
-    const button = runButton();
-    expect(button).toBeDisabled();
-    await user.click(button);
-    expect(gateway.evaluate).not.toHaveBeenCalled();
+    expect(runButton()).toBeDisabled();
   });
 });

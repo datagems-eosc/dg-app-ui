@@ -2,38 +2,31 @@
 
 import { ChevronDown } from "lucide-react";
 import { useEffect, useId, useState } from "react";
-import { useFeatureFlag } from "@/contexts/FeatureFlagsContext";
 import { cn } from "@/lib/utils";
 import { type PowerSearchValue, usePowerSearch } from "./PowerSearchContext";
 import { SqlQueryRunner } from "./SqlQueryRunner";
-import { useExpertModePreference } from "./useExpertModePreference";
 
 interface AnswerSqlPanelProps {
   sql: string;
 }
 
 export function AnswerSqlPanel(props: AnswerSqlPanelProps) {
-  const enabled = useFeatureFlag("expertMode");
   const powerSearch = usePowerSearch();
-  if (!enabled || powerSearch === null) return null;
-
-  return (
-    <PrincipalAnswerSqlPanel
-      key={powerSearch.principalId}
-      {...props}
-      powerSearch={powerSearch}
-    />
+  return powerSearch === null ? null : (
+    <PowerSearchDisclosure {...props} powerSearch={powerSearch} />
   );
 }
 
-function PrincipalAnswerSqlPanel({
+function PowerSearchDisclosure({
   sql,
   powerSearch,
 }: AnswerSqlPanelProps & {
   powerSearch: PowerSearchValue;
 }) {
-  const expertMode = useExpertModePreference();
-  const [expanded, setExpanded] = useState(false);
+  const [disclosure, setDisclosure] = useState<
+    "unopened" | "expanded" | "collapsed"
+  >("unopened");
+  const expanded = disclosure === "expanded";
   const bodyId = useId();
   const granted = powerSearch.access.status === "granted";
   // Once shown, the panel stays while access is read again or lost, so the
@@ -43,7 +36,7 @@ function PrincipalAnswerSqlPanel({
     if (granted) setShown(true);
   }, [granted]);
 
-  if (!expertMode || !(granted || shown)) {
+  if (!(granted || shown)) {
     return null;
   }
 
@@ -51,7 +44,7 @@ function PrincipalAnswerSqlPanel({
     <div className="mt-4 rounded-2xl border border-slate-350">
       <button
         type="button"
-        onClick={() => setExpanded((value) => !value)}
+        onClick={() => setDisclosure(expanded ? "collapsed" : "expanded")}
         aria-expanded={expanded}
         aria-controls={bodyId}
         className="flex w-full items-center justify-between gap-4 rounded-2xl bg-white px-4 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
@@ -65,11 +58,12 @@ function PrincipalAnswerSqlPanel({
           aria-hidden="true"
         />
       </button>
-      {expanded ? (
-        <div
-          id={bodyId}
-          className="rounded-b-2xl border-t border-slate-350 bg-slate-25 px-4 py-4"
-        >
+      <div
+        id={bodyId}
+        hidden={!expanded}
+        className="rounded-b-2xl border-t border-slate-350 bg-slate-75 px-4 py-4"
+      >
+        {disclosure !== "unopened" ? (
           <SqlQueryRunner
             sql={sql}
             datasetIds={powerSearch.datasetIds}
@@ -77,8 +71,8 @@ function PrincipalAnswerSqlPanel({
             access={powerSearch.access}
             onRefused={powerSearch.recheck}
           />
-        </div>
-      ) : null}
+        ) : null}
+      </div>
     </div>
   );
 }

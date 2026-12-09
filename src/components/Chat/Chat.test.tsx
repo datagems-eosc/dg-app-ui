@@ -17,7 +17,6 @@ const api: Record<string, unknown> & {
   searchInDataExplore: ReturnType<typeof vi.fn>;
 } = {
   hasToken: true,
-  powerSearch: { principalId: null, gateway: null },
   persistConversation: vi.fn(),
   searchCrossDataset: vi.fn(),
   searchInDataExplore: vi.fn(),

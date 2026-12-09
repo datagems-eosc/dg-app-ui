@@ -27,7 +27,6 @@ const ERA5_CONNECTION = "e5c00000-0000-4000-8000-0000000000c1";
 export const FILES = {
   tmean: "e5f00000-0000-4000-8000-000000000001",
   tmin: "e5f00000-0000-4000-8000-000000000002",
-  tmax: "e5f00000-0000-4000-8000-000000000003",
   arpavStations: "a1f00000-0000-4000-8000-000000000001",
   arpavObservations: "a1f00000-0000-4000-8000-000000000002",
   arpavReadme: "a1f00000-0000-4000-8000-000000000003",
@@ -64,7 +63,6 @@ export const PROPERTIES = {
       },
       table(FILES.tmean, "tmean"),
       table(FILES.tmin, "tmin"),
-      table(FILES.tmax, "tmax"),
     ],
   },
   [ARPAV.id]: {
@@ -90,37 +88,12 @@ export const PROPERTIES = {
   },
 };
 
-export const ACCOUNTS = {
-  power: {
-    key: "power",
-    label: "Power user (grant on each dataset)",
-    id: "11111111-1111-4111-8111-111111111111",
-    name: "Zoe Power",
-    email: "power.user@synthetic.invalid",
-    token: "synthetic-token-power",
-    globalPermissions: ["BrowseDataset"],
-    powerDatasets: [ERA5.id, ARPAV.id, ADIGE.id],
-  },
-  admin: {
-    key: "admin",
-    label: "Administrator (global permission)",
-    id: "22222222-2222-4222-8222-222222222222",
-    name: "Ada Admin",
-    email: "admin@synthetic.invalid",
-    token: "synthetic-token-admin",
-    globalPermissions: ["BrowseDataset", "PowerSearchDataset"],
-    powerDatasets: [],
-  },
-  plain: {
-    key: "plain",
-    label: "User without power search",
-    id: "33333333-3333-4333-8333-333333333333",
-    name: "Pat Plain",
-    email: "plain.user@synthetic.invalid",
-    token: "synthetic-token-plain",
-    globalPermissions: ["BrowseDataset"],
-    powerDatasets: [],
-  },
+export const ACCOUNT = {
+  id: "11111111-1111-4111-8111-111111111111",
+  name: "Zoe Power",
+  email: "power.user@synthetic.invalid",
+  token: "synthetic-token-power",
+  globalPermissions: ["BrowseDataset"],
 };
 
 export const CONVERSATION_ID = "c0c0c0c0-1111-4222-8333-444455556666";
@@ -144,12 +117,12 @@ const isoDay = (offset) =>
   new Date(Date.UTC(1991, 0, 1 + offset)).toISOString().slice(0, 10);
 
 /** Deterministic temperatures, about right for the Veneto in January 1991. */
-export function gridRows(days = 31, offset = 0) {
+function gridRows(days) {
   const rows = [];
   for (let day = 1; day <= days; day += 1) {
     GRID.forEach(([lat, lon], index) => {
       const wave = Math.sin((day + index * 3) / 4);
-      const mean = 2.4 + offset + wave * 2.1 - (lat - 45.4) * 4 + index * 0.3;
+      const mean = 2.4 + wave * 2.1 - (lat - 45.4) * 4 + index * 0.3;
       const min = mean - 4.2 - Math.cos(day / 3) * 1.1;
       rows.push([
         isoDay(day - 1),
@@ -163,8 +136,7 @@ export function gridRows(days = 31, offset = 0) {
   return rows;
 }
 
-/** Rows when the SQL has no LIMIT: enough to need the download. */
-export const UNLIMITED_ROWS = 5000;
+const UNLIMITED_ROWS = 120;
 
 const OBSERVATION_COLUMNS = [
   "station_id",
@@ -215,7 +187,6 @@ const STATIONS = [
 /** The CSV a run returns, shaped by what the query reads and its LIMIT. */
 export function resultCsv(query, args) {
   const reads = (file) => args.some((arg) => arg.fileObjectId === file);
-  const year = /'(\d{4})-\d{2}-\d{2}'/.exec(query)?.[1];
   const limitMatch = /\blimit\s+(\d+)/i.exec(query);
   const limit = limitMatch ? Number(limitMatch[1]) : UNLIMITED_ROWS;
   const header = (columns) => `${columns.join(",")}\n`;
@@ -225,10 +196,6 @@ export function resultCsv(query, args) {
       .map((row) => `${row.join(",")}\n`)
       .join("");
 
-  if (year && Number(year) < 1950) {
-    // ERA5-Land starts in 1950: a valid query with no rows.
-    return header(["date", "lat", "lon", "t2m_mean", "t2m_min"]);
-  }
   if (reads(FILES.arpavObservations)) return observationsCsv(limit);
   if (reads(FILES.arpavStations) || reads(FILES.adigeStations)) {
     const source = reads(FILES.adigeStations) ? "Adige" : "ARPAV";
@@ -237,42 +204,8 @@ export function resultCsv(query, args) {
       body(STATIONS.map((row) => [...row, source]))
     );
   }
-  if (reads(FILES.tmax)) {
-    const rows = gridRows(20, 24).map((row) => [
-      row[0].replace("-01-", "-07-"),
-      row[1],
-      row[2],
-      (Number(row[3]) + 6).toFixed(2),
-    ]);
-    return header(["date", "lat", "lon", "t2m_max"]) + body(rows);
-  }
   return (
     header(["date", "lat", "lon", "t2m_mean", "t2m_min"]) +
     body(gridRows(Math.ceil(limit / 4)))
   );
 }
-
-/** A failed run in the common error format (Gateway `main`). */
-export const FAILURE_BODY = {
-  source: "Gateway",
-  code: 104,
-  visibility: "user",
-  message:
-    "The request could not be completed because a platform service failed.",
-  correlationId: "7f3c2a91-5d4e-4b8a-9c1f-2e6d0a8b4c11",
-  causes: [
-    {
-      statusCode: 400,
-      source: "dg-task-orchestrator",
-      code: "QUERY_FAILED",
-      visibility: "system",
-      message: "psycopg error at /srv/orchestrator/run.py:88",
-    },
-    {
-      source: "dg-task-orchestrator",
-      code: "UNKNOWN_COLUMN",
-      visibility: "user",
-      message: "Column tmean.t2m_avg does not exist.",
-    },
-  ],
-};

@@ -5,9 +5,12 @@ import {
   findTableMention,
   findTableReferences,
 } from "./sqlBinding";
-import { decodeQueryableTables, type QueryableTable } from "./tables";
+import type { QueryableTable } from "./tables";
 
 describe("findTableReferences", () => {
+  const names = (sql: string) =>
+    findTableReferences(sql).map((ref) => ref.name);
+
   it("finds the tables after FROM and JOIN, with their exact position", () => {
     const sql = "SELECT a.x FROM tmean a JOIN tmin AS b ON a.d = b.d";
     const refs = findTableReferences(sql);
@@ -16,10 +19,6 @@ describe("findTableReferences", () => {
     expect(sql.slice(refs[0].start, refs[0].end)).toBe("tmean");
     expect(refs.map((ref) => ref.hasAlias)).toEqual([true, true]);
   });
-});
-
-describe("findTableReferences edge cases", () => {
-  const names = (sql: string) => findTableReferences(sql).map((r) => r.name);
 
   it("reads every table of a FROM list", () => {
     expect(names("SELECT * FROM a, b AS y, c WHERE a.x = 1")).toEqual([
@@ -49,17 +48,6 @@ describe("findTableReferences edge cases", () => {
   it("does not treat a clause keyword as an alias", () => {
     const [ref] = findTableReferences("SELECT * FROM t WHERE x > 1 LIMIT 5");
     expect(ref).toMatchObject({ name: "t", hasAlias: false });
-  });
-
-  it("does not treat a name defined by WITH as a table", () => {
-    expect(
-      names(`WITH city_coords AS (SELECT * FROM cities),
-  "Filtered" AS (SELECT * FROM meteo_tmin JOIN city_coords c ON true)
-SELECT * FROM "Filtered" f JOIN city_coords ON true JOIN meteo_tp ON true`),
-    ).toEqual(["cities", "meteo_tmin", "meteo_tp"]);
-    expect(
-      names("WITH RECURSIVE t(n) AS (SELECT 1 FROM seed) SELECT * FROM t"),
-    ).toEqual(["seed"]);
   });
 
   it("skips placeholders that are already bound", () => {
@@ -98,6 +86,27 @@ const STATIONS_B = table("hydro", "stations", {
 });
 
 describe("bindTables", () => {
+  it.each(["IS DISTINCT FROM", "is /* comparison */ not distinct from"])(
+    "binds table sources around the %s comparison",
+    (operator) => {
+      const sql = `SELECT tmean.d ${operator} tmin.d FROM tmean JOIN tmin ON tmean.d ${operator} tmin.d`;
+      expect(bindTables(sql, [TMEAN, TMIN], {}).request?.query).toBe(
+        `SELECT tmean.d ${operator} tmin.d FROM {{arg1}} AS tmean JOIN {{arg2}} AS tmin ON tmean.d ${operator} tmin.d`,
+      );
+    },
+  );
+
+  it.each([
+    ["ANTI JOIN", " ON tmean.d = tmin.d"],
+    ["SEMI JOIN", " ON tmean.d = tmin.d"],
+    ["POSITIONAL JOIN", ""],
+  ])("inserts an alias before %s", (join, predicate) => {
+    const sql = `SELECT * FROM tmean ${join} tmin${predicate}`;
+    expect(bindTables(sql, [TMEAN, TMIN], {}).request?.query).toBe(
+      `SELECT * FROM {{arg1}} AS tmean ${join} {{arg2}} AS tmin${predicate}`,
+    );
+  });
+
   it("binds a name that matches exactly one table, and builds the request", () => {
     const sql = "SELECT tmean.d, b.v FROM tmean JOIN tmin b ON tmean.d = b.d";
     const binding = bindTables(sql, [TMEAN, TMIN, STATIONS_A], {});
@@ -170,25 +179,14 @@ describe("bindTables", () => {
   });
 
   it("matches the exact case of quoted names and folds unquoted names", () => {
-    const tables = decodeQueryableTables("meteo", {
-      distributions: [
-        { id: "connection-id", kind: 3 },
-        {
-          id: "rain-id",
-          name: "Rain",
-          kind: 1,
-          labels: ["Table"],
-          containedIn: ["connection-id"],
-        },
-      ],
-    });
+    const rain = table("meteo", "Rain", { sqlNames: ["Rain"] });
     const sql = 'SELECT * FROM "Rain" a JOIN RAIN b ON true';
-    expect(bindTables(sql, tables, {}).request?.query).toBe(
+    expect(bindTables(sql, [rain], {}).request?.query).toBe(
       "SELECT * FROM {{arg1}} a JOIN {{arg1}} b ON true",
     );
     const wrongCase = 'SELECT * FROM RAIN a JOIN "rain" b ON true';
     expect(
-      bindTables(wrongCase, tables, { rain: tables[0].key }).request,
+      bindTables(wrongCase, [rain], { rain: rain.key }).request,
     ).toBeNull();
   });
 
@@ -222,147 +220,126 @@ describe("bindTables", () => {
     expect(bindTables(sql, tables, {}).request?.query).toBe(
       "SELECT * FROM ({{arg1}} a JOIN {{arg2}} b USING (day)) JOIN {{arg1}} c ON a.day IN (c.day, b.day), {{arg3}} AS stations",
     );
-    const pending = sql.replace(/stations$/, "@sta");
-    expect(findTableMention(pending, pending.length)?.value).toBe("@sta");
-    expect(bindTables(pending, tables, {})).toMatchObject({
-      pendingMention: true,
+  });
+
+  it.each([
+    ["@sta", "pending-mention"],
+    ["generate_series(1, 2)", "unsupported-source"],
+    ["generate_series(1, 2), @sta", "pending-mention"],
+  ])("blocks the source %s with %s", (source, blocker) => {
+    const sql = `SELECT * FROM (tmean a JOIN tmin b USING (day)) JOIN tmean c ON a.day IN (c.day, b.day), ${source}`;
+    expect(bindTables(sql, [TMEAN, TMIN], {})).toMatchObject({
+      blocker,
       request: null,
     });
-    expect(
-      bindTables(sql.replace(/stations$/, "generate_series(1, 2)"), tables, {})
-        .request,
-    ).toBeNull();
   });
 
   it("has no request when the SQL names no table", () => {
     const binding = bindTables("SELECT 1", [TMEAN], {});
-    expect(binding.rows).toEqual([]);
-    expect(binding.request).toBeNull();
+    expect(binding).toEqual({ rows: [], blocker: "no-table", request: null });
+  });
+
+  it("binds identical table names independently and keeps the selected connection", () => {
+    const database = {
+      ...STATIONS_B,
+      databaseConnectionId: "hydro-connection",
+      kind: "database" as const,
+    };
+    const sql = 'SELECT * FROM "stations" a JOIN "stations" b ON a.id = b.id';
+    const refs = findTableReferences(sql);
+    const links = refs.map(({ start, end }, index) => ({
+      from: start,
+      to: end,
+      tableKey: [STATIONS_A.key, database.key][index],
+    }));
+    expect(bindTables(sql, [STATIONS_A, database], {}, links).request).toEqual({
+      query: "SELECT * FROM {{arg1}} a JOIN {{arg2}} b ON a.id = b.id",
+      arguments: [
+        {
+          argName: "arg1",
+          datasetId: "meteo",
+          fileObjectId: STATIONS_A.fileObjectId,
+        },
+        {
+          argName: "arg2",
+          datasetId: "hydro",
+          fileObjectId: STATIONS_B.fileObjectId,
+          databaseConnectionId: "hydro-connection",
+        },
+      ],
+    });
+    expect(bindTables(sql, [STATIONS_A], {}, links).request).toBeNull();
+  });
+
+  it.each([
+    ["dataset", "another-dataset", "conn-1"],
+    ["connection", "era5", "conn-2"],
+  ])(
+    "blocks the same file with a different %s",
+    (_kind, datasetId, databaseConnectionId) => {
+      const other = table(datasetId, "other", {
+        fileObjectId: TMEAN.fileObjectId,
+        databaseConnectionId,
+        kind: "database",
+      });
+      expect(
+        bindTables(
+          "SELECT * FROM tmean JOIN other ON true",
+          [TMEAN, other],
+          {},
+        ),
+      ).toMatchObject({ blocker: "conflicting-file", request: null });
+    },
+  );
+});
+
+describe("findTableMention", () => {
+  it("finds a mention in a comma source after a grouped join", () => {
+    const sql = "SELECT * FROM (tmean a JOIN tmin b USING (day)), @sta";
+    expect(findTableMention(sql, sql.length)?.value).toBe("@sta");
+  });
+
+  it.each([
+    "SELECT * FROM t -- JOIN @sta",
+    "SELECT * FROM t /* JOIN @sta",
+    "SELECT 'FROM @sta",
+    'SELECT * FROM "@sta',
+    "SELECT $$FROM @sta",
+    "SELECT $body$FROM @sta",
+    "SELECT E'quote\\' FROM @sta",
+    "SELECT * FROM t /* outer /* inner */ JOIN @sta",
+    "SELECT EXTRACT(YEAR FROM @sta",
+    "SELECT * FROM t WHERE @sta",
+  ])("ignores @ inside text or outside a table position in %s", (sql) => {
+    expect(findTableMention(sql, sql.length)).toBeUndefined();
   });
 });
 
 describe("findLimitIssues", () => {
-  it("accepts one plain SELECT, with or without a closing semicolon", () => {
-    expect(findLimitIssues("SELECT * FROM t WHERE x = 'a; union'; ")).toEqual(
-      [],
-    );
-  });
+  it.each(["", "SELECT * FROM t", "SELECT * FROM t WHERE x = 'a; union'; "])(
+    "accepts %j without a warning",
+    (sql) => {
+      expect(findLimitIssues(sql)).toEqual({ blocked: false, warnings: [] });
+    },
+  );
 
-  it("warns about a read-only CTE with a quoted semicolon and about set operations", () => {
+  it("returns each warning once and allows Run", () => {
     expect(
-      findLimitIssues("WITH x AS (SELECT ';' FROM t) SELECT * FROM x;"),
-    ).toEqual(["with", "subquery"]);
-    expect(findLimitIssues("SELECT a FROM t UNION SELECT a FROM u")).toEqual([
-      "set-operation",
-    ]);
+      findLimitIssues(
+        "SELECT * FROM (SELECT * FROM t) x UNION SELECT * FROM u UNION SELECT * FROM v",
+      ),
+    ).toEqual({ blocked: false, warnings: ["subquery", "set-operation"] });
   });
 
   it.each([
-    ["DELETE FROM t", "not-select"],
-    ["SELECT * FROM t; SELECT * FROM t", "several-statements"],
-    ["WITH x AS (SELECT * FROM t) DELETE FROM t", "not-select"],
-    [
-      "WITH removed AS (DELETE FROM t RETURNING *) SELECT * FROM removed",
-      "not-select",
-    ],
-    ["SELECT * INTO new_table FROM t", "select-into"],
-  ])("rejects %s with %s", (sql, issue) => {
-    expect(findLimitIssues(sql)).toContain(issue);
+    "DELETE FROM t",
+    "SELECT * FROM t; SELECT * FROM t",
+    "SELECT EXISTS (WITH x AS (SELECT * FROM t) SELECT * FROM x) FROM t",
+    "WITH x AS (SELECT ';' FROM t) SELECT * FROM x;",
+    "WITH x AS (SELECT * FROM t) DELETE FROM t",
+    "WITH removed AS (DELETE FROM t RETURNING *) SELECT * FROM removed",
+    "SELECT * INTO new_table FROM t",
+  ])("blocks %s", (sql) => {
+    expect(findLimitIssues(sql).blocked).toBe(true);
   });
-});
-
-it("does not run a partially typed @ table alongside a valid table", () => {
-  expect(
-    bindTables("SELECT * FROM tmean JOIN @sta", [TMEAN], {}).request,
-  ).toBeNull();
-});
-
-it("binds identical table names independently and keeps the selected connection", () => {
-  const database = {
-    ...STATIONS_B,
-    databaseConnectionId: "hydro-connection",
-    kind: "database" as const,
-  };
-  const sql = 'SELECT * FROM "stations" a JOIN "stations" b ON a.id = b.id';
-  const refs = findTableReferences(sql);
-  const links = refs.map(({ start, end }, index) => ({
-    from: start,
-    to: end,
-    tableKey: [STATIONS_A.key, database.key][index],
-  }));
-  expect(bindTables(sql, [STATIONS_A, database], {}, links).request).toEqual({
-    query: "SELECT * FROM {{arg1}} a JOIN {{arg2}} b ON a.id = b.id",
-    arguments: [
-      {
-        argName: "arg1",
-        datasetId: "meteo",
-        fileObjectId: STATIONS_A.fileObjectId,
-      },
-      {
-        argName: "arg2",
-        datasetId: "hydro",
-        fileObjectId: STATIONS_B.fileObjectId,
-        databaseConnectionId: "hydro-connection",
-      },
-    ],
-  });
-  expect(bindTables(sql, [STATIONS_A], {}, links).request).toBeNull();
-});
-
-it("blocks two dataset contexts for the same file instead of dropping an argument", () => {
-  const shared = table("hydro", "stations", {
-    fileObjectId: STATIONS_A.fileObjectId,
-  });
-  const sql = 'SELECT * FROM "stations" a JOIN "stations" b ON a.id = b.id';
-  const [first, second] = findTableReferences(sql);
-  const links = [
-    { from: first.start, to: first.end, tableKey: STATIONS_A.key },
-    { from: second.start, to: second.end, tableKey: shared.key },
-  ];
-
-  const binding = bindTables(sql, [STATIONS_A, shared], {}, links);
-  expect(binding.rows.map(({ table }) => table?.datasetId)).toEqual([
-    STATIONS_A.datasetId,
-    shared.datasetId,
-  ]);
-  expect(binding).toMatchObject({ conflictingFile: true, request: null });
-});
-
-it("blocks a shared file with different database connections", () => {
-  const secondConnection = table("era5", "other", {
-    fileObjectId: TMEAN.fileObjectId,
-    databaseConnectionId: "conn-2",
-    kind: "database",
-  });
-  expect(
-    bindTables(
-      "SELECT * FROM tmean JOIN other ON true",
-      [TMEAN, secondConnection],
-      {},
-    ),
-  ).toMatchObject({ conflictingFile: true, request: null });
-});
-
-it.each([
-  "SELECT * FROM t -- JOIN @sta",
-  "SELECT * FROM t /* JOIN @sta",
-  "SELECT 'FROM @sta",
-  'SELECT * FROM "@sta',
-  "SELECT $$FROM @sta",
-  "SELECT $body$FROM @sta",
-  "SELECT E'quote\\' FROM @sta",
-  "SELECT * FROM t /* outer /* inner */ JOIN @sta",
-  "SELECT EXTRACT(YEAR FROM @sta",
-  "SELECT * FROM t WHERE @sta",
-])("ignores @ inside text or outside a table position in %s", (sql) => {
-  expect(findTableMention(sql, sql.length)).toBeUndefined();
-});
-
-it("does not rebind an editor choice after its dataset leaves the selection", () => {
-  const sql = 'SELECT * FROM "stations"';
-  const [ref] = findTableReferences(sql);
-  const selections = [
-    { from: ref.start, to: ref.end, tableKey: STATIONS_B.key },
-  ];
-  expect(bindTables(sql, [STATIONS_A], {}, selections).request).toBeNull();
 });

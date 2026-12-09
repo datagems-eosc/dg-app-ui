@@ -8,11 +8,10 @@ import {
   syntaxHighlighting,
 } from "@codemirror/language";
 import { Compartment, EditorState, Prec, Transaction } from "@codemirror/state";
-import { EditorView, keymap, placeholder } from "@codemirror/view";
+import { EditorView, keymap } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import { useEffect, useRef } from "react";
 import type { SqlTableSelection } from "@/lib/powerSearch/sqlBinding";
-import { cn } from "@/lib/utils";
 import {
   clearTableSelections,
   type SqlTableOption,
@@ -28,10 +27,7 @@ export interface SqlEditorProps {
   onChange: (value: string, selections?: readonly SqlTableSelection[]) => void;
   /** Ctrl+Enter (Cmd+Enter on macOS). */
   onSubmit?: () => void;
-  readOnly?: boolean;
-  placeholder?: string;
   describedBy?: string;
-  className?: string;
   tableOptions?: readonly SqlTableOption[];
   resetVersion?: number;
 }
@@ -76,7 +72,6 @@ const theme = EditorView.theme({
   },
   ".cm-content": { minHeight: "7rem", padding: "0.5rem 0" },
   ".cm-line": { padding: "0 0.75rem" },
-  ".cm-placeholder": { color: "var(--color-slate-400)" },
   "&.cm-focused .cm-matchingBracket": {
     backgroundColor: "var(--color-blue-100)",
     outline: "1px solid var(--color-blue-300)",
@@ -122,25 +117,11 @@ const theme = EditorView.theme({
   },
 });
 
-const configurable = ({
-  label,
-  readOnly,
-  emptyText,
-  describedBy,
-}: {
-  label: string;
-  readOnly: boolean;
-  emptyText?: string;
-  describedBy?: string;
-}) => [
-  EditorState.readOnly.of(readOnly),
-  placeholder(emptyText ?? ""),
+const accessibleNameAndDescription = (label: string, describedBy?: string) =>
   EditorView.contentAttributes.of({
     "aria-label": label,
-    ...(readOnly ? { "aria-readonly": "true" } : {}),
     ...(describedBy ? { "aria-describedby": describedBy } : {}),
-  }),
-];
+  });
 
 /**
  * SQL editor on CodeMirror. Tab leaves the editor rather than indenting, so
@@ -151,10 +132,7 @@ export default function CodeMirrorSqlEditor({
   value,
   onChange,
   onSubmit,
-  readOnly = false,
-  placeholder: emptyText,
   describedBy,
-  className,
   tableOptions = NO_TABLES,
   resetVersion,
 }: SqlEditorProps) {
@@ -201,9 +179,7 @@ export default function CodeMirrorSqlEditor({
             autocorrect: "off",
             autocapitalize: "off",
           }),
-          settings.current.of(
-            configurable({ label, readOnly, emptyText, describedBy }),
-          ),
+          settings.current.of(accessibleNameAndDescription(label, describedBy)),
           autocompleteSettings.current.of(sqlTableAutocomplete(tableOptions)),
           EditorView.updateListener.of((update) => {
             if (update.transactions.some((tr) => tr.isUserEvent("reset.value")))
@@ -247,10 +223,10 @@ export default function CodeMirrorSqlEditor({
   useEffect(() => {
     view.current?.dispatch({
       effects: settings.current.reconfigure(
-        configurable({ label, readOnly, emptyText, describedBy }),
+        accessibleNameAndDescription(label, describedBy),
       ),
     });
-  }, [label, readOnly, emptyText, describedBy]);
+  }, [label, describedBy]);
 
   useEffect(() => {
     view.current?.dispatch({
@@ -263,11 +239,7 @@ export default function CodeMirrorSqlEditor({
   return (
     <div
       ref={host}
-      className={cn(
-        "w-full overflow-hidden rounded-lg border font-mono border-slate-200 bg-white focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500",
-        readOnly && "bg-slate-50",
-        className,
-      )}
+      className="w-full overflow-hidden rounded-lg border font-mono border-slate-200 bg-white focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500"
     />
   );
 }

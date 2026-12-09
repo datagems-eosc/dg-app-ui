@@ -18,25 +18,14 @@ describe("parseCsv", () => {
     expect(parseCsv("a,b\n")).toEqual({ columns: ["a", "b"], rows: [] });
   });
 
-  it("skips blank lines, such as a doubled trailing line break", () => {
-    expect(parseCsv("a,b\n\n")).toEqual({ columns: ["a", "b"], rows: [] });
-    expect(parseCsv("a,b\n1,2\n\n3,4\n")).toEqual({
-      columns: ["a", "b"],
-      rows: [
-        ["1", "2"],
-        ["3", "4"],
-      ],
-    });
-  });
-
   it("returns no columns for empty text", () => {
     expect(parseCsv("")).toEqual({ columns: [], rows: [] });
   });
 
-  it("preserves empty quoted rows, including at EOF, around a blank line", () => {
-    expect(parseCsv('note\r\n""\r\n\r\n""')).toEqual({
-      columns: ["note"],
-      rows: [[""], [""]],
+  it("preserves an empty single-column row and a quoted empty value at EOF", () => {
+    expect(parseCsv('name\r\nAthens\r\n\r\nPatras\r\n""')).toEqual({
+      columns: ["name"],
+      rows: [["Athens"], [""], ["Patras"], [""]],
     });
   });
 });

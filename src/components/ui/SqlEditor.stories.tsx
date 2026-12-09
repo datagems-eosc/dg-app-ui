@@ -32,11 +32,7 @@ LIMIT 50`,
 };
 
 export const Empty: Story = {
-  args: { value: "", placeholder: "SELECT … FROM …" },
-};
-
-export const ReadOnly: Story = {
-  args: { value: "SELECT * FROM tmean LIMIT 10", readOnly: true },
+  args: { value: "" },
 };
 
 /** Long lines wrap instead of scrolling sideways on narrow screens. */

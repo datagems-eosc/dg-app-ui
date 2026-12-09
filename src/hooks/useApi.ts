@@ -1904,10 +1904,7 @@ export function useApi() {
     sessionPrincipalId: authAvailability === "available" ? principalId : null,
     datasetOnboarding,
     datasetPermissions,
-    powerSearch: {
-      gateway: powerSearchGateway,
-      principalId: authAvailability === "available" ? principalId : null,
-    },
+    powerSearchGateway,
     classifyIntent,
     queryDatasets,
     queryCollections,

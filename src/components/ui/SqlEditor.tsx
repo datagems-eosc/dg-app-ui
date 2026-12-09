@@ -1,7 +1,6 @@
 "use client";
 
 import { lazy, Suspense } from "react";
-import { cn } from "@/lib/utils";
 import type { SqlEditorProps } from "./CodeMirrorSqlEditor";
 
 export type { SqlEditorProps } from "./CodeMirrorSqlEditor";
@@ -18,10 +17,7 @@ export function SqlEditor(props: SqlEditorProps) {
       fallback={
         <pre
           aria-busy="true"
-          className={cn(
-            "min-h-28 w-full overflow-hidden whitespace-pre-wrap break-words rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-sm/6 text-slate-500",
-            props.className,
-          )}
+          className="min-h-28 w-full overflow-hidden whitespace-pre-wrap break-words rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-sm/6 text-slate-500"
         >
           {props.value}
         </pre>

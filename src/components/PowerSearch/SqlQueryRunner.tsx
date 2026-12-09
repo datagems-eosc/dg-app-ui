@@ -9,14 +9,16 @@ import { Select } from "@/components/ui/Select";
 import { SqlEditor } from "@/components/ui/SqlEditor";
 import { WorkingStatus } from "@/components/ui/WorkingStatus";
 import { saveOriginalFile } from "@/lib/fileDownload";
+import { withReference } from "@/lib/gatewayError";
 import type { CsvTable } from "@/lib/powerSearch/csv";
 import type { PowerSearchGateway } from "@/lib/powerSearch/gateway";
 import {
+  type BindingBlocker,
   type BindingRow,
   bindTables,
   findLimitIssues,
   findTableReferences,
-  type LimitIssue,
+  type LimitWarning,
   type SqlTableSelection,
 } from "@/lib/powerSearch/sqlBinding";
 import type { QueryableTable } from "@/lib/powerSearch/tables";
@@ -31,10 +33,18 @@ const PREVIEW_ROWS = 50;
  */
 const PREVIEW_LINES = PREVIEW_ROWS + 2;
 
-const LIMIT_TEXT: Partial<Record<LimitIssue, string>> = {
-  with: "uses WITH",
+const LIMIT_TEXT: Record<LimitWarning, string> = {
   "set-operation": "uses UNION, INTERSECT or EXCEPT",
   subquery: "has a subquery",
+};
+
+const BINDING_BLOCKER_TEXT: Record<BindingBlocker, string> = {
+  "pending-mention": "Finish choosing a table in the SQL.",
+  "unsupported-source":
+    "Use table names in FROM and JOIN, or type @ to choose a table.",
+  "conflicting-file":
+    "This query uses the same table from different sources. Use one dataset and connection for that table.",
+  "no-table": "No table found in the SQL.",
 };
 
 type TablesState =
@@ -135,31 +145,6 @@ const rowCount = (preview: Preview) =>
   preview.cut
     ? `First ${PREVIEW_ROWS} rows`
     : `${preview.table.rows.length} ${preview.table.rows.length === 1 ? "row" : "rows"}`;
-
-/** What a screen reader hears when a run ends; the table itself is not read out. */
-function outcomeAnnouncement(run: Run): string {
-  switch (run.status) {
-    case "refused":
-      return "Query refused: no access.";
-    case "signed-out":
-      return "Query not run: your session has ended.";
-    case "failed":
-      return "Query failed.";
-    case "ran":
-      if (run.preview === "loading") return "";
-      if (run.preview === "failed") {
-        return "Query ran: the preview didn't load.";
-      }
-      if (run.preview.table.rows.length === 0) {
-        return "Query ran: no rows returned.";
-      }
-      return run.preview.cut
-        ? `Query ran: first ${PREVIEW_ROWS} rows shown.`
-        : `Query ran: ${rowCount(run.preview)}.`;
-    default:
-      return "";
-  }
-}
 
 const bindingProblem = (row: BindingRow) =>
   row.status === "ambiguous"
@@ -264,13 +249,11 @@ function RunResult({
     </Button>
   );
 
-  return (
-    <div className="space-y-3">
-      {outdated ? (
-        <InlineNotice tone="caution" title="The SQL changed since this run." />
-      ) : null}
-
-      {run.status === "running" ? (
+  let announcement = "";
+  let content;
+  switch (run.status) {
+    case "running":
+      content = (
         <WorkingStatus
           messages={[
             "Running the query",
@@ -279,83 +262,93 @@ function RunResult({
           repeat={false}
           elapsed
         />
-      ) : null}
-
-      {run.status === "refused" ? (
+      );
+      break;
+    case "refused":
+      announcement = "Query refused: no access.";
+      content = (
         <Notice
           tone="problem"
           title="No access to run this query"
-          body="Ask a dataset manager for power-search access to these datasets."
+          body="Ask an administrator for power-search access to these datasets."
           wrap="words"
         />
-      ) : null}
-
-      {run.status === "signed-out" ? (
+      );
+      break;
+    case "signed-out":
+      announcement = "Query not run: your session has ended.";
+      content = (
         <Notice
           tone="problem"
           title="Your session has ended"
           body="Sign in again, then run the query."
           wrap="words"
         />
-      ) : null}
-
-      {run.status === "failed" ? (
+      );
+      break;
+    case "failed":
+      announcement = "Query failed.";
+      content = (
         <Notice
           tone="problem"
           title="The query didn't run"
-          body={
-            <>
-              <p>
-                {run.reason ??
-                  "The service didn't say why. Check the SQL and the limits above, then try again."}
-              </p>
-              {run.reference ? (
-                <p className="text-descriptions-12-regular">
-                  Reference: {run.reference.slice(0, 8)}
-                </p>
-              ) : null}
-            </>
-          }
+          body={withReference(
+            run.reason ??
+              "The service didn't say why. Check the SQL and the limits above, then try again.",
+            run.reference,
+          )}
         />
-      ) : null}
-
-      {run.status === "ran" && run.preview === "loading" ? (
-        <InlineNotice tone="neutral" active title="Loading the preview…" />
-      ) : null}
-
-      {run.status === "ran" && run.preview === "failed" ? (
-        <Notice
-          tone="caution"
-          title="The query ran, but the preview didn't load"
-          actions={downloadButton}
-        />
-      ) : null}
-
-      {run.status === "ran" &&
-      typeof run.preview === "object" &&
-      run.preview.table.rows.length === 0 ? (
-        <Notice tone="neutral" title="No rows returned." />
-      ) : null}
-
-      {run.status === "ran" &&
-      typeof run.preview === "object" &&
-      run.preview.table.rows.length > 0 ? (
-        <div>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-body-14-regular text-gray-650">
-              {rowCount(run.preview)}
-            </p>
-            {downloadButton}
+      );
+      break;
+    case "ran":
+      if (run.preview === "loading") {
+        content = (
+          <InlineNotice tone="neutral" active title="Loading the preview…" />
+        );
+      } else if (run.preview === "failed") {
+        announcement = "Query ran: the preview didn't load.";
+        content = (
+          <Notice
+            tone="caution"
+            title="The query ran, but the preview didn't load"
+            actions={downloadButton}
+          />
+        );
+      } else if (run.preview.table.rows.length === 0) {
+        announcement = "Query ran: no rows returned.";
+        content = <Notice tone="neutral" title="No rows returned." />;
+      } else {
+        const count = rowCount(run.preview);
+        announcement = run.preview.cut
+          ? `Query ran: first ${PREVIEW_ROWS} rows shown.`
+          : `Query ran: ${count}.`;
+        content = (
+          <div>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-body-14-regular text-gray-650">{count}</p>
+              {downloadButton}
+            </div>
+            <div className="-mt-1">
+              <DataTable tableData={toTableData(run.preview.table)} verbatim />
+            </div>
           </div>
-          <div className="-mt-1">
-            <DataTable tableData={toTableData(run.preview.table)} verbatim />
-          </div>
-        </div>
-      ) : null}
+        );
+      }
+      break;
+  }
 
-      {downloadState === "failed" ? (
+  return (
+    <div className="space-y-3">
+      <p role="status" className="sr-only">
+        {announcement}
+      </p>
+      {outdated && (
+        <InlineNotice tone="caution" title="The SQL changed since this run." />
+      )}
+      {content}
+      {downloadState === "failed" && (
         <InlineNotice tone="problem" title="Download failed." />
-      ) : null}
+      )}
     </div>
   );
 }
@@ -376,7 +369,7 @@ const ACCESS_LOST: Record<
 > = {
   "not-granted": {
     title: "No power-search access to these datasets",
-    body: "Running SQL needs power-search access on every dataset it reads. Ask a dataset manager, then check again.",
+    body: "Running SQL needs power-search access on every dataset it reads. Ask an administrator, then check again.",
   },
   unreadable: {
     title: "Couldn't check your access",
@@ -419,10 +412,7 @@ export function SqlQueryRunner({
   const tableOptions = useMemo(
     () =>
       tables.map((table) => {
-        const name =
-          table.kind === "csv"
-            ? table.name.replace(/\.csv$/i, "") || table.name
-            : table.name;
+        const name = table.sqlNames.at(-1) ?? table.name;
         return {
           label: table.name,
           datasetName: table.datasetName,
@@ -451,15 +441,9 @@ export function SqlQueryRunner({
     [draft, tables, choices, selections, failedCount],
   );
   const signature = JSON.stringify([draft, binding.request]);
-  const limitIssues = useMemo(() => findLimitIssues(draft), [draft]);
-  const unsupportedSql = limitIssues.some(
-    (issue) =>
-      issue === "not-select" ||
-      issue === "several-statements" ||
-      issue === "select-into",
-  );
+  const { blocked, warnings } = useMemo(() => findLimitIssues(draft), [draft]);
   const request =
-    access.status === "granted" && !unsupportedSql ? binding.request : null;
+    access.status === "granted" && !blocked ? binding.request : null;
   const running =
     run.status === "running" ||
     (run.status === "ran" && run.preview === "loading");
@@ -527,17 +511,9 @@ export function SqlQueryRunner({
 
   const noDatasets = datasetIds.length === 0;
   const blockedReason =
-    tablesState.status === "loading" || noDatasets
-      ? null
-      : binding.pendingMention
-        ? "Finish choosing a table in the SQL."
-        : binding.unsupportedSource
-          ? "Use table names in FROM and JOIN, or type @ to choose a table."
-          : binding.conflictingFile
-            ? "This query uses the same table from different sources. Use one dataset and connection for that table."
-            : binding.rows.length === 0
-              ? "No table found in the SQL."
-              : null;
+    tablesState.status === "read" && !noDatasets && binding.blocker
+      ? BINDING_BLOCKER_TEXT[binding.blocker]
+      : null;
 
   if (access.status === "denied") {
     const lost = ACCESS_LOST[access.reason];
@@ -590,15 +566,15 @@ export function SqlQueryRunner({
         />
         <div className="flex items-start justify-between gap-3">
           <div id={`${editorId}-limits`} className="min-w-0">
-            {unsupportedSql ? (
+            {blocked ? (
               <InlineNotice
                 tone="caution"
-                title="Run a single SELECT that reads data. Remove any statements that change data or create tables."
+                title="Run a single SELECT that reads data. Start with SELECT and omit WITH and INTO."
               />
-            ) : limitIssues.length > 0 ? (
+            ) : warnings.length > 0 ? (
               <InlineNotice
                 tone="caution"
-                title={`This query may not run: it ${limitIssues.map((issue) => LIMIT_TEXT[issue]).join(", ")}.`}
+                title={`This query may not run: it ${warnings.map((warning) => LIMIT_TEXT[warning]).join(", ")}.`}
               />
             ) : (
               <p className="text-descriptions-12-regular text-gray-650">
@@ -681,8 +657,7 @@ export function SqlQueryRunner({
           size="md"
           onClick={start}
           disabled={request === null}
-          aria-disabled={running || undefined}
-          className="aria-disabled:cursor-not-allowed aria-disabled:border-slate-75 aria-disabled:bg-slate-75 aria-disabled:!text-slate-450 aria-disabled:shadow-none aria-disabled:hover:bg-slate-75"
+          busy={running}
           aria-describedby={run.status === "idle" ? undefined : resultId}
         >
           Run query
@@ -706,9 +681,6 @@ export function SqlQueryRunner({
               Not saved to the conversation
             </p>
           </div>
-          <p role="status" className="sr-only">
-            {outcomeAnnouncement(run)}
-          </p>
           <RunResult
             run={run}
             outdated={run.status !== "running" && run.signature !== signature}

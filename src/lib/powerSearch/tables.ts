@@ -1,3 +1,5 @@
+import { asRecord, asString } from "@/lib/gatewayError";
+
 /**
  * A table a power user can bind a SQL name to: a CSV file or a database table
  * of a selected dataset, read from `GET /dataset/{id}/properties`
@@ -11,7 +13,7 @@ export interface QueryableTable {
   fileObjectId: string;
   name: string;
   kind: "csv" | "database";
-  /** Case-preserving names that SQL may use for this table. */
+  /** Case-preserving SQL names, ending with the preferred name for insertion. */
   sqlNames: string[];
   /** Required by the Gateway for a database table until DMM adds it at runtime. */
   databaseConnectionId?: string;
@@ -19,23 +21,6 @@ export interface QueryableTable {
 
 const FILE_OBJECT = 1;
 const DATABASE_CONNECTION = 3;
-
-type Distribution = {
-  id?: unknown;
-  kind?: unknown;
-  labels?: unknown;
-  name?: unknown;
-  encodingFormat?: unknown;
-  containedIn?: unknown;
-};
-
-const text = (value: unknown) =>
-  typeof value === "string" && value.trim() !== "" ? value.trim() : null;
-
-const record = (value: unknown): Record<string, unknown> | null =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
 
 const strings = (value: unknown): string[] =>
   Array.isArray(value)
@@ -48,26 +33,26 @@ export function decodeQueryableTables(
   datasetId: string,
   body: unknown,
 ): QueryableTable[] {
-  const properties = record(body);
+  const properties = asRecord(body);
   const distributions = properties?.distributions;
   if (!Array.isArray(distributions)) return [];
 
-  const items = distributions.map(
-    (item) => (record(item) ?? {}) as Distribution,
-  );
+  const items = distributions.map(asRecord).filter((item) => item !== null);
   const connections = new Set(
     items
       .filter((item) => item.kind === DATABASE_CONNECTION)
-      .map((item) => text(item.id))
-      .filter((id): id is string => id !== null),
+      .map((item) => asString(item.id)?.trim())
+      .filter((id) => id !== undefined),
   );
   const datasetName =
-    text(record(properties?.dataset)?.name) ?? "Selected dataset";
+    asString(asRecord(properties?.dataset)?.name)?.trim() ?? "Selected dataset";
 
   return items.flatMap((item): QueryableTable[] => {
-    const id = text(item.id);
-    const name = text(item.name);
-    if (item.kind !== FILE_OBJECT || id === null || name === null) return [];
+    const id = asString(item.id)?.trim();
+    const name = asString(item.name)?.trim();
+    if (item.kind !== FILE_OBJECT || id === undefined || name === undefined) {
+      return [];
+    }
     const base = {
       key: `${datasetId}/${id}`,
       datasetId,
@@ -76,7 +61,7 @@ export function decodeQueryableTables(
       name,
     };
 
-    if (text(item.encodingFormat)?.toLowerCase() === "text/csv") {
+    if (asString(item.encodingFormat)?.trim().toLowerCase() === "text/csv") {
       return [
         {
           ...base,

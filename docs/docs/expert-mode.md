@@ -15,7 +15,7 @@ Access is read again when the selection changes and after the Gateway refuses a 
 
 ## Editing
 
-The SQL opens in a code editor (`src/components/ui/SqlEditor.tsx`, CodeMirror 6 with SQL highlighting, undo and bracket matching). Its code loads only when a panel opens; until then the SQL shows as plain text. Tab leaves the editor rather than indenting, Ctrl+Enter (Cmd+Enter on macOS) runs the query when **Run query** is enabled, and **Reset to original** puts the generated SQL back.
+The SQL opens in a code editor (`src/components/ui/SqlEditor.tsx`, CodeMirror 6 with SQL highlighting, undo and bracket matching). Its code loads only when a panel opens; until then the SQL shows as plain text. Tab leaves the editor rather than indenting, Ctrl+Enter (Cmd+Enter on macOS) runs the query when **Run query** is enabled, and **Reset to original** puts the generated SQL back. Closing and reopening the SQL panel preserves edits, table choices and the latest result.
 
 ## Binding tables
 
@@ -38,7 +38,7 @@ Quoted table names must match the source’s capitalization. Unquoted names are 
 
 ## Limits
 
-Run one `SELECT` on CSV files and database tables. The editor blocks statements that clearly fall outside this scope, including multiple statements and `SELECT INTO`. It warns about more complex reads such as subqueries, `WITH` and `UNION`, which the service may reject depending on the sources. The service and its source credentials control execution and source access. The Gateway applies a 600-second HTTP client timeout in its default configuration. A timeout does not confirm that execution stopped.
+Run one `SELECT` on CSV files and database tables. The editor blocks statements that clearly fall outside this scope, including multiple statements, `WITH` and `SELECT INTO`. It warns about more complex reads such as subqueries and `UNION`, which the service may reject depending on the sources. The service and its source credentials control execution and source access. The Gateway applies a 600-second HTTP client timeout in its default configuration. A timeout does not confirm that execution stopped.
 
 ## Code
 

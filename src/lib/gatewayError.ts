@@ -65,7 +65,7 @@ const NO_RESPONSE: GatewayErrorDetails = {
 
 const IN_DATA_EXPLORATION = "InDataExploration";
 
-const asRecord = (value: unknown): Record<string, unknown> | null =>
+export const asRecord = (value: unknown): Record<string, unknown> | null =>
   value !== null && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : null;
@@ -73,7 +73,7 @@ const asRecord = (value: unknown): Record<string, unknown> | null =>
 const asNumber = (value: unknown): number | null =>
   typeof value === "number" && Number.isFinite(value) ? value : null;
 
-const asString = (value: unknown): string | null =>
+export const asString = (value: unknown): string | null =>
   typeof value === "string" && value.trim() !== "" ? value : null;
 
 /**
@@ -82,7 +82,7 @@ const asString = (value: unknown): string | null =>
  * The Gateway forwards it as a JSON string. Only the `Value` texts are read;
  * the body's own `error` ("validation error") is not user copy.
  */
-const readServiceMessage = (payload: unknown): string | null => {
+export const readServiceMessage = (payload: unknown): string | null => {
   let body: unknown = payload;
   if (typeof payload === "string") {
     try {

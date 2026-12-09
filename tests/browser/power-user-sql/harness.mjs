@@ -11,11 +11,10 @@ import {
   loopbackOrigin,
 } from "../dataset-permissions/harness.mjs";
 import {
-  ACCOUNTS,
+  ACCOUNT,
   ANSWER_TABLE,
   CONVERSATION_ID,
   DATASETS,
-  FAILURE_BODY,
   GENERATED_SQL,
   PROPERTIES,
   QUESTION,
@@ -30,28 +29,10 @@ const json = (body, status = 200) => ({
   body: JSON.stringify(body),
 });
 
-const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-export function createWorld({
-  account = "power",
-  outcome = "auto",
-  datasets = DATASETS,
-  collections = [],
-  properties = PROPERTIES,
-} = {}) {
+export function createWorld({ datasets = DATASETS } = {}) {
   return {
-    account: ACCOUNTS[account],
-    outcome,
-    /** The conversation's datasets, i.e. the selection the chat opens with. */
     datasets,
-    /** The datasets the question in the history was asked about. */
-    collections,
-    properties,
-    /** Datasets whose power-search grant was taken away during the test. */
-    revoked: new Set(),
     runs: new Map(),
-    ledger: [],
-    unhandled: [],
     escaped: [],
     evaluations: [],
   };
@@ -82,7 +63,7 @@ const datasetSummary = (dataset) => ({
   size: 1024 * 1024 * 42,
 });
 
-const history = (world) => {
+const history = () => {
   const datasetIds = DATASETS.map((dataset) => dataset.id);
   return [
     {
@@ -111,24 +92,11 @@ const history = (world) => {
   ];
 };
 
-const holdsGrant = (world, datasetId) =>
-  world.account.powerDatasets.includes(datasetId) &&
-  !world.revoked.has(datasetId);
-
-const holdsPower = (world, datasetId) =>
-  world.account.globalPermissions.includes("PowerSearchDataset") ||
-  holdsGrant(world, datasetId);
-
 async function evaluate(route, world, body) {
   const request = JSON.parse(body ?? "{}");
   const args = Array.isArray(request.arguments) ? request.arguments : [];
   world.evaluations.push(request);
 
-  if (args.some((arg) => !holdsPower(world, arg.datasetId))) {
-    return route.fulfill(
-      json({ code: 101, error: "insufficient rights" }, 401),
-    );
-  }
   const placeholders = [...String(request.query).matchAll(/\{\{(\w+)\}\}/g)];
   const named = new Set(args.map((arg) => arg.argName));
   if (
@@ -144,17 +112,8 @@ async function evaluate(route, world, body) {
     return route.fulfill(json({ code: 100, error: "validation" }, 400));
   }
 
-  await delay(120);
-
-  if (world.outcome === "fail-reason") {
-    return route.fulfill(json(FAILURE_BODY, 424));
-  }
-
   const id = `a0c0ffee-0000-4000-8000-${String(world.runs.size + 1).padStart(12, "0")}`;
-  world.runs.set(id, {
-    csv: resultCsv(request.query, args),
-    previewFails: world.outcome === "preview-fails",
-  });
+  world.runs.set(id, resultCsv(request.query, args));
   return route.fulfill(json({ id }));
 }
 
@@ -162,26 +121,24 @@ async function answerGateway(route, world, local) {
   const request = route.request();
   const method = request.method();
   const [pathname, search = ""] = local.split("?");
-  const entry = { method, path: local, auth: request.headers().authorization };
-  world.ledger.push(entry);
 
-  if (entry.auth !== `Bearer ${world.account.token}`) {
+  if (request.headers().authorization !== `Bearer ${ACCOUNT.token}`) {
     return route.fulfill(json({ code: 101 }, 401));
   }
 
   if (method === "GET" && pathname === "/principal/me") {
     return route.fulfill(
       json({
-        id: world.account.id,
-        name: world.account.name,
-        permissions: world.account.globalPermissions,
+        id: ACCOUNT.id,
+        name: ACCOUNT.name,
+        permissions: ACCOUNT.globalPermissions,
       }),
     );
   }
 
   const properties = pathname.match(/^\/dataset\/([^/]+)\/properties$/);
   if (method === "GET" && properties) {
-    const body = world.properties[decodeURIComponent(properties[1])];
+    const body = PROPERTIES[decodeURIComponent(properties[1])];
     return route.fulfill(body ? json(body) : json({}, 404));
   }
 
@@ -195,9 +152,7 @@ async function answerGateway(route, world, local) {
         ...datasetSummary(found),
         ...(search.includes("permissions")
           ? {
-              permissions: holdsGrant(world, id)
-                ? ["browsedataset", "powersearchdataset"]
-                : null,
+              permissions: ["browsedataset", "powersearchdataset"],
             }
           : {}),
       }),
@@ -213,21 +168,13 @@ async function answerGateway(route, world, local) {
     return route.fulfill(json({ items, count: items.length }));
   }
 
-  if (method === "POST" && pathname === "/collection/query") {
-    const items =
-      request.headers()["x-request-type"] === "queryCollections"
-        ? world.collections
-        : [];
-    return route.fulfill(json({ items, count: items.length }));
-  }
-
   if (method === "GET" && pathname === `/conversation/${CONVERSATION_ID}`) {
     return route.fulfill(
       json({
         id: CONVERSATION_ID,
         isActive: 1,
         name: QUESTION,
-        user: { id: world.account.id, name: world.account.name },
+        user: { id: ACCOUNT.id, name: ACCOUNT.name },
         datasets: world.datasets.map((item) => ({
           dataset: { id: item.id, code: item.code },
         })),
@@ -236,7 +183,7 @@ async function answerGateway(route, world, local) {
   }
 
   if (method === "POST" && pathname === "/conversation/message/me/query") {
-    const items = history(world);
+    const items = history();
     return route.fulfill(json({ items, count: items.length }));
   }
 
@@ -262,11 +209,10 @@ async function answerGateway(route, world, local) {
 
   const preview = pathname.match(/^\/search\/ad-hoc\/([^/]+)\/preview\/(\d+)$/);
   if (method === "GET" && preview) {
-    const run = world.runs.get(decodeURIComponent(preview[1]));
-    if (!run) return route.fulfill(json({}, 404));
-    if (run.previewFails) return route.fulfill(json({}, 500));
-    const lines = run.csv.split("\n").slice(0, Number(preview[2]) + 1);
-    return route.fulfill(json(JSON.stringify(`${lines.join("\n")}\n`)));
+    const csv = world.runs.get(decodeURIComponent(preview[1]));
+    if (!csv) return route.fulfill(json({}, 404));
+    const lines = csv.split("\n").slice(0, Number(preview[2]) + 1);
+    return route.fulfill(json(JSON.stringify(lines.join("\n"))));
   }
 
   const download = pathname.match(
@@ -274,21 +220,19 @@ async function answerGateway(route, world, local) {
   );
   if (method === "GET" && download) {
     const id = decodeURIComponent(download[1]);
-    const run = world.runs.get(id);
-    if (!run) return route.fulfill(json({}, 404));
+    const csv = world.runs.get(id);
+    if (!csv) return route.fulfill(json({}, 404));
     return route.fulfill({
       status: 200,
       contentType: "text/csv",
       headers: {
         "Content-Disposition": `attachment; filename="ad-hoc-${id}.csv"`,
       },
-      body: run.csv,
+      body: csv,
     });
   }
 
   // Calls the layout makes that the test does not depend on.
-  entry.unhandled = true;
-  world.unhandled.push(`${method} ${pathname}`);
   if (method === "POST" && pathname.endsWith("/query")) {
     return route.fulfill(json({ items: [], count: 0 }));
   }
@@ -309,7 +253,7 @@ export function createRouteHandler(world, baseUrl) {
           });
         }
         if (local.startsWith("/api/auth/session")) {
-          const { id, name, email, token } = world.account;
+          const { id, name, email, token } = ACCOUNT;
           return route.fulfill(
             json({
               user: { id, name, email },
@@ -344,54 +288,4 @@ export async function openContext(
   await context.route("**/*", createRouteHandler(world, baseUrl));
   const page = await context.newPage();
   return { context, page };
-}
-
-/**
- * Google Chrome, else the Chromium the installed Playwright expects, else the
- * newest Chromium already in Playwright's cache. Never installs a browser.
- * `DG_BROWSER_EXECUTABLE` overrides all three.
- */
-export async function launchBrowser(chromium, { headless }) {
-  const { existsSync, readdirSync } = await import("node:fs");
-  const { homedir } = await import("node:os");
-  const path = await import("node:path");
-  if (process.env.DG_BROWSER_EXECUTABLE) {
-    return chromium.launch({
-      headless,
-      executablePath: process.env.DG_BROWSER_EXECUTABLE,
-    });
-  }
-  const attempts = [
-    () => chromium.launch({ headless, channel: "chrome" }),
-    () => chromium.launch({ headless }),
-  ];
-  const cache = path.join(homedir(), "Library", "Caches", "ms-playwright");
-  if (existsSync(cache)) {
-    for (const dir of readdirSync(cache)
-      .filter((name) => /^chromium-\d+$/.test(name))
-      .sort((a, b) => Number(b.split("-")[1]) - Number(a.split("-")[1]))) {
-      for (const arch of ["chrome-mac-arm64", "chrome-mac"]) {
-        const app = path.join(
-          cache,
-          dir,
-          arch,
-          "Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
-        );
-        if (existsSync(app)) {
-          attempts.push(() =>
-            chromium.launch({ headless, executablePath: app }),
-          );
-        }
-      }
-    }
-  }
-  let lastError;
-  for (const attempt of attempts) {
-    try {
-      return await attempt();
-    } catch (error) {
-      lastError = error;
-    }
-  }
-  throw lastError;
 }

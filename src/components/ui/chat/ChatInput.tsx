@@ -2,7 +2,6 @@
 
 import { ArrowUpRight, CloudSun } from "lucide-react";
 import React, { useEffect, useImperativeHandle, useRef, useState } from "react";
-import { useFeatureFlag } from "@/contexts/FeatureFlagsContext";
 import { cn } from "@/lib/utils";
 import type { ApiCollection, Collection } from "@/types/collection";
 import { Button } from "../Button";
@@ -29,7 +28,7 @@ interface ChatInputProps {
   showAddDatasetsModal?: boolean;
   showCollectionsButton?: boolean;
   placeholder?: string;
-  expertModeAvailable?: boolean;
+  expertMode?: { checked: boolean; onChange: (checked: boolean) => void };
 }
 
 export interface ChatInputRef {
@@ -54,7 +53,7 @@ export const ChatInput = React.forwardRef<ChatInputRef, ChatInputProps>(
       showAddDatasetsModal = false,
       showCollectionsButton = true,
       placeholder = "Ask me anything...",
-      expertModeAvailable = false,
+      expertMode,
     },
     ref,
   ) => {
@@ -62,31 +61,7 @@ export const ChatInput = React.forwardRef<ChatInputRef, ChatInputProps>(
     const [_isFocused, setIsFocused] = useState(false);
     const [showTopFade, setShowTopFade] = useState(false);
     const [showBottomFade, setShowBottomFade] = useState(false);
-    const [isExpertMode, setIsExpertMode] = useState(false);
-    const expertModeEnabled = useFeatureFlag("expertMode");
     const hasText = value.trim().length > 0;
-
-    useEffect(() => {
-      try {
-        const saved = window.localStorage.getItem("expertMode");
-        if (saved === "1") setIsExpertMode(true);
-        if (saved === "0") setIsExpertMode(false);
-      } catch {}
-    }, []);
-
-    useEffect(() => {
-      try {
-        window.localStorage.setItem("expertMode", isExpertMode ? "1" : "0");
-      } catch {}
-
-      try {
-        window.dispatchEvent(
-          new CustomEvent("expert-mode-change", {
-            detail: { enabled: isExpertMode },
-          }),
-        );
-      } catch {}
-    }, [isExpertMode]);
 
     // Expose focus and setCursorToEnd methods to parent
     useImperativeHandle(ref, () => ({
@@ -238,7 +213,7 @@ export const ChatInput = React.forwardRef<ChatInputRef, ChatInputProps>(
                     </Button>
                   ) : null}
 
-                  {expertModeEnabled && expertModeAvailable && (
+                  {expertMode && (
                     <div
                       className={cn(
                         "inline-flex items-center gap-3 rounded-3xl shadow-s1 border border-slate-350 bg-white h-10 px-4 py-2",
@@ -247,8 +222,8 @@ export const ChatInput = React.forwardRef<ChatInputRef, ChatInputProps>(
                       )}
                     >
                       <SmartSwitch
-                        checked={isExpertMode}
-                        onChange={setIsExpertMode}
+                        checked={expertMode.checked}
+                        onChange={expertMode.onChange}
                         ariaLabel="Expert mode"
                         disabled={disabled}
                         size="sm"
@@ -258,13 +233,13 @@ export const ChatInput = React.forwardRef<ChatInputRef, ChatInputProps>(
                         tabIndex={disabled ? -1 : 0}
                         onClick={() => {
                           if (disabled) return;
-                          setIsExpertMode((current) => !current);
+                          expertMode.onChange(!expertMode.checked);
                         }}
                         onKeyDown={(e) => {
                           if (disabled) return;
                           if (e.key === "Enter" || e.key === " ") {
                             e.preventDefault();
-                            setIsExpertMode((current) => !current);
+                            expertMode.onChange(!expertMode.checked);
                           }
                         }}
                         className={cn(

@@ -5,7 +5,6 @@ import type { PowerSearchGateway } from "@/lib/powerSearch/gateway";
 import type { PowerSearchAccess } from "./usePowerSearchAccess";
 
 export interface PowerSearchValue {
-  principalId: string;
   access: PowerSearchAccess;
   /** Reads access again, e.g. after the Gateway refused a run. */
   recheck: () => void;

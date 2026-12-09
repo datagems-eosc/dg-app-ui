@@ -16,6 +16,13 @@
  */
 
 import { buildFieldQuery } from "@/lib/datasetPermissions/gateway";
+import {
+  asRecord,
+  asString,
+  gatewayErrorFromResponse,
+  readServiceMessage,
+  reportGatewayError,
+} from "@/lib/gatewayError";
 import { type CsvTable, parseCsv } from "./csv";
 import type { EvaluateRequest } from "./sqlBinding";
 import { decodeQueryableTables, type QueryableTable } from "./tables";
@@ -69,46 +76,19 @@ const PROPERTY_FIELDS = [
   ),
 ];
 
-const record = (value: unknown): Record<string, unknown> | null =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-
-const text = (value: unknown) =>
-  typeof value === "string" && value.trim() !== "" ? value.trim() : null;
-
-/** Array of names (any case) or `{ powerSearchDataset: true }`. */
-function holdsPowerSearch(permissions: unknown): boolean {
-  if (Array.isArray(permissions)) {
-    return permissions.some(
-      (name) => typeof name === "string" && name.toLowerCase() === PERMISSION,
-    );
-  }
-  const flags = record(permissions);
-  return flags !== null
-    ? Object.entries(flags).some(
-        ([name, value]) => name.toLowerCase() === PERMISSION && value === true,
-      )
-    : false;
-}
+const holdsPowerSearch = (permissions: unknown): boolean =>
+  Array.isArray(permissions) &&
+  permissions.some(
+    (name) => typeof name === "string" && name.toLowerCase() === PERMISSION,
+  );
 
 const REASON_LENGTH = 300;
 
 const userMessage = (value: unknown): string | null => {
-  const item = record(value);
-  return item?.visibility === "user" ? text(item.message) : null;
-};
-
-/** In-dataset discovery's validation body: `{ code: 102, message: [{ Value }] }`. */
-const validationMessage = (value: unknown): string | null => {
-  const item = record(value);
-  if (item?.code !== 102 || !Array.isArray(item.message)) return null;
-  const values = item.message.flatMap((entry) =>
-    Array.isArray(record(entry)?.Value)
-      ? (record(entry)?.Value as unknown[])
-      : [],
-  );
-  return text(values.filter((value) => typeof value === "string").join(" "));
+  const item = asRecord(value);
+  return item?.visibility === "user"
+    ? (asString(item.message)?.trim() ?? null)
+    : null;
 };
 
 const parsedJson = (value: unknown): unknown => {
@@ -132,32 +112,27 @@ const parsedJson = (value: unknown): unknown => {
  *   validation body.
  */
 function failureReason(body: unknown): string | null {
-  const outer = record(body);
+  const outer = asRecord(body);
   if (outer === null) return null;
-  const legacy = record(outer.message);
-  const reason =
-    legacy !== null
-      ? (() => {
-          const payload = parsedJson(legacy.payload);
-          return userMessage(payload) ?? validationMessage(payload);
-        })()
-      : (() => {
-          const causes = Array.isArray(outer.causes) ? outer.causes : [];
-          return (
-            causes.map(userMessage).findLast((message) => message !== null) ??
-            userMessage(outer)
-          );
-        })();
-  return reason === null ? null : reason.slice(0, REASON_LENGTH);
-}
+  const legacy = asRecord(outer.message);
+  if (legacy !== null) {
+    const payload = asRecord(parsedJson(legacy.payload));
+    return (
+      userMessage(payload) ??
+      (payload?.code === 102 ? readServiceMessage(payload) : null)
+    );
+  }
 
-const failureReference = (body: unknown): string | null =>
-  text(record(body)?.correlationId) ??
-  text(record(record(body)?.message)?.correlationId);
+  const causes = Array.isArray(outer.causes) ? outer.causes : [];
+  return (
+    causes.map(userMessage).findLast((message) => message !== null) ??
+    userMessage(outer)
+  );
+}
 
 /** Forbidden: 403, or 401 with code 101 (still thrown as 401 at many sites). */
 const isRefusal = (status: number, body: unknown) =>
-  status === 403 || (status === 401 && Number(record(body)?.code) === 101);
+  status === 403 || (status === 401 && Number(asRecord(body)?.code) === 101);
 
 function previewCsv(body: string): string {
   // Dev can wrap the entire CSV, including its line breaks, in another JSON string.
@@ -188,10 +163,9 @@ export function createPowerSearchGateway(
 
   const readAccess = async (path: string, signal?: AbortSignal) => {
     const result = await readJson(path, signal);
-    if (!result.ok || record(result.body) === null) return "unknown";
-    return holdsPowerSearch(record(result.body)?.permissions)
-      ? "granted"
-      : "not-granted";
+    const body = result.ok ? asRecord(result.body) : null;
+    if (body === null) return "unknown";
+    return holdsPowerSearch(body.permissions) ? "granted" : "not-granted";
   };
 
   return {
@@ -212,7 +186,7 @@ export function createPowerSearchGateway(
         `/dataset/${encodeURIComponent(datasetId)}/properties${buildFieldQuery(PROPERTY_FIELDS)}`,
         signal,
       );
-      const body = result.ok ? record(result.body) : null;
+      const body = result.ok ? asRecord(result.body) : null;
       return Array.isArray(body?.distributions)
         ? {
             kind: "read",
@@ -235,15 +209,23 @@ export function createPowerSearchGateway(
       const body: unknown = await response.json().catch(() => undefined);
       if (isRefusal(response.status, body)) return { kind: "refused" };
       if (response.status === 401) return { kind: "signed-out" };
-      const id = text(record(body)?.id);
-      if (response.ok && id !== null) return { kind: "ran", id };
-      return response.ok
-        ? { kind: "failed", reason: null, reference: null }
-        : {
-            kind: "failed",
-            reason: failureReason(body),
-            reference: failureReference(body),
-          };
+      const id = asString(asRecord(body)?.id)?.trim();
+      if (response.ok && id !== undefined) return { kind: "ran", id };
+
+      const errorBody = response.ok ? undefined : body;
+      const error = gatewayErrorFromResponse(response.status, errorBody);
+      const reference =
+        asString(asRecord(errorBody)?.correlationId)?.trim() ??
+        error.correlationId?.trim() ??
+        null;
+      reportGatewayError("evaluatePowerSearch", error, {
+        correlationId: reference,
+      });
+      return {
+        kind: "failed",
+        reason: failureReason(errorBody)?.slice(0, REASON_LENGTH) ?? null,
+        reference,
+      };
     },
 
     async preview(runId, lines, signal) {

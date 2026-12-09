@@ -15,8 +15,6 @@ export function SqlEditor({
   value,
   onChange,
   onSubmit,
-  readOnly,
-  placeholder,
   describedBy,
 }: SqlEditorProps) {
   return (
@@ -24,8 +22,6 @@ export function SqlEditor({
       aria-label={label}
       aria-describedby={describedBy}
       value={value}
-      readOnly={readOnly}
-      placeholder={placeholder}
       onChange={(event) => onChange(event.target.value)}
       onKeyDown={(event) => {
         if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {

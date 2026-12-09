@@ -5,12 +5,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Collection } from "@/types/collection";
 import { ChatInput } from "../ChatInput";
 
-const mockUseFeatureFlag = vi.fn().mockReturnValue(false);
-
-vi.mock("@/contexts/FeatureFlagsContext", () => ({
-  useFeatureFlag: (id: string) => mockUseFeatureFlag(id),
-}));
-
 const mockCollections = {
   apiCollections: [] as Collection[],
   collections: [] as Collection[],
@@ -28,27 +22,6 @@ describe("ChatInput", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    mockUseFeatureFlag.mockReturnValue(false);
-  });
-
-  it("shows the Expert mode switch only when the user may use it", () => {
-    mockUseFeatureFlag.mockImplementation((id: string) => id === "expertMode");
-    const { rerender } = render(
-      <ChatInput {...defaultProps} expertModeAvailable={false} />,
-    );
-    expect(screen.queryByRole("switch", { name: "Expert mode" })).toBeNull();
-    expect(screen.queryByText("Expert Mode")).toBeNull();
-
-    rerender(<ChatInput {...defaultProps} expertModeAvailable />);
-    expect(screen.getByText("Expert Mode")).toBeInTheDocument();
-  });
-
-  it("keeps collection controls available with feature overrides enabled", async () => {
-    mockUseFeatureFlag.mockReturnValue(true);
-    const onAddDatasets = vi.fn();
-    render(<ChatInput {...defaultProps} onAddDatasets={onAddDatasets} />);
-    await userEvent.click(screen.getByRole("button", { name: /Collections/ }));
-    expect(onAddDatasets).toHaveBeenCalledTimes(1);
   });
 
   it("hides collection controls while sending and restores them afterward", () => {

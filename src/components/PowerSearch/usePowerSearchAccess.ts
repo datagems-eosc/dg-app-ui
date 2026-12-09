@@ -25,10 +25,16 @@ async function readAccess(
   ids: string[],
   signal: AbortSignal,
 ): Promise<PowerSearchAccess> {
-  if ((await gateway.readGlobalAccess(signal)) === "granted") {
+  const global = await gateway.readGlobalAccess(signal);
+  if (global === "granted") {
     return { status: "granted", scope: "global" };
   }
-  if (ids.length === 0) return { status: "denied", reason: "no-datasets" };
+  if (ids.length === 0) {
+    return {
+      status: "denied",
+      reason: global === "unknown" ? "unreadable" : "no-datasets",
+    };
+  }
   const reads = new AbortController();
   const stop = () => reads.abort();
   signal.addEventListener("abort", stop);
@@ -45,7 +51,10 @@ async function readAccess(
     if (first === "granted") return { status: "granted", scope: "datasets" };
     return {
       status: "denied",
-      reason: first === "not-granted" ? "not-granted" : "unreadable",
+      reason:
+        global === "unknown" || first === "unknown"
+          ? "unreadable"
+          : "not-granted",
     };
   } finally {
     stop();
@@ -61,7 +70,7 @@ async function readAccess(
  * for the selection and request it was read for; until then it is checking.
  */
 export function usePowerSearchAccess(
-  gateway: PowerSearchGateway | null,
+  gateway: PowerSearchGateway,
   datasetIds: readonly string[],
   { enabled = true }: { enabled?: boolean } = {},
 ): { access: PowerSearchAccess; recheck: () => void } {
@@ -75,7 +84,7 @@ export function usePowerSearchAccess(
   } | null>(null);
 
   useEffect(() => {
-    if (!enabled || gateway === null) return;
+    if (!enabled) return;
     const ids = key === "" ? [] : key.split(",");
     const controller = new AbortController();
     const settle = (access: PowerSearchAccess) => {

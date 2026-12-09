@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: "primary" | "outline" | "secondary" | "ghost" | "tertiary";
   size?: "icon" | "sm" | "smPlus" | "md" | "lg";
+  busy?: boolean;
   children: React.ReactNode;
 }
 
@@ -12,6 +13,8 @@ export function Button({
   variant = "primary",
   size = "md",
   children,
+  busy = false,
+  onClick,
   ...props
 }: ButtonProps) {
   const baseStyles =
@@ -53,9 +56,13 @@ export function Button({
         variants[variant],
         sizes[size],
         typography[size],
+        busy && "cursor-not-allowed opacity-50",
         className,
       )}
       {...props}
+      aria-busy={busy || undefined}
+      aria-disabled={busy || props["aria-disabled"]}
+      onClick={busy ? (event) => event.preventDefault() : onClick}
     >
       {/* Subtle shimmer effect for primary buttons */}
       {variant === "primary" && (

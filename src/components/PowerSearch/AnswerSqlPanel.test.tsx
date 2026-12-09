@@ -1,25 +1,38 @@
-import { act, render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { PowerSearchGateway } from "@/lib/powerSearch/gateway";
+import type { QueryableTable } from "@/lib/powerSearch/tables";
 import { AnswerSqlPanel } from "./AnswerSqlPanel";
 import { PowerSearchProvider } from "./PowerSearchContext";
 import type { PowerSearchAccess } from "./usePowerSearchAccess";
 
-const { useFeatureFlag } = vi.hoisted(() => ({ useFeatureFlag: vi.fn() }));
-vi.mock("@/contexts/FeatureFlagsContext", () => ({ useFeatureFlag }));
-
 vi.mock("@/components/ui/SqlEditor", () => import("@ui/SqlEditor.testStub"));
+
+const tables = ["Tmean data", "Tmean archive"].map(
+  (name): QueryableTable => ({
+    key: name,
+    datasetId: "era5",
+    datasetName: "Era5land",
+    fileObjectId: name,
+    kind: "csv",
+    name,
+    sqlNames: ["tmean"],
+  }),
+);
 
 const gateway = {
   readGlobalAccess: vi.fn(),
   readDatasetAccess: vi.fn(),
   readTables: vi.fn(async (_id: string, _signal?: AbortSignal) => ({
     kind: "read" as const,
-    tables: [],
+    tables,
   })),
-  evaluate: vi.fn(),
-  preview: vi.fn(),
+  evaluate: vi.fn(async () => ({ kind: "ran" as const, id: "run-1" })),
+  preview: vi.fn(async () => ({
+    kind: "read" as const,
+    table: { columns: ["temperature"], rows: [["4.2"]] },
+  })),
   download: vi.fn(),
 } satisfies PowerSearchGateway;
 
@@ -33,7 +46,6 @@ const panel = (access: PowerSearchAccess | null) =>
   ) : (
     <PowerSearchProvider
       value={{
-        principalId: "user",
         access,
         recheck,
         gateway,
@@ -48,53 +60,59 @@ const renderPanel = (access: PowerSearchAccess | null) => render(panel(access));
 
 const sqlToggle = () => screen.queryByRole("button", { name: /SQL query/ });
 
-beforeEach(() => {
-  useFeatureFlag.mockReturnValue(true);
-  window.localStorage.setItem("expertMode", "1");
-});
-
 describe("AnswerSqlPanel", () => {
-  it("shows the SQL to a power user in Expert mode and opens the runner", async () => {
+  it("links to a collapsed region, loads on first open, and keeps the query and result on reopen", async () => {
+    gateway.readTables.mockClear();
+    const user = userEvent.setup();
     renderPanel(GRANTED);
-    const toggle = sqlToggle();
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
-    await userEvent.setup().click(toggle as HTMLElement);
-    expect(screen.getByRole("textbox", { name: "SQL" })).toHaveValue(
-      "SELECT * FROM tmean",
+    const toggle = screen.getByRole("button", { name: /SQL query/ });
+    const bodyId = toggle.getAttribute("aria-controls") ?? "";
+    expect(document.getElementById(bodyId)).toHaveAttribute("hidden");
+    expect(gateway.readTables).not.toHaveBeenCalled();
+
+    await user.click(toggle);
+    const editor = screen.getByRole("textbox", { name: "SQL" });
+    await user.type(editor, " LIMIT 3");
+    const table = await screen.findByRole("group", { name: "Table tmean" });
+    await user.click(
+      within(table).getByRole("button", { name: "Choose a table" }),
     );
+    await user.click(screen.getByRole("button", { name: "Tmean archive" }));
+    await user.click(screen.getByRole("button", { name: "Run query" }));
+    await screen.findByRole("region", { name: "Query result" });
+
+    await user.click(toggle);
+    expect(screen.queryByRole("textbox", { name: "SQL" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Query result" })).toBeNull();
+
+    await user.click(toggle);
+    expect(screen.getByRole("textbox", { name: "SQL" })).toHaveValue(
+      "SELECT * FROM tmean LIMIT 3",
+    );
+    expect(screen.getByRole("button", { name: "Run query" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Tmean archive" })).toBeVisible();
+    expect(
+      screen.getByRole("region", { name: "Query result" }),
+    ).toHaveTextContent("4.2");
+    expect(gateway.readTables).toHaveBeenCalledTimes(1);
   });
 
-  it("stays hidden without the permission, while checking, or outside a power-search chat", () => {
-    renderPanel({ status: "denied", reason: "not-granted" });
-    expect(sqlToggle()).toBeNull();
-    renderPanel(CHECKING);
-    expect(sqlToggle()).toBeNull();
-    renderPanel(null);
-    expect(sqlToggle()).toBeNull();
-  });
-
-  it("hides saved Expert mode when the feature flag is off", () => {
-    useFeatureFlag.mockReturnValue(false);
-    renderPanel(GRANTED);
-    expect(sqlToggle()).toBeNull();
-  });
-
-  it("follows the Expert mode switch", () => {
-    window.localStorage.setItem("expertMode", "0");
-    renderPanel(GRANTED);
-    expect(sqlToggle()).toBeNull();
-    act(() => {
-      window.dispatchEvent(
-        new CustomEvent("expert-mode-change", { detail: { enabled: true } }),
-      );
-    });
-    expect(sqlToggle()).not.toBeNull();
-  });
+  it.each([
+    { status: "denied", reason: "not-granted" },
+    CHECKING,
+    null,
+  ] satisfies Array<PowerSearchAccess | null>)(
+    "stays hidden before any grant: %j",
+    (access) => {
+      renderPanel(access);
+      expect(sqlToggle()).toBeNull();
+    },
+  );
 
   it("keeps the edited SQL while access is checked again, with Run off", async () => {
     const user = userEvent.setup();
     const view = renderPanel(GRANTED);
-    await user.click(sqlToggle() as HTMLElement);
+    await user.click(screen.getByRole("button", { name: /SQL query/ }));
     const editor = screen.getByRole("textbox", { name: "SQL" });
     await user.clear(editor);
     await user.type(editor, "SELECT 1 FROM tmin");
@@ -110,7 +128,7 @@ describe("AnswerSqlPanel", () => {
   it("explains a lost grant in place, and offers a retry when access could not be read", async () => {
     const user = userEvent.setup();
     const view = renderPanel(GRANTED);
-    await user.click(sqlToggle() as HTMLElement);
+    await user.click(screen.getByRole("button", { name: /SQL query/ }));
 
     view.rerender(panel({ status: "denied", reason: "not-granted" }));
     expect(screen.queryByRole("textbox", { name: "SQL" })).toBeNull();
@@ -129,27 +147,5 @@ describe("AnswerSqlPanel", () => {
 
     view.rerender(panel(GRANTED));
     expect(screen.getByRole("textbox", { name: "SQL" })).toBeInTheDocument();
-  });
-
-  it("drops an open draft when the signed-in user changes", async () => {
-    const answer = (principalId: string, access: PowerSearchAccess) => (
-      <PowerSearchProvider
-        value={{ principalId, access, recheck, gateway, datasetIds: ["era5"] }}
-      >
-        <AnswerSqlPanel sql="SELECT * FROM tmean" />
-      </PowerSearchProvider>
-    );
-    const view = render(answer("first", GRANTED));
-    const user = userEvent.setup();
-    await user.click(sqlToggle() as HTMLElement);
-    const editor = screen.getByRole("textbox", { name: "SQL" });
-    await user.type(editor, " LIMIT 3");
-    view.rerender(answer("second", CHECKING));
-    expect(sqlToggle()).toBeNull();
-    view.rerender(answer("second", GRANTED));
-    await user.click(sqlToggle() as HTMLElement);
-    expect(screen.getByRole("textbox", { name: "SQL" })).toHaveValue(
-      "SELECT * FROM tmean",
-    );
   });
 });
