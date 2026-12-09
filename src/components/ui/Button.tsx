@@ -60,7 +60,7 @@ export function Button({
         className,
       )}
       {...props}
-      aria-busy={busy || undefined}
+      aria-busy={busy || props["aria-busy"]}
       aria-disabled={busy || props["aria-disabled"]}
       onClick={busy ? (event) => event.preventDefault() : onClick}
     >
