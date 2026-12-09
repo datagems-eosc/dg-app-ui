@@ -16,9 +16,7 @@ import {
   CONVERSATION_ID,
   DATASETS,
   FAILURE_BODY,
-  FOLLOW_UP_SQL,
   GENERATED_SQL,
-  LEGACY_FAILURE_BODY,
   PROPERTIES,
   QUESTION,
   resultCsv,
@@ -38,7 +36,6 @@ export function createWorld({
   account = "power",
   outcome = "auto",
   datasets = DATASETS,
-  questionDatasets = DATASETS,
   collections = [],
   properties = PROPERTIES,
 } = {}) {
@@ -48,7 +45,6 @@ export function createWorld({
     /** The conversation's datasets, i.e. the selection the chat opens with. */
     datasets,
     /** The datasets the question in the history was asked about. */
-    questionDatasets,
     collections,
     properties,
     /** Datasets whose power-search grant was taken away during the test. */
@@ -58,7 +54,6 @@ export function createWorld({
     unhandled: [],
     escaped: [],
     evaluations: [],
-    previewLines: [],
   };
 }
 
@@ -88,7 +83,7 @@ const datasetSummary = (dataset) => ({
 });
 
 const history = (world) => {
-  const datasetIds = world.questionDatasets.map((dataset) => dataset.id);
+  const datasetIds = DATASETS.map((dataset) => dataset.id);
   return [
     {
       id: "m-question",
@@ -129,10 +124,7 @@ async function evaluate(route, world, body) {
   const args = Array.isArray(request.arguments) ? request.arguments : [];
   world.evaluations.push(request);
 
-  if (
-    world.outcome === "refused" ||
-    args.some((arg) => !holdsPower(world, arg.datasetId))
-  ) {
+  if (args.some((arg) => !holdsPower(world, arg.datasetId))) {
     return route.fulfill(
       json({ code: 101, error: "insufficient rights" }, 401),
     );
@@ -152,14 +144,10 @@ async function evaluate(route, world, body) {
     return route.fulfill(json({ code: 100, error: "validation" }, 400));
   }
 
-  if (world.outcome === "slow") await delay(8000);
-  else await delay(1200);
+  await delay(120);
 
   if (world.outcome === "fail-reason") {
     return route.fulfill(json(FAILURE_BODY, 424));
-  }
-  if (world.outcome === "fail-no-reason") {
-    return route.fulfill(json(LEGACY_FAILURE_BODY, 424));
   }
 
   const id = `a0c0ffee-0000-4000-8000-${String(world.runs.size + 1).padStart(12, "0")}`;
@@ -268,37 +256,6 @@ async function answerGateway(route, world, local) {
     );
   }
 
-  if (method === "POST" && pathname === "/search/in-data-explore") {
-    await delay(1500);
-    return route.fulfill(
-      json({
-        result: {
-          entries: [
-            {
-              process: { sql: { query: FOLLOW_UP_SQL } },
-              result: {
-                table: {
-                  columns: [{ columnNumber: 1, name: "note" }],
-                  rows: [
-                    {
-                      rowNumber: 1,
-                      cells: [
-                        {
-                          column: "note",
-                          value: "Synthetic answer",
-                        },
-                      ],
-                    },
-                  ],
-                },
-              },
-            },
-          ],
-        },
-      }),
-    );
-  }
-
   if (method === "POST" && pathname === "/search/ad-hoc/evaluate") {
     return evaluate(route, world, request.postData());
   }
@@ -307,7 +264,6 @@ async function answerGateway(route, world, local) {
   if (method === "GET" && preview) {
     const run = world.runs.get(decodeURIComponent(preview[1]));
     if (!run) return route.fulfill(json({}, 404));
-    world.previewLines.push(Number(preview[2]));
     if (run.previewFails) return route.fulfill(json({}, 500));
     const lines = run.csv.split("\n").slice(0, Number(preview[2]) + 1);
     return route.fulfill(json(`${lines.join("\n")}\n`));

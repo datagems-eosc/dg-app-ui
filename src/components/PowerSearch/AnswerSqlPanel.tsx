@@ -1,24 +1,15 @@
 "use client";
 
 import { ChevronDown } from "lucide-react";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useFeatureFlag } from "@/contexts/FeatureFlagsContext";
 import { cn } from "@/lib/utils";
 import { type PowerSearchValue, usePowerSearch } from "./PowerSearchContext";
 import { SqlQueryRunner } from "./SqlQueryRunner";
 import { useExpertModePreference } from "./useExpertModePreference";
-import { usePowerSearchAccess } from "./usePowerSearchAccess";
 
-/**
- * The answer's SQL, editable and runnable by a power user in Expert mode.
- * Tables are bound within, and access is checked on, the datasets the question
- * was asked about (`datasetIds`) plus the chat's current selection: the
- * service may write SQL over a dataset the question did not name, and the user
- * fixes that by selecting it.
- */
 interface AnswerSqlPanelProps {
   sql: string;
-  datasetIds?: readonly string[];
 }
 
 export function AnswerSqlPanel(props: AnswerSqlPanelProps) {
@@ -37,22 +28,12 @@ export function AnswerSqlPanel(props: AnswerSqlPanelProps) {
 
 function PrincipalAnswerSqlPanel({
   sql,
-  datasetIds,
   powerSearch,
 }: AnswerSqlPanelProps & {
   powerSearch: PowerSearchValue;
 }) {
   const expertMode = useExpertModePreference();
   const [expanded, setExpanded] = useState(false);
-  const selection = powerSearch.datasetIds;
-  const ids = useMemo(
-    () => [...new Set([...(datasetIds ?? []), ...selection])],
-    [datasetIds, selection],
-  );
-  const ownDatasets = ids.join(",") !== selection.join(",");
-  const answerAccess = usePowerSearchAccess(powerSearch.gateway, ids, {
-    enabled: expertMode && expanded && ownDatasets,
-  });
   const bodyId = useId();
   const granted = powerSearch.access.status === "granted";
   // Once shown, the panel stays while access is read again or lost, so the
@@ -91,18 +72,10 @@ function PrincipalAnswerSqlPanel({
         >
           <SqlQueryRunner
             sql={sql}
-            datasetIds={ids}
-            selectedDatasetIds={selection}
+            datasetIds={powerSearch.datasetIds}
             gateway={powerSearch.gateway}
-            access={
-              ownDatasets && powerSearch.access.status === "granted"
-                ? answerAccess.access
-                : powerSearch.access
-            }
-            onRefused={() => {
-              powerSearch.recheck();
-              if (ownDatasets) answerAccess.recheck();
-            }}
+            access={powerSearch.access}
+            onRefused={powerSearch.recheck}
           />
         </div>
       ) : null}

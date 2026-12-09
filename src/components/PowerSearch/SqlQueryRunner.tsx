@@ -20,7 +20,6 @@ import {
   type SqlTableSelection,
 } from "@/lib/powerSearch/sqlBinding";
 import type { QueryableTable } from "@/lib/powerSearch/tables";
-import { revealBelow } from "@/lib/scrollReveal";
 import type { TableData } from "@/types/chat";
 import type { PowerSearchAccess } from "./usePowerSearchAccess";
 
@@ -166,7 +165,7 @@ const bindingProblem = (row: BindingRow) =>
   row.status === "ambiguous"
     ? `Found in ${row.candidates.length} datasets. Choose one.`
     : row.status === "unmatched"
-      ? "Not found in the selected datasets."
+      ? "Not found in the selected datasets. Add the dataset that contains this table."
       : null;
 
 function TableRow({
@@ -365,7 +364,6 @@ interface SqlQueryRunnerProps {
   /** The SQL generated for the answer. */
   sql: string;
   datasetIds: readonly string[];
-  selectedDatasetIds?: readonly string[];
   gateway: PowerSearchGateway;
   access: PowerSearchAccess;
   /** The Gateway refused a run: access may have changed. */
@@ -398,7 +396,6 @@ const ACCESS_LOST: Record<
 export function SqlQueryRunner({
   sql,
   datasetIds,
-  selectedDatasetIds = datasetIds,
   gateway,
   access,
   onRefused,
@@ -417,19 +414,11 @@ export function SqlQueryRunner({
   >("idle");
   const operation = useRef<AbortController | null>(null);
   const downloadOperation = useRef<AbortController | null>(null);
-  const actionsRef = useRef<HTMLDivElement>(null);
-  const resultRef = useRef<HTMLElement>(null);
-  const [revealRequest, setRevealRequest] = useState(0);
   const tablesState = useQueryableTables(gateway, datasetIds);
   const tables = tablesState.status === "read" ? tablesState.tables : NO_TABLES;
-  const autocompleteTables = useMemo(
-    () =>
-      tables.filter((table) => selectedDatasetIds.includes(table.datasetId)),
-    [tables, selectedDatasetIds],
-  );
   const tableOptions = useMemo(
     () =>
-      autocompleteTables.map((table) => {
+      tables.map((table) => {
         const name =
           table.kind === "csv"
             ? table.name.replace(/\.csv$/i, "") || table.name
@@ -441,7 +430,7 @@ export function SqlQueryRunner({
           tableKey: table.key,
         };
       }),
-    [autocompleteTables],
+    [tables],
   );
 
   useEffect(
@@ -452,21 +441,14 @@ export function SqlQueryRunner({
     [],
   );
 
-  useEffect(() => {
-    if (revealRequest > 0 && resultRef.current && actionsRef.current) {
-      revealBelow(resultRef.current, actionsRef.current);
-    }
-  }, [revealRequest]);
-
   const failedCount =
     tablesState.status === "read" ? tablesState.failedDatasetIds.length : 0;
   const binding = useMemo(
     () =>
       bindTables(draft, tables, choices, selections, {
-        autocompleteTables,
         catalogueComplete: failedCount === 0,
       }),
-    [draft, tables, choices, selections, autocompleteTables, failedCount],
+    [draft, tables, choices, selections, failedCount],
   );
   const signature = JSON.stringify([draft, binding.request]);
   const limitIssues = useMemo(() => findLimitIssues(draft), [draft]);
@@ -488,7 +470,6 @@ export function SqlQueryRunner({
     operation.current = controller;
     setDownloadState("idle");
     setRun({ status: "running", signature });
-    setRevealRequest((count) => count + 1);
     try {
       const outcome = await gateway.evaluate(request, controller.signal);
       if (controller.signal.aborted) return;
@@ -684,10 +665,7 @@ export function SqlQueryRunner({
         )}
       </section>
 
-      <div
-        ref={actionsRef}
-        className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-end"
-      >
+      <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-end">
         {access.status === "checking" ? (
           <div className="sm:mr-auto">
             <InlineNotice tone="neutral" active title="Checking your access…" />
@@ -713,7 +691,6 @@ export function SqlQueryRunner({
 
       {run.status === "idle" ? null : (
         <section
-          ref={resultRef}
           id={resultId}
           aria-labelledby={`${resultId}-title`}
           className="space-y-3 border-t border-slate-200 pt-4"

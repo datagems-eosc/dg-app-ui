@@ -7,7 +7,7 @@ Expert mode lets a power user see the SQL behind a Chat answer, edit it, bind it
 The `expertMode` feature flag must be on. Within it, the Expert mode switch and the SQL panel show only to a user with the `PowerSearchDataset` permission:
 
 - globally, read from `GET /principal/me?f=permissions` (a global administrator), or
-- on every dataset in play, read from `GET /dataset/{id}?f=id&f=permissions.powerSearchDataset` (a `dg_ds-power-search` context grant).
+- on every dataset currently selected in Chat, read from `GET /dataset/{id}?f=id&f=permissions.powerSearchDataset` (a `dg_ds-power-search` context grant).
 
 Anything not read as granted hides it, including a failed read. The switch itself is only a display preference stored in the browser; it never grants access. The Gateway checks the permission again on every run.
 
@@ -23,11 +23,11 @@ Type `@` where a table name belongs after `FROM` or `JOIN`. Keep typing to filte
 
 The editor shows the table name and keeps the selected dataset and file behind it. If that dataset leaves the current selection, choose the table again before running. When joining two tables with the same name, give each one a SQL alias.
 
-The query service needs every table as a `{{argN}}` placeholder bound to a dataset and file object. The generated SQL has plain table names, so the panel lists each table the SQL reads (`FROM`/`JOIN`, not names a `WITH` clause defines) and binds it within the datasets the question was asked about plus the current selection:
+The query service needs every table as a `{{argN}}` placeholder bound to a dataset and file object. The panel lists the tables the SQL reads and binds them to the datasets currently selected in Chat, including for earlier answers.
 
-- after the table lists for all datasets load, a name with exactly one matching CSV file or database table is bound automatically;
+- after the table lists for all datasets load, a name with exactly one matching CSV file or database table is bound automatically. The table and its dataset are shown before running, and you can choose a different source;
 - if a dataset’s table list cannot be loaded, choose a source explicitly from the available tables;
-- a name found in several datasets, or in none, blocks Run until the user picks a table;
+- when several tables match, choose one. If the table is missing, add its dataset to the Chat selection or choose another available table;
 - a database table needs exactly one parent database connection, sent as `databaseConnectionId`.
 
 Quoted table names must match the source’s capitalization. Unquoted names are compared without regard to case.

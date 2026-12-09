@@ -135,12 +135,6 @@ WHERE tmean.date BETWEEN '1991-01-01' AND '1991-01-31'
 ORDER BY tmean.date, tmean.lat, tmean.lon
 LIMIT 100`;
 
-export const FOLLOW_UP_SQL = `SELECT tmax.date, tmax.lat, tmax.lon, tmax.t2m AS t2m_max
-FROM tmax
-WHERE tmax.date BETWEEN '1991-07-01' AND '1991-07-31'
-ORDER BY tmax.t2m DESC
-LIMIT 20`;
-
 const GRID = [
   [45.4, 10.9],
   [45.4, 11.9],
@@ -283,12 +277,4 @@ export const FAILURE_BODY = {
       message: "Column tmean.t2m_avg does not exist.",
     },
   ],
-};
-
-/** A failed run as dev answers on 8 December 2026: no reason. */
-export const LEGACY_FAILURE_BODY = {
-  code: 104,
-  error: "error communicating with underpinning service",
-  correlationId: "b985fe9c-0c2b-40ba-be09-64edafac8454",
-  message: { source: "TaskOrchestrator", statusCode: 500, payload: null },
 };

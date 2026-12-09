@@ -131,35 +131,6 @@ describe("AnswerSqlPanel", () => {
     expect(screen.getByRole("textbox", { name: "SQL" })).toBeInTheDocument();
   });
 
-  it("binds and checks access on the question's datasets and the current selection", async () => {
-    gateway.readGlobalAccess.mockResolvedValue("not-granted");
-    gateway.readDatasetAccess.mockResolvedValue("granted");
-    gateway.readTables.mockClear();
-    render(
-      <PowerSearchProvider
-        value={{
-          principalId: "user",
-          access: GRANTED,
-          recheck,
-          gateway,
-          datasetIds: ["era5"],
-        }}
-      >
-        <AnswerSqlPanel sql="SELECT * FROM tmean" datasetIds={["arpav"]} />
-      </PowerSearchProvider>,
-    );
-    await userEvent.setup().click(sqlToggle() as HTMLElement);
-    await screen.findByRole("group", { name: "Table tmean" });
-    expect(gateway.readTables.mock.calls.map(([id]) => id)).toEqual([
-      "arpav",
-      "era5",
-    ]);
-    expect(gateway.readDatasetAccess.mock.calls.map(([id]) => id)).toEqual([
-      "arpav",
-      "era5",
-    ]);
-  });
-
   it("drops an open draft when the signed-in user changes", async () => {
     const answer = (principalId: string, access: PowerSearchAccess) => (
       <PowerSearchProvider
@@ -180,62 +151,5 @@ describe("AnswerSqlPanel", () => {
     expect(screen.getByRole("textbox", { name: "SQL" })).toHaveValue(
       "SELECT * FROM tmean",
     );
-  });
-
-  it("honors the current selection's access when the answer's dataset union is unchanged", async () => {
-    gateway.readGlobalAccess.mockResolvedValue("not-granted");
-    gateway.readDatasetAccess.mockResolvedValue("granted");
-    gateway.readTables.mockResolvedValueOnce({
-      kind: "read",
-      tables: [],
-    });
-    const answer = (access: PowerSearchAccess, datasetIds: string[]) => (
-      <PowerSearchProvider
-        value={{ principalId: "user", access, recheck, gateway, datasetIds }}
-      >
-        <AnswerSqlPanel
-          sql="SELECT * FROM tmean"
-          datasetIds={["arpav", "era5"]}
-        />
-      </PowerSearchProvider>
-    );
-    const view = render(answer(GRANTED, ["era5"]));
-    const user = userEvent.setup();
-    await user.click(sqlToggle() as HTMLElement);
-    await screen.findByRole("group", { name: "Table tmean" });
-    await act(async () => {});
-
-    view.rerender(answer(CHECKING, ["arpav"]));
-    expect(screen.getByText("Checking your access…")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Run query" })).toBeDisabled();
-
-    view.rerender(
-      answer({ status: "denied", reason: "not-granted" }, ["arpav"]),
-    );
-    expect(
-      screen.getByText("No power-search access to these datasets"),
-    ).toBeInTheDocument();
-  });
-
-  it("explains when the question's datasets lack the grant the selection has", async () => {
-    gateway.readGlobalAccess.mockResolvedValue("not-granted");
-    gateway.readDatasetAccess.mockResolvedValue("not-granted");
-    render(
-      <PowerSearchProvider
-        value={{
-          principalId: "user",
-          access: GRANTED,
-          recheck,
-          gateway,
-          datasetIds: ["era5"],
-        }}
-      >
-        <AnswerSqlPanel sql="SELECT * FROM tmean" datasetIds={["arpav"]} />
-      </PowerSearchProvider>,
-    );
-    await userEvent.setup().click(sqlToggle() as HTMLElement);
-    expect(
-      await screen.findByText("No power-search access to these datasets"),
-    ).toBeInTheDocument();
   });
 });

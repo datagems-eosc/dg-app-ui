@@ -360,13 +360,7 @@ export function bindTables(
   tables: QueryableTable[],
   choices: Record<string, string>,
   selections: readonly SqlTableSelection[] = [],
-  {
-    autocompleteTables = tables,
-    catalogueComplete = true,
-  }: {
-    autocompleteTables?: readonly QueryableTable[];
-    catalogueComplete?: boolean;
-  } = {},
+  { catalogueComplete = true }: { catalogueComplete?: boolean } = {},
 ): TableBinding {
   const { refs, mentions, unsupportedSource } = scanTables(sql);
   const rowsById = new Map<string, BindingRow>();
@@ -390,9 +384,8 @@ export function bindTables(
         candidates,
         selectedInEditor: selection !== undefined,
       };
-      const chosen = selection
-        ? autocompleteTables.find((table) => table.key === selection.tableKey)
-        : tables.find((table) => table.key === choices[choiceKey]);
+      const chosenKey = selection ? selection.tableKey : choices[choiceKey];
+      const chosen = tables.find((table) => table.key === chosenKey);
       if (chosen) {
         row = { ...base, status: "chosen", table: chosen };
       } else if (!selection && !catalogueComplete) {

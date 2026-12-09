@@ -6,7 +6,6 @@ import { UserMessage } from "./UserMessage";
 
 interface MessageItemProps {
   message: Message;
-  questionDatasetIds?: string[];
   onSourcesClick?: (messageId: string) => void;
   onRecommendationClick?: (recommendation: string) => void;
   onDatasetProposalConfirm?: (messageId: string) => void;
@@ -15,7 +14,6 @@ interface MessageItemProps {
 
 export default function MessageItem({
   message,
-  questionDatasetIds,
   onSourcesClick,
   onRecommendationClick,
   onDatasetProposalConfirm,
@@ -28,7 +26,6 @@ export default function MessageItem({
       ) : (
         <AIMessage
           message={message}
-          questionDatasetIds={questionDatasetIds}
           onSourcesClick={() => onSourcesClick?.(message.id)}
           onRecommendationClick={onRecommendationClick}
           onDatasetProposalConfirm={() =>

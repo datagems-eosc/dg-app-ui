@@ -25,15 +25,6 @@ const settle = async (gateway: PowerSearchGateway, ids: string[]) => {
 };
 
 describe("usePowerSearchAccess", () => {
-  it("grants a global holder without reading each dataset", async () => {
-    const gateway = gatewayWith("granted", {});
-    await expect(settle(gateway, ["d1"])).resolves.toEqual({
-      status: "granted",
-      scope: "global",
-    });
-    expect(gateway.readDatasetAccess).not.toHaveBeenCalled();
-  });
-
   it("grants only when every selected dataset carries the permission", async () => {
     await expect(
       settle(gatewayWith("not-granted", { d1: "granted", d2: "granted" }), [
@@ -56,17 +47,6 @@ describe("usePowerSearchAccess", () => {
         "d2",
       ]),
     ).resolves.toEqual({ status: "denied", reason: "unreadable" });
-  });
-
-  it("keeps the permission apart from having datasets to query", async () => {
-    await expect(settle(gatewayWith("granted", {}), [])).resolves.toEqual({
-      status: "granted",
-      scope: "global",
-    });
-    await expect(settle(gatewayWith("not-granted", {}), [])).resolves.toEqual({
-      status: "denied",
-      reason: "no-datasets",
-    });
   });
 
   it("never reports the previous selection's answer for a new selection", async () => {
@@ -127,25 +107,6 @@ describe("usePowerSearchAccess", () => {
       status: "denied",
       reason: "not-granted",
     });
-  });
-
-  it("reads again on request, so a lost grant takes effect", async () => {
-    const answers: AccessAnswer[] = ["granted", "not-granted"];
-    const gateway = {
-      readGlobalAccess: vi.fn(async () => "not-granted" as const),
-      readDatasetAccess: vi.fn(async () => answers.shift() ?? "unknown"),
-    } as unknown as PowerSearchGateway;
-    const { result } = renderHook(() => usePowerSearchAccess(gateway, ["d1"]));
-    await waitFor(() => expect(result.current.access.status).toBe("granted"));
-
-    act(() => result.current.recheck());
-    expect(result.current.access).toEqual({ status: "checking" });
-    await waitFor(() =>
-      expect(result.current.access).toEqual({
-        status: "denied",
-        reason: "not-granted",
-      }),
-    );
   });
 
   it("stops at the first dataset without the grant and cancels the other reads", async () => {

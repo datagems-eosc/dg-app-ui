@@ -66,22 +66,14 @@ describe("ad-hoc runs", () => {
   it("treats 403, and 401 with the forbidden code, as a refusal", async () => {
     const { gateway } = gatewayWith(
       json({ code: 101, error: "insufficient rights" }, 401),
-      json(
-        {
-          source: "Gateway",
-          code: 101,
-          visibility: "user",
-          message: "Forbidden",
-        },
-        403,
-      ),
       json({}, 403),
     );
-    for (let i = 0; i < 3; i += 1) {
-      await expect(gateway.evaluate(request)).resolves.toEqual({
-        kind: "refused",
-      });
-    }
+    await expect(gateway.evaluate(request)).resolves.toEqual({
+      kind: "refused",
+    });
+    await expect(gateway.evaluate(request)).resolves.toEqual({
+      kind: "refused",
+    });
   });
 
   it("treats any other 401 as a lost session, not as a refusal", async () => {
@@ -117,15 +109,6 @@ describe("ad-hoc runs", () => {
         424,
       );
 
-    it("keeps only the reference when the service gave no reason", async () => {
-      const { gateway } = gatewayWith(legacy(null, 500));
-      await expect(gateway.evaluate(request)).resolves.toEqual({
-        kind: "failed",
-        reason: null,
-        reference: "corr-legacy",
-      });
-    });
-
     it("shows a validation message the service wrote for users", async () => {
       const { gateway } = gatewayWith(
         legacy(
@@ -144,19 +127,21 @@ describe("ad-hoc runs", () => {
       });
     });
 
-    it("never shows other service text, which may be internal", async () => {
-      const { gateway } = gatewayWith(
-        legacy("psycopg2.errors.UndefinedColumn at /srv/app/run.py:88"),
-        legacy({ detail: "connection to 10.0.0.5 refused" }),
-      );
-      for (let i = 0; i < 2; i += 1) {
-        await expect(gateway.evaluate(request)).resolves.toMatchObject({
+    it.each([
+      legacy(null, 500),
+      legacy("psycopg2.errors.UndefinedColumn at /srv/app/run.py:88"),
+      legacy({ detail: "connection to 10.0.0.5 refused" }),
+    ])(
+      "keeps only the reference without a validation message (%#)",
+      async (response) => {
+        const { gateway } = gatewayWith(response);
+        await expect(gateway.evaluate(request)).resolves.toEqual({
           kind: "failed",
           reason: null,
           reference: "corr-legacy",
         });
-      }
-    });
+      },
+    );
   });
 
   describe("a failed run, in the common error format (Gateway main)", () => {

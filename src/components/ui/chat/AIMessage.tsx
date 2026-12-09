@@ -12,8 +12,6 @@ import type { Message } from "@/types/chat";
 
 interface AIMessageProps {
   message: Message;
-  /** The datasets the question before this answer was asked about. */
-  questionDatasetIds?: string[];
   onSourcesClick?: () => void;
   onRecommendationClick?: (recommendation: string) => void;
   onDatasetProposalConfirm?: () => void;
@@ -22,7 +20,6 @@ interface AIMessageProps {
 
 export function AIMessage({
   message,
-  questionDatasetIds,
   onSourcesClick,
   onRecommendationClick,
   onDatasetProposalConfirm,
@@ -66,12 +63,7 @@ export function AIMessage({
             content={message.content}
             tableData={message.tableData}
           />
-          {message.sqlQuery ? (
-            <AnswerSqlPanel
-              sql={message.sqlQuery}
-              datasetIds={questionDatasetIds}
-            />
-          ) : null}
+          {message.sqlQuery ? <AnswerSqlPanel sql={message.sqlQuery} /> : null}
           <AIMessageActions
             sources={message.sources}
             onSourcesClick={onSourcesClick}

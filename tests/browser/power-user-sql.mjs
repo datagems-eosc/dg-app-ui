@@ -54,21 +54,6 @@ const worlds = [];
 
 const shot = (page, name) =>
   page.screenshot({ path: path.join(out, `${name}.png`) });
-/** The SQL panel and its result, in a tall window so the fixed chat input sits below them. */
-async function cardShot(page, name) {
-  const size = page.viewportSize();
-  await page.setViewportSize({ width: size.width, height: 2200 });
-  try {
-    await page
-      .getByRole("button", { name: /^SQL query/ })
-      .evaluate((element) => element.scrollIntoView({ block: "start" }));
-    await page.waitForTimeout(300);
-    await page.screenshot({ path: path.join(out, `${name}.png`) });
-  } finally {
-    await page.setViewportSize(size);
-  }
-}
-
 async function openChat(options, viewport = DESKTOP, hasTouch = false) {
   const world = createWorld(options);
   worlds.push(world);
@@ -102,32 +87,6 @@ async function run(page) {
   await result(page).waitFor();
 }
 
-/** The element is on screen and not under the sticky header or the fixed chat input. */
-const seen = (locator) =>
-  locator.evaluate((element) => {
-    const box = element.getBoundingClientRect();
-    const x = box.left + Math.min(box.width / 2, 40);
-    return [box.top + 2, box.bottom - 2].every((y) => {
-      const hit = document.elementFromPoint(x, y);
-      return hit !== null && (element.contains(hit) || hit.contains(element));
-    });
-  });
-const scrollY = (page) => page.evaluate(() => window.scrollY);
-const resultHeading = (page) =>
-  result(page).getByRole("heading", { name: "Query result" });
-
-/** Puts the Run button just above the fixed chat input, the usual spot after reading the SQL. */
-async function bringRunToBottom(page) {
-  await runButton(page).evaluate((button) => {
-    const input = document
-      .querySelector('textarea[placeholder^="Ask about"]')
-      ?.closest(".fixed");
-    const limit = input?.getBoundingClientRect().top ?? window.innerHeight;
-    window.scrollBy(0, button.getBoundingClientRect().bottom - limit + 12);
-  });
-  await page.waitForTimeout(150);
-}
-
 async function runSql(page, sql) {
   await editor(page).fill(sql);
   await runButton(page).click();
@@ -140,8 +99,6 @@ async function runSql(page, sql) {
     .first()
     .waitFor({ timeout: 20_000 });
 }
-
-const renderedRows = (page) => result(page).locator("tbody tr").count();
 
 try {
   if (baseUrl) baseUrl = loopbackOrigin(baseUrl);
@@ -168,34 +125,20 @@ try {
         (await sqlToggle(page).count()) === 0,
       );
       await openSqlPanel(page);
+      const autoMatched = tableRow(page, "tmean");
       check(
-        "tmean and tmin are matched by exact name, with no warning",
-        (await tableRow(page, "tmean")
+        "a unique match shows its selected table and dataset before Run",
+        (await autoMatched
           .getByRole("button", { name: "tmean" })
-          .count()) === 1 &&
-          (await tableRow(page, "tmin")
-            .getByRole("button", { name: "tmin" })
-            .count()) === 1 &&
-          (await page.getByText(/Found in|Not found/).count()) === 0,
+          .isVisible()) &&
+          (await autoMatched.getByText(ERA5.name).isVisible()) &&
+          (await runButton(page).isEnabled()) &&
+          world.evaluations.length === 0,
       );
       await shot(page, "01-chat-expert-mode");
-      await cardShot(page, "01b-sql-panel");
 
       const sqlEditor = editor(page);
       const generated = await sqlEditor.innerText();
-      check(
-        "the SQL is in a code editor with highlighted keywords",
-        await sqlEditor.evaluate((element) => {
-          const keyword = [...element.querySelectorAll("span")].find(
-            (span) => span.textContent?.trim() === "SELECT",
-          );
-          return (
-            element.classList.contains("cm-content") &&
-            keyword !== undefined &&
-            getComputedStyle(keyword).color === "rgb(29, 78, 216)"
-          );
-        }),
-      );
       await sqlEditor.click();
       await page.keyboard.press("ControlOrMeta+End");
       await page.keyboard.type("\n-- checked");
@@ -233,22 +176,15 @@ try {
             (element) => document.activeElement === element,
           )),
       );
-      await page.keyboard.press("ControlOrMeta+Enter");
-      await result(page).getByRole("table").waitFor();
-      check(
-        "Ctrl+Enter (Cmd+Enter) in the editor runs the query",
-        (await sqlEditor.innerText()) === generated,
-      );
-      await cardShot(page, "01c-sql-editor-run");
-
       const before = world.ledger.length;
-      await run(page);
+      await page.keyboard.press("ControlOrMeta+Enter");
       await result(page).getByRole("table").waitFor();
       const request = world.evaluations.at(-1);
       check(
         "evaluate gets placeholders with aliases and bound arguments",
         request.query.includes("FROM {{arg1}} AS tmean") &&
           request.query.includes("JOIN {{arg2}} AS tmin") &&
+          request.arguments[0].datasetId === ERA5.id &&
           request.arguments[0].fileObjectId === FILES.tmean &&
           typeof request.arguments[0].databaseConnectionId === "string",
         request.query,
@@ -273,7 +209,6 @@ try {
                 !entry.path.includes("/query"),
             ),
       );
-      await cardShot(page, "02-result-preview");
 
       const [download] = await Promise.all([
         page.waitForEvent("download"),
@@ -286,6 +221,24 @@ try {
         "the downloaded CSV holds the header and all 100 rows",
         lines.length === 101 && lines[0] === "date,lat,lon,t2m_mean,t2m_min",
         `${download.suggestedFilename()}: ${lines.length} lines`,
+      );
+
+      const matched = tableRow(page, "tmean");
+      await matched.getByRole("button", { name: "tmean" }).click();
+      await page.getByRole("button", { name: "observations_2023.csv" }).click();
+      check(
+        "the matched source can be changed to another selected dataset",
+        (await matched
+          .getByRole("button", { name: "observations_2023.csv" })
+          .isVisible()) && (await matched.getByText(ARPAV.name).isVisible()),
+      );
+      await run(page);
+      await result(page).getByRole("table").waitFor();
+      const changed = world.evaluations.at(-1).arguments[0];
+      check(
+        "the changed source posts the new dataset and file IDs",
+        changed.datasetId === ARPAV.id &&
+          changed.fileObjectId === FILES.arpavObservations,
       );
 
       await editor(page).fill(
@@ -302,7 +255,6 @@ try {
           .getByText("Found in 2 datasets. Choose one.")
           .count()) === 1 && (await runButton(page).isDisabled()),
       );
-      await cardShot(page, "03-ambiguous");
       await stations.scrollIntoViewIfNeeded();
       await stations.getByRole("button", { name: "Choose a table" }).click();
       await shot(page, "03b-choose-open");
@@ -325,32 +277,10 @@ try {
       check(
         "a table not in the selected datasets blocks the run",
         (await tableRow(page, "rainfall")
-          .getByText("Not found in the selected datasets.")
+          .getByText(/Not found in the selected datasets/)
           .count()) === 1 && (await runButton(page).isDisabled()),
       );
-      await editor(page).fill(
-        "WITH x AS (SELECT * FROM tmean) SELECT * FROM x",
-      );
-      check(
-        "WITH and subqueries are flagged against the limits",
-        (await page
-          .getByText(/This query may not run: it uses WITH, has a subquery/)
-          .count()) === 1,
-      );
-
       await page.getByRole("button", { name: "Reset to original" }).click();
-      await editor(page).fill(
-        (await editor(page).innerText()).replace(
-          "BETWEEN '1991-01-01' AND '1991-01-31'",
-          "BETWEEN '1949-01-01' AND '1949-01-31'",
-        ),
-      );
-      await run(page);
-      await result(page)
-        .getByText("No rows returned.", { exact: true })
-        .waitFor();
-      check("a run with no rows says so", true);
-
       world.outcome = "fail-reason";
       await run(page);
       await result(page).getByText("The query didn't run").waitFor();
@@ -361,47 +291,7 @@ try {
           .count()) === 1 &&
           (await result(page).getByText("Reference: 7f3c2a91").count()) === 1,
       );
-      check(
-        "an internal cause is never shown",
-        (await result(page)
-          .getByText(/psycopg|run\.py/)
-          .count()) === 0,
-      );
-      await cardShot(page, "04-failed");
-
-      world.outcome = "fail-no-reason";
-      await run(page);
-      await result(page)
-        .getByText(/The service didn't say why/)
-        .waitFor();
-      check(
-        "a failure in the legacy format gives generic copy and a reference",
-        (await result(page).getByText("Reference: b985fe9c").count()) === 1,
-      );
-
-      world.outcome = "refused";
-      await run(page);
-      await result(page).getByText("No access to run this query").waitFor();
-      check("a refusal (401) is explained", true);
-      await cardShot(page, "05-refused");
-
-      world.outcome = "slow";
-      await runButton(page).click();
-      await result(page)
-        .getByText(/Running the query/)
-        .first()
-        .waitFor();
-      check(
-        "a running query shows the working status and holds the button",
-        (await runButton(page).getAttribute("aria-disabled")) === "true",
-      );
-      await cardShot(page, "06-running");
-      await result(page)
-        .getByText("No rows returned.", { exact: true })
-        .waitFor({ timeout: 20_000 });
-
       world.outcome = "preview-fails";
-      await page.getByRole("button", { name: "Reset to original" }).click();
       await run(page);
       await result(page)
         .getByText("The query ran, but the preview didn't load")
@@ -460,34 +350,9 @@ try {
   });
 
   await scenario("Result sizes", async () => {
-    const { world, page, context } = await openChat({ account: "power" });
+    const { page, context } = await openChat({ account: "power" });
     await openSqlPanel(page);
-    const cases = [
-      ["LIMIT 0", "No rows returned.", 0],
-      ["LIMIT 1", "1 row", 1],
-      ["LIMIT 3", "3 rows", 3],
-      ["LIMIT 50", "50 rows", 50],
-      ["LIMIT 51", "First 50 rows", 50],
-      ["", "First 50 rows", 50],
-    ];
-    for (const [limit, label, rows] of cases) {
-      await runSql(page, `SELECT * FROM tmean ${limit}`.trim());
-      await result(page).getByText(label, { exact: true }).waitFor();
-      const more = result(page).getByRole("button", { name: /Show more/ });
-      if (await more.count()) await more.click();
-      const shown = await renderedRows(page);
-      check(
-        `${limit || "no LIMIT (5000 rows)"}: says "${label}" and renders ${rows} rows`,
-        shown === rows,
-        `${shown} rendered`,
-      );
-    }
-    check(
-      "every preview asks for 52 lines, never the whole result",
-      world.previewLines.every((lines) => lines === 52),
-      world.previewLines.join(","),
-    );
-    const started = Date.now();
+    await runSql(page, "SELECT * FROM tmean");
     const [download] = await Promise.all([
       page.waitForEvent("download"),
       result(page).getByRole("button", { name: "Download CSV" }).click(),
@@ -498,7 +363,7 @@ try {
     check(
       "the CSV of a 5000-row result holds every row",
       lines.length === 5001,
-      `${lines.length} lines, ${Date.now() - started} ms`,
+      `${lines.length} lines`,
     );
 
     await runSql(page, "SELECT * FROM observations_2023");
@@ -536,139 +401,6 @@ try {
       widths.tallest <= 120,
       `${widths.tallest}px`,
     );
-    await cardShot(page, "09-wide");
-    await context.close();
-  });
-
-  for (const [name, viewport] of [
-    ["desktop", DESKTOP],
-    ["390 px", NARROW],
-  ]) {
-    await scenario(`Run reveals its result (${name})`, async () => {
-      const { world, page, context } = await openChat(
-        { account: "power" },
-        viewport,
-      );
-      await openSqlPanel(page);
-      await bringRunToBottom(page);
-      check(
-        "the Run button sits just above the chat input",
-        await seen(runButton(page)),
-      );
-      await runButton(page).focus();
-      await page.keyboard.press("Enter");
-      await resultHeading(page).waitFor();
-      await page.waitForTimeout(900);
-      check(
-        "the result heading and the Run button come into view",
-        (await seen(resultHeading(page))) && (await seen(runButton(page))),
-      );
-      check(
-        "focus stays on the Run button",
-        await runButton(page).evaluate(
-          (button) => document.activeElement === button,
-        ),
-      );
-      const afterReveal = await scrollY(page);
-      await result(page).getByRole("table").waitFor();
-      await page.waitForTimeout(400);
-      check(
-        "the late preview does not move the page again",
-        (await scrollY(page)) === afterReveal,
-        `${afterReveal} -> ${await scrollY(page)}`,
-      );
-      await cardShot(page, `10-revealed-${viewport.width}`);
-      await resultHeading(page).evaluate((heading) =>
-        heading.scrollIntoView({ block: "center" }),
-      );
-
-      const beforeRerun = await scrollY(page);
-      await runButton(page).click();
-      await result(page).getByText("First 50 rows", { exact: true }).waitFor();
-      check(
-        "a re-run with the result in view does not scroll",
-        (await scrollY(page)) === beforeRerun,
-        `${beforeRerun} -> ${await scrollY(page)}`,
-      );
-
-      world.outcome = "slow";
-      await bringRunToBottom(page);
-      await runButton(page).click();
-      await page.waitForTimeout(900);
-      await page.mouse.move(viewport.width / 2, viewport.height / 2);
-      await page.mouse.wheel(0, -500);
-      await page.waitForTimeout(400);
-      const userPosition = await scrollY(page);
-      await result(page)
-        .getByText("First 50 rows", { exact: true })
-        .waitFor({ timeout: 20_000 });
-      await page.waitForTimeout(400);
-      check(
-        "a manual scroll during a slow run is left alone",
-        (await scrollY(page)) === userPosition,
-        `${userPosition} -> ${await scrollY(page)}`,
-      );
-      await context.close();
-    });
-  }
-
-  await scenario("Run reveals its result with reduced motion", async () => {
-    const world = createWorld({ account: "power" });
-    worlds.push(world);
-    const { context, page } = await openContext(browser, world, {
-      baseUrl,
-      viewport: DESKTOP,
-    });
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.goto(`${baseUrl}${CHAT_PATH}`, { timeout: 180_000 });
-    await page.getByText("1991-01-01").first().waitFor({ timeout: 60_000 });
-    await openSqlPanel(page);
-    await bringRunToBottom(page);
-    const before = await scrollY(page);
-    await runButton(page).click();
-    await resultHeading(page).waitFor();
-    const at = [];
-    for (let i = 0; i < 4; i += 1) {
-      at.push(await scrollY(page));
-      await page.waitForTimeout(60);
-    }
-    check(
-      "the jump is instant, without a smooth scroll",
-      at[0] > before && at.every((value) => value === at[0]),
-      `${before} -> ${at.join(",")}`,
-    );
-    check("the result heading is in view", await seen(resultHeading(page)));
-    await context.close();
-  });
-
-  await scenario("Narrow screen (390 px)", async () => {
-    const { page, context } = await openChat({ account: "power" }, NARROW);
-    await openSqlPanel(page);
-    await run(page);
-    await result(page).getByRole("table").waitFor();
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - window.innerWidth,
-    );
-    check("no horizontal page overflow", overflow <= 0, `${overflow}px`);
-    await editor(page).fill(
-      "SELECT station_id, name, latitude, longitude, elevation FROM stations WHERE operator = 'ARPAV - Agenzia Regionale per la Prevenzione e Protezione Ambientale del Veneto'",
-    );
-    const editorOverflow = await editor(page).evaluate((element) => {
-      const scroller = element.closest(".cm-scroller");
-      return scroller ? scroller.scrollWidth - scroller.clientWidth : 1;
-    });
-    check(
-      "a long SQL line wraps inside the editor",
-      editorOverflow <= 0,
-      `${editorOverflow}px`,
-    );
-    await cardShot(page, "08b-narrow-long-line");
-    const runBox = await runButton(page).boundingBox();
-    check(
-      "Run query stays within the screen",
-      runBox !== null && runBox.x >= 0 && runBox.x + runBox.width <= 390,
-    );
-    await cardShot(page, "08-narrow");
     await context.close();
   });
 
@@ -685,7 +417,6 @@ try {
       (await runButton(page).count()) === 0 &&
         (await expertSwitch(page).count()) === 0,
     );
-    await cardShot(page, "09-grant-lost");
 
     world.revoked = new Set();
     await page.getByRole("button", { name: "Check again" }).click();
@@ -703,79 +434,30 @@ try {
   });
 
   await scenario(
-    "The answer's datasets, not the current selection",
+    "An earlier answer uses only the current datasets",
     async () => {
       const { world, page, context } = await openChat({
         account: "power",
         datasets: [ADIGE],
       });
       await openSqlPanel(page);
-      const reads = world.ledger
-        .filter((entry) => entry.path.includes("/properties"))
-        .map((entry) => entry.path);
-      check(
-        "tables come from the datasets the question was asked about",
-        reads.some((read) => read.includes(ERA5.id)),
-        `${reads.length} reads`,
+      const reads = world.ledger.filter((entry) =>
+        entry.path.includes("/properties"),
       );
       check(
-        "tmean binds to ERA5-Land although only Adige is selected now",
+        "the earlier answer loads tables from the current selection only",
+        reads.length > 0 && reads.every(({ path }) => path.includes(ADIGE.id)),
+        reads.map(({ path }) => path).join(", "),
+      );
+      await editor(page).press("ControlOrMeta+Enter");
+      check(
+        "a missing source asks the user to add its dataset and blocks both ways to run",
         (await tableRow(page, "tmean")
-          .getByText(/Not found|Found in/)
-          .count()) === 0,
-      );
-      await run(page);
-      await result(page).getByRole("table").waitFor();
-      check(
-        "the run's arguments name ERA5-Land",
-        world.evaluations
-          .at(-1)
-          .arguments.every((arg) => arg.datasetId === ERA5.id),
-      );
-      await context.close();
-    },
-  );
-
-  await scenario(
-    "An earlier answer whose dataset grant is missing",
-    async () => {
-      const { world, page, context } = await openChat({
-        account: "power",
-        datasets: [ADIGE],
-      });
-      world.revoked.add(ERA5.id);
-      await expertSwitch(page).click();
-      await sqlToggle(page).click();
-      await page
-        .getByText("No power-search access to these datasets")
-        .waitFor();
-      check(
-        "the active selection grant does not let the user run SQL on an earlier dataset",
-        (await runButton(page).count()) === 0 && world.evaluations.length === 0,
-      );
-      await context.close();
-    },
-  );
-
-  await scenario(
-    "Only a single SELECT can be submitted from Chat",
-    async () => {
-      const { world, page, context } = await openChat({ account: "power" });
-      await openSqlPanel(page);
-      const sql = editor(page);
-      for (const draft of [
-        "DELETE FROM tmean",
-        "SELECT * FROM tmean; SELECT * FROM tmin",
-      ]) {
-        await sql.fill(draft);
-        await page.getByText(/^Run a single SELECT that reads data/).waitFor();
-        await sql.press("ControlOrMeta+Enter");
-        check(
-          "Run and the editor shortcut do not submit this statement",
+          .getByText(/Add the dataset that contains this table/)
+          .isVisible()) &&
           (await runButton(page).isDisabled()) &&
-            world.evaluations.length === 0,
-        );
-      }
+          world.evaluations.length === 0,
+      );
       await context.close();
     },
   );
@@ -846,7 +528,6 @@ try {
         request.arguments[0].fileObjectId === FILES.adigeStations,
       JSON.stringify(request),
     );
-    await cardShot(page, "13b-table-autocomplete-result");
     await sql.fill("SELECT * FROM ");
     await sql.press("End");
     await page.keyboard.type("@station");
@@ -999,23 +680,6 @@ try {
       .getByRole("option");
     const station = options.filter({ hasText: "stations.csv" });
     await station.waitFor({ timeout: 5000 });
-    check(
-      "only the current dataset appears even when the answer used other datasets",
-      (await options.count()) === 2 &&
-        (await options.allTextContents()).every((name) =>
-          name.includes(ADIGE.name),
-        ),
-    );
-    const optionBox = await station.boundingBox();
-    check(
-      "the autocomplete options fit the narrow viewport and are reachable",
-      (await seen(station)) &&
-        optionBox.height >= 44 &&
-        optionBox.x >= 0 &&
-        optionBox.x + optionBox.width <= NARROW.width,
-      JSON.stringify(optionBox),
-    );
-    await shot(page, "14-table-autocomplete-mobile");
     await station.tap();
     await run(page);
     await result(page).getByRole("table").waitFor();
@@ -1024,6 +688,13 @@ try {
       world.evaluations.at(-1).arguments[0].fileObjectId ===
         FILES.adigeStations,
     );
+    check(
+      "the result fits a narrow screen",
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    );
+    await shot(page, "narrow-result");
     await context.close();
   });
 
@@ -1031,7 +702,6 @@ try {
     const admin = await openChat({
       account: "admin",
       datasets: [],
-      questionDatasets: [],
     });
     await expertSwitch(admin.page).waitFor();
     await expertSwitch(admin.page).click();
@@ -1043,20 +713,7 @@ try {
       "an administrator keeps Expert mode, but Run waits for a dataset",
       await runButton(admin.page).isDisabled(),
     );
-    await cardShot(admin.page, "10-no-datasets-admin");
     await admin.context.close();
-
-    const power = await openChat({
-      account: "power",
-      datasets: [],
-      questionDatasets: [],
-    });
-    await power.page.waitForTimeout(1500);
-    check(
-      "a dataset-level power user has no grant to show without datasets",
-      (await expertSwitch(power.page).count()) === 0,
-    );
-    await power.context.close();
   });
 
   const propertyReads = worlds

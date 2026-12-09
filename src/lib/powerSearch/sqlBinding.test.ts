@@ -248,18 +248,26 @@ describe("findLimitIssues", () => {
     );
   });
 
-  it("names each construct the query service does not run", () => {
-    expect(findLimitIssues("WITH x AS (SELECT 1) SELECT * FROM x")).toEqual([
-      "with",
-      "subquery",
-    ]);
+  it("warns about a read-only CTE with a quoted semicolon and about set operations", () => {
+    expect(
+      findLimitIssues("WITH x AS (SELECT ';' FROM t) SELECT * FROM x;"),
+    ).toEqual(["with", "subquery"]);
     expect(findLimitIssues("SELECT a FROM t UNION SELECT a FROM u")).toEqual([
       "set-operation",
     ]);
-    expect(findLimitIssues("SELECT 1; SELECT 2")).toEqual([
-      "several-statements",
-    ]);
-    expect(findLimitIssues("DELETE FROM t")).toEqual(["not-select"]);
+  });
+
+  it.each([
+    ["DELETE FROM t", "not-select"],
+    ["SELECT * FROM t; SELECT * FROM t", "several-statements"],
+    ["WITH x AS (SELECT * FROM t) DELETE FROM t", "not-select"],
+    [
+      "WITH removed AS (DELETE FROM t RETURNING *) SELECT * FROM removed",
+      "not-select",
+    ],
+    ["SELECT * INTO new_table FROM t", "select-into"],
+  ])("rejects %s with %s", (sql, issue) => {
+    expect(findLimitIssues(sql)).toContain(issue);
   });
 });
 
@@ -350,20 +358,11 @@ it.each([
   expect(findTableMention(sql, sql.length)).toBeUndefined();
 });
 
-it("does not reuse a selected table from the answer after it leaves the current selection", () => {
+it("does not rebind an editor choice after its dataset leaves the selection", () => {
   const sql = 'SELECT * FROM "stations"';
   const [ref] = findTableReferences(sql);
   const selections = [
     { from: ref.start, to: ref.end, tableKey: STATIONS_B.key },
   ];
-  const available = [STATIONS_A, STATIONS_B];
-  expect(
-    bindTables(sql, available, {}, selections, {
-      autocompleteTables: [STATIONS_A],
-    }).request,
-  ).toBeNull();
-  expect(
-    bindTables(sql, available, { '"stations"': STATIONS_B.key }).request
-      ?.arguments[0].datasetId,
-  ).toBe("hydro");
+  expect(bindTables(sql, [STATIONS_A], {}, selections).request).toBeNull();
 });
