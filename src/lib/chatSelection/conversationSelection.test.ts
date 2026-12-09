@@ -88,18 +88,16 @@ describe("conversationSelection", () => {
     expect(readConversationSelection(OTHER, ME)).toEqual([B]);
   });
 
-  it("clears every conversation's entry and every handed-over list, nothing else", () => {
+  it("clears every conversation's entry and nothing else", () => {
     storeConversationSelection(CONV, ME, [A]);
     storeConversationSelection(OTHER, ME, [B]);
     sessionStorage.setItem("lastConversationId", CONV);
-    sessionStorage.setItem("dg.chatSelection.ref", "{}");
 
     clearConversationSelections();
 
     expect(readConversationSelection(CONV, ME)).toBeNull();
     expect(readConversationSelection(OTHER, ME)).toBeNull();
     expect(sessionStorage.getItem("lastConversationId")).toBe(CONV);
-    expect(sessionStorage.getItem("dg.chatSelection.ref")).toBeNull();
   });
 
   it("never throws when storage is blocked", () => {

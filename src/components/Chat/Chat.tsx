@@ -572,14 +572,33 @@ export default function Chat({
 
   /**
    * Saves the selection a question is asked with before it is sent (D18).
-   * The save logs its own failures; the question goes out either way.
+   * Nothing is saved without a session. The save logs its own failures; the
+   * question goes out either way.
    */
   const saveBeforeAsking = async (id: string, datasetIds: string[]) => {
+    if (!api.hasToken) return;
     try {
       await saveSelection?.(id, datasetIds);
     } catch {
       // Not blocking: the tab keeps its selection.
     }
+  };
+
+  /** Asks an open conversation's datasets, once their selection is saved. */
+  const askInData = async (id: string, query: string, datasetIds: string[]) => {
+    await saveBeforeAsking(id, datasetIds);
+    return api.searchInDataExplore({
+      conversationOptions: {
+        conversationId: id,
+        autoCreateConversation: false,
+      },
+      project: {
+        fields: ["question", "data", "status", "entries"],
+      },
+      query,
+      resultCount: 100,
+      datasetIds,
+    });
   };
 
   const sendMessage = async (text: string) => {
@@ -621,21 +640,11 @@ export default function Chat({
           return;
         }
 
-        const payload = {
-          conversationOptions: {
-            conversationId: conversationId,
-            autoCreateConversation: false,
-          },
-          project: {
-            fields: ["question", "data", "status", "entries"],
-          },
-          query: userMessage.content,
-          resultCount: 100,
-          datasetIds: selectedDatasets,
-        };
-
-        await saveBeforeAsking(conversationId, payload.datasetIds);
-        const apiResponse = await api.searchInDataExplore(payload);
+        const apiResponse = await askInData(
+          conversationId,
+          userMessage.content,
+          selectedDatasets,
+        );
 
         // Process the API response directly to create AI message
         const aiMessage = parseSearchInDataExploreResponse(
@@ -663,8 +672,8 @@ export default function Chat({
           setIsGeneratingAIResponse(false);
           return;
         }
-        // Step 1: an open conversation keeps the question and saves its now
-        // empty selection first (D18); otherwise create one.
+        // Step 1: an open conversation saves its now empty selection (D18)
+        // and keeps the question; otherwise a conversation is created.
         if (conversationId) await saveBeforeAsking(conversationId, []);
         const conversationIdFromPersist =
           conversationId ??
@@ -1097,21 +1106,11 @@ export default function Chat({
     setError(null);
 
     try {
-      const payload = {
-        conversationOptions: {
-          conversationId,
-          autoCreateConversation: false,
-        },
-        project: {
-          fields: ["question", "data", "status", "entries"],
-        },
-        query: previousUserQuestion,
-        resultCount: 100,
+      const apiResponse = await askInData(
+        conversationId,
+        previousUserQuestion,
         datasetIds,
-      };
-
-      await saveBeforeAsking(conversationId, datasetIds);
-      const apiResponse = await api.searchInDataExplore(payload);
+      );
       const aiMessage = parseSearchInDataExploreResponse(
         apiResponse,
         datasetIds,

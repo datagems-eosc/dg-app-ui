@@ -2,12 +2,12 @@
 
 import { signOut } from "next-auth/react";
 import { useEffect } from "react";
-import { clearConversationSelections } from "@/lib/chatSelection/conversationSelection";
+import { clearTabSelections } from "@/lib/chatSelection/tabSelections";
 import { getNavigationUrl } from "@/lib/utils";
 
 export default function LogoutPage() {
   useEffect(() => {
-    clearConversationSelections();
+    clearTabSelections();
     signOut({ callbackUrl: getNavigationUrl("/") });
   }, []);
 

@@ -549,6 +549,23 @@ describe("Chat – a question without datasets in an open conversation", () => {
     );
   });
 
+  it("discovers only once the emptied selection is saved", async () => {
+    let saved: (ok: boolean) => void = () => {};
+    const saveSelection = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          saved = resolve;
+        }),
+    );
+    await askAfterDeselectAll("rainfall in Zurich", { saveSelection });
+
+    expect(saveSelection).toHaveBeenCalledOnce();
+    expect(api.searchCrossDataset).not.toHaveBeenCalled();
+
+    await act(async () => saved(true));
+    await waitFor(() => expect(api.searchCrossDataset).toHaveBeenCalledOnce());
+  });
+
   it("still discovers when saving the emptied selection fails", async () => {
     const saveSelection = vi.fn().mockRejectedValue(new Error("offline"));
     await askAfterDeselectAll("rainfall in Zurich", { saveSelection });
@@ -1716,6 +1733,10 @@ describe("Chat – saves the selection before asking (D18)", () => {
     api.searchInDataExplore.mockResolvedValue(answer);
   });
 
+  afterEach(() => {
+    api.hasToken = true;
+  });
+
   const inConversation = (
     selectedDatasets: string[],
     saveSelection: React.ComponentProps<typeof Chat>["saveSelection"],
@@ -1731,6 +1752,49 @@ describe("Chat – saves the selection before asking (D18)", () => {
 
   const firstCall = (mock: { mock: { invocationCallOrder: number[] } }) =>
     mock.mock.invocationCallOrder[0];
+
+  it("shows a typed question while its selection is still saving", async () => {
+    let saved: (ok: boolean) => void = () => {};
+    const saveSelection = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          saved = resolve;
+        }),
+    );
+    inConversation(["ds-1", "ds-2"], saveSelection);
+
+    await send("and in Geneva?");
+
+    expect(screen.getByText("and in Geneva?")).toBeInTheDocument();
+    expect(saveSelection).toHaveBeenCalledOnce();
+    expect(api.searchInDataExplore).not.toHaveBeenCalled();
+
+    await act(async () => saved(true));
+    await waitFor(() => expect(api.searchInDataExplore).toHaveBeenCalledOnce());
+  });
+
+  it.each([
+    ["with datasets", ["ds-1"]],
+    ["without datasets", []],
+  ])("saves nothing for a question %s without a session", async (_, ids) => {
+    api.hasToken = false;
+    const saveSelection = vi.fn().mockResolvedValue(true);
+    inConversation(ids, saveSelection);
+
+    await send();
+
+    expect(saveSelection).not.toHaveBeenCalled();
+  });
+
+  it("saves nothing for an accepted proposal without a session", async () => {
+    api.hasToken = false;
+    const saveSelection = vi.fn().mockResolvedValue(true);
+    inConversation(["ds-2"], saveSelection);
+
+    await click("Use these datasets");
+
+    expect(saveSelection).not.toHaveBeenCalled();
+  });
 
   it("saves a typed question's selection before sending it", async () => {
     const saveSelection = vi.fn().mockResolvedValue(true);
@@ -1815,6 +1879,7 @@ describe("Chat – saves the selection before asking (D18)", () => {
   });
 
   it("not for a question without datasets in a new chat", async () => {
+    api.persistConversation.mockResolvedValue({ id: "conv-2" });
     api.searchCrossDataset.mockResolvedValue({ result: [] });
     const saveSelection = vi.fn().mockResolvedValue(true);
     renderChat({ selectedDatasets: [], saveSelection });

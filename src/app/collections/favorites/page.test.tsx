@@ -10,6 +10,9 @@ const { FAVORITE, state } = vi.hoisted(() => {
 const push = vi.hoisted(() => vi.fn());
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+vi.mock("@/hooks/useApi", () => ({
+  useApi: () => ({ sessionPrincipalId: "user-1" }),
+}));
 vi.mock("@/contexts/DatasetContext", () => ({ useDataset: () => state }));
 vi.mock("@/components/DashboardLayout", () => ({
   default: ({ children }: { children: ReactNode }) => children,

@@ -269,11 +269,22 @@ export default function Browse({
   // The datasets the collection modal opens for.
   const [modalDatasetIds, setModalDatasetIds] = useState<string[]>([]);
   // A card's Add builds this list, kept apart from the chat selection; it has
-  // its own Selected panel whose action is "Add to collection".
-  const [collectionList, setCollectionList] = useState<string[]>([]);
-  const collectionDatasets = collectionListShownOnly
-    ? collectionList.filter((id) => datasets.some((d) => d.id === id))
+  // its own Selected panel whose action is "Add to collection". Each dataset
+  // is kept as it was when added, so the panel still names it after a search
+  // leaves it off the page.
+  const [collectionList, setCollectionList] = useState<
+    DatasetWithCollections[]
+  >([]);
+  const collectionItems = collectionListShownOnly
+    ? collectionList.filter((item) => datasets.some((d) => d.id === item.id))
     : collectionList;
+  const collectionDatasets = collectionItems.map((item) => item.id);
+  const collectionPanelDatasets = [
+    ...datasets,
+    ...collectionItems.filter(
+      (item) => !datasets.some((d) => d.id === item.id),
+    ),
+  ];
   const [collectionPanel, setCollectionPanel] = useState<
     "closed" | "entering" | "open" | "closing"
   >("closed");
@@ -748,10 +759,12 @@ export default function Browse({
       return;
     }
     if (collectionDatasets.includes(dataset.id)) {
-      setCollectionList(collectionDatasets.filter((id) => id !== dataset.id));
+      setCollectionList(
+        collectionItems.filter((item) => item.id !== dataset.id),
+      );
       return;
     }
-    setCollectionList([...collectionDatasets, dataset.id]);
+    setCollectionList([...collectionItems, dataset]);
     openCollectionPanel();
   };
 
@@ -1529,9 +1542,11 @@ export default function Browse({
           >
             <SelectedDatasetsPanel
               selectedDatasetIds={collectionDatasets}
-              datasets={datasets}
+              datasets={collectionPanelDatasets}
               onRemoveDataset={(id: string) =>
-                setCollectionList(collectionDatasets.filter((d) => d !== id))
+                setCollectionList(
+                  collectionItems.filter((item) => item.id !== id),
+                )
               }
               onAddToCollection={handleAddListToCollection}
               onClose={closeCollectionPanel}

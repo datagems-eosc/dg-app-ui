@@ -10,33 +10,39 @@ import {
   MAX_URL_DATASETS,
   readChatSelection,
   SELECTION_TTL_MS,
+  type SearchParamsLike,
 } from "./handover";
+
+// Short lists go in the address whoever is signed in.
+const toChat = (list: readonly string[]) => chatUrlForDatasets(list, null);
+const fromAddress = (query: SearchParamsLike | null | undefined) =>
+  readChatSelection(query, null);
 
 describe("chatUrlForDatasets", () => {
   it("returns plain /chat for an empty list", () => {
-    expect(chatUrlForDatasets([])).toBe("/chat");
+    expect(toChat([])).toBe("/chat");
   });
 
   it("carries the dataset IDs in the order chosen", () => {
-    expect(chatUrlForDatasets([DATASET_ID, OTHER_DATASET_ID])).toBe(
+    expect(toChat([DATASET_ID, OTHER_DATASET_ID])).toBe(
       `/chat?datasets=${DATASET_ID},${OTHER_DATASET_ID}`,
     );
   });
 
   it("keeps the first occurrence of a duplicate", () => {
-    expect(
-      chatUrlForDatasets([OTHER_DATASET_ID, DATASET_ID, OTHER_DATASET_ID]),
-    ).toBe(`/chat?datasets=${OTHER_DATASET_ID},${DATASET_ID}`);
+    expect(toChat([OTHER_DATASET_ID, DATASET_ID, OTHER_DATASET_ID])).toBe(
+      `/chat?datasets=${OTHER_DATASET_ID},${DATASET_ID}`,
+    );
   });
 
   it("drops values that are not dataset IDs", () => {
-    expect(
-      chatUrlForDatasets(["", "not-an-id", DATASET_ID, "1,2", "<x>"]),
-    ).toBe(`/chat?datasets=${DATASET_ID}`);
+    expect(toChat(["", "not-an-id", DATASET_ID, "1,2", "<x>"])).toBe(
+      `/chat?datasets=${DATASET_ID}`,
+    );
   });
 
   it("returns plain /chat when nothing valid remains", () => {
-    expect(chatUrlForDatasets(["abc"])).toBe("/chat");
+    expect(toChat(["abc"])).toBe("/chat");
   });
 });
 
@@ -45,17 +51,14 @@ const params = (query: string) => new URLSearchParams(query);
 describe("readChatSelection", () => {
   it("reads the dataset IDs in order", () => {
     expect(
-      readChatSelection(params(`datasets=${DATASET_ID},${OTHER_DATASET_ID}`)),
+      fromAddress(params(`datasets=${DATASET_ID},${OTHER_DATASET_ID}`)),
     ).toEqual([DATASET_ID, OTHER_DATASET_ID]);
   });
 
   it("round-trips with chatUrlForDatasets", () => {
-    const url = chatUrlForDatasets([OTHER_DATASET_ID, DATASET_ID]);
+    const url = toChat([OTHER_DATASET_ID, DATASET_ID]);
     const query = url.slice(url.indexOf("?") + 1);
-    expect(readChatSelection(params(query))).toEqual([
-      OTHER_DATASET_ID,
-      DATASET_ID,
-    ]);
+    expect(fromAddress(params(query))).toEqual([OTHER_DATASET_ID, DATASET_ID]);
   });
 
   it.each([
@@ -65,20 +68,20 @@ describe("readChatSelection", () => {
     ["non-GUID", "datasets=abc,123"],
     ["garbled", "datasets=%E0%A4%A,,;;"],
   ])("returns [] for a %s", (_label, query) => {
-    expect(readChatSelection(params(query))).toEqual([]);
+    expect(fromAddress(params(query))).toEqual([]);
   });
 
   it("drops only the bad entries and duplicates", () => {
     expect(
-      readChatSelection(
+      fromAddress(
         params(`datasets=nope,${DATASET_ID},,${DATASET_ID.toUpperCase()}`),
       ),
     ).toEqual([DATASET_ID]);
   });
 
   it("returns [] without search params", () => {
-    expect(readChatSelection(null)).toEqual([]);
-    expect(readChatSelection(undefined)).toEqual([]);
+    expect(fromAddress(null)).toEqual([]);
+    expect(fromAddress(undefined)).toEqual([]);
   });
 });
 
@@ -123,76 +126,139 @@ describe("long hand-over lists", () => {
     });
   });
 
+  const ME = "principal-1";
+  const urlFor = (list: readonly string[]) =>
+    selection.chatUrlForDatasets(list, ME);
+  const read = (query: URLSearchParams) =>
+    selection.readChatSelection(query, ME);
+
+  it("keeps a stored list for the user who chose it", () => {
+    const list = ids(60);
+    const url = urlFor(list);
+    expect(selection.readChatSelection(queryOf(url), ME)).toEqual(list);
+  });
+
+  it("does not give a stored list to another user", () => {
+    const url = urlFor(ids(60));
+    expect(selection.readChatSelection(queryOf(url), "principal-2")).toEqual(
+      [],
+    );
+  });
+
+  it("does not give a stored list to a signed-out reader", () => {
+    const url = urlFor(ids(60));
+    expect(selection.readChatSelection(queryOf(url), null)).toEqual([]);
+  });
+
+  it("puts a long list in the address when nobody is signed in", () => {
+    const list = ids(60);
+    expect(selection.chatUrlForDatasets(list, null)).toBe(
+      `/chat?datasets=${list.join(",")}`,
+    );
+    expect(storage.length).toBe(0);
+  });
+
+  it("reads a stored entry without an owner as empty", () => {
+    const url = urlFor(ids(60));
+    for (const key of storage.data.keys()) {
+      storage.data.set(key, JSON.stringify({ ids: ids(60), createdAt: now }));
+    }
+    expect(read(queryOf(url))).toEqual([]);
+  });
+
   it("keeps up to the limit in the address", () => {
-    const url = selection.chatUrlForDatasets(ids(MAX_URL_DATASETS));
+    const url = urlFor(ids(MAX_URL_DATASETS));
     expect(url.startsWith("/chat?datasets=")).toBe(true);
     expect(storage.length).toBe(0);
   });
 
   it("stores a longer list tab-locally and puts only a reference in the address", () => {
     const list = ids(MAX_URL_DATASETS + 1);
-    const url = selection.chatUrlForDatasets(list);
+    const url = urlFor(list);
     expect(url).toBe("/chat?selection=ref-1");
-    expect(selection.readChatSelection(queryOf(url))).toEqual(list);
+    expect(read(queryOf(url))).toEqual(list);
   });
 
   it("keeps a selection longer than the address limit whole", () => {
     const list = ids(MAX_HANDOVER_DATASETS + 5);
-    const url = selection.chatUrlForDatasets(list);
-    expect(selection.readChatSelection(queryOf(url))).toEqual(list);
+    const url = urlFor(list);
+    expect(read(queryOf(url))).toEqual(list);
   });
 
   it("still resolves the reference just before it expires", () => {
     const list = ids(60);
-    const url = selection.chatUrlForDatasets(list);
+    const url = urlFor(list);
     now += SELECTION_TTL_MS;
-    expect(selection.readChatSelection(queryOf(url))).toEqual(list);
+    expect(read(queryOf(url))).toEqual(list);
   });
 
   it("reads an expired reference as empty", () => {
-    const url = selection.chatUrlForDatasets(ids(60));
+    const url = urlFor(ids(60));
     now += SELECTION_TTL_MS + 1;
-    expect(selection.readChatSelection(queryOf(url))).toEqual([]);
+    expect(read(queryOf(url))).toEqual([]);
   });
 
   it("reads an unknown reference as empty", () => {
-    expect(selection.readChatSelection(params("selection=nope"))).toEqual([]);
+    expect(read(params("selection=nope"))).toEqual([]);
   });
 
   it("reads a corrupted stored entry as empty", () => {
-    const url = selection.chatUrlForDatasets(ids(60));
+    const url = urlFor(ids(60));
     for (const key of storage.data.keys()) storage.data.set(key, "{oops");
-    expect(selection.readChatSelection(queryOf(url))).toEqual([]);
+    expect(read(queryOf(url))).toEqual([]);
   });
 
   it("re-validates stored IDs", () => {
-    const url = selection.chatUrlForDatasets(ids(60));
+    const url = urlFor(ids(60));
     for (const key of storage.data.keys()) {
       storage.data.set(
         key,
         JSON.stringify({
           ids: ["bad", DATASET_ID, DATASET_ID],
           createdAt: now,
+          principalId: ME,
         }),
       );
     }
-    expect(selection.readChatSelection(queryOf(url))).toEqual([DATASET_ID]);
+    expect(read(queryOf(url))).toEqual([DATASET_ID]);
   });
 
   it("prunes entries older than 24 hours on write", () => {
-    selection.chatUrlForDatasets(ids(60));
+    urlFor(ids(60));
     now += SELECTION_TTL_MS + 1;
-    const url = selection.chatUrlForDatasets(ids(70));
+    const url = urlFor(ids(70));
     expect(storage.length).toBe(1);
-    expect(selection.readChatSelection(queryOf(url))).toHaveLength(70);
+    expect(read(queryOf(url))).toHaveLength(70);
   });
 
   it("leaves unrelated storage keys alone when pruning", () => {
     storage.setItem("lastConversationId", "c-1");
-    selection.chatUrlForDatasets(ids(60));
+    urlFor(ids(60));
     now += SELECTION_TTL_MS + 1;
-    selection.chatUrlForDatasets(ids(60));
+    urlFor(ids(60));
     expect(storage.getItem("lastConversationId")).toBe("c-1");
+  });
+
+  it("clears every stored list and nothing else", () => {
+    storage.setItem("lastConversationId", "c-1");
+    const first = urlFor(ids(60));
+    const second = urlFor(ids(70));
+
+    selection.clearStoredHandovers();
+
+    expect(read(queryOf(first))).toEqual([]);
+    expect(read(queryOf(second))).toEqual([]);
+    expect(storage.length).toBe(1);
+    expect(storage.getItem("lastConversationId")).toBe("c-1");
+  });
+
+  it("never throws when clearing without storage", () => {
+    const blocked = createChatSelection({
+      storage: () => {
+        throw new Error("SecurityError");
+      },
+    });
+    expect(() => blocked.clearStoredHandovers()).not.toThrow();
   });
 
   it("falls back to the address form when storage refuses the write", () => {
@@ -200,7 +266,7 @@ describe("long hand-over lists", () => {
       throw new Error("QuotaExceededError");
     };
     const list = ids(60);
-    const url = selection.chatUrlForDatasets(list);
+    const url = urlFor(list);
     expect(url).toBe(`/chat?datasets=${list.join(",")}`);
   });
 
@@ -211,19 +277,19 @@ describe("long hand-over lists", () => {
       },
     });
     const list = ids(60);
-    expect(blocked.chatUrlForDatasets(list)).toBe(
+    expect(blocked.chatUrlForDatasets(list, ME)).toBe(
       `/chat?datasets=${list.join(",")}`,
     );
-    expect(blocked.readChatSelection(params("selection=ref-1"))).toEqual([]);
+    expect(blocked.readChatSelection(params("selection=ref-1"), ME)).toEqual(
+      [],
+    );
   });
 });
 
 describe("hand-over size limit", () => {
   it("reads at most the limit from a hand-edited address, keeping the first", () => {
     const all = ids(MAX_HANDOVER_DATASETS + 5);
-    const read = readChatSelection(
-      new URLSearchParams({ datasets: all.join(",") }),
-    );
+    const read = fromAddress(new URLSearchParams({ datasets: all.join(",") }));
 
     expect(read).toEqual(all.slice(0, MAX_HANDOVER_DATASETS));
   });

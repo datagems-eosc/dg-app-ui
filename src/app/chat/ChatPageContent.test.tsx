@@ -42,6 +42,7 @@ vi.mock("@/components/ProtectedPage", () => ({
 }));
 
 import { forgetGlobalPermissions } from "@/lib/chatSelection/globalPermissions";
+import { chatUrlForDatasets } from "@/lib/chatSelection/handover";
 import { handoffStore } from "@/lib/intentRouting/handoffStore";
 import { ChatPageContent } from "./ChatPageContent";
 
@@ -153,6 +154,93 @@ describe("ChatPageContent – dataset hand-over", () => {
       ]),
     );
     expect(lastChatProps().initialHandoff).toBeUndefined();
+  });
+
+  describe("a long list kept in this tab", () => {
+    const longList = () => [
+      SEARCHABLE_A,
+      SEARCHABLE_B,
+      ...Array.from(
+        { length: 49 },
+        (_, i) =>
+          `00000000-0000-4000-8000-${(i + 1).toString(16).padStart(12, "0")}`,
+      ),
+    ];
+    const handOverAs = (principalId: string) => {
+      const url = chatUrlForDatasets(longList(), principalId);
+      searchParams = new URLSearchParams(url.slice(url.indexOf("?") + 1));
+    };
+    afterEach(() => {
+      api.sessionPrincipalId = null;
+      window.sessionStorage.clear();
+    });
+
+    it("is selected for the user who chose it", async () => {
+      handOverAs("user-1");
+      api.sessionPrincipalId = "user-1";
+      render(<ChatPageContent />);
+
+      await waitFor(() =>
+        expect(lastChatProps().selectedDatasets).toEqual([
+          SEARCHABLE_A,
+          SEARCHABLE_B,
+        ]),
+      );
+    });
+
+    it("is not looked up for another user signed in on the tab", async () => {
+      handOverAs("user-1");
+      api.sessionPrincipalId = "user-2";
+      render(<ChatPageContent />);
+
+      await act(async () => {});
+      expect(api.queryDatasets).not.toHaveBeenCalled();
+      expect(lastChatProps().selectedDatasets).toEqual([]);
+    });
+
+    it("keeps edits made in Chat while the session is briefly renewed", async () => {
+      handOverAs("user-1");
+      api.sessionPrincipalId = "user-1";
+      const { rerender } = render(<ChatPageContent />);
+      await waitFor(() =>
+        expect(lastChatProps().selectedDatasets).toEqual([
+          SEARCHABLE_A,
+          SEARCHABLE_B,
+        ]),
+      );
+      const onChange = lastChatProps().onSelectedDatasetsChange as (
+        ids: string[],
+      ) => void;
+      act(() => onChange([SEARCHABLE_A]));
+
+      api.hasToken = false;
+      api.sessionPrincipalId = null;
+      rerender(<ChatPageContent />);
+      api.hasToken = true;
+      api.sessionPrincipalId = "user-1";
+      rerender(<ChatPageContent />);
+      await act(async () => {});
+
+      expect(api.queryDatasets).toHaveBeenCalledTimes(1);
+      expect(lastChatProps().selectedDatasets).toEqual([SEARCHABLE_A]);
+    });
+
+    it("drops the list when another account signs in after a renewal", async () => {
+      handOverAs("user-1");
+      api.sessionPrincipalId = "user-1";
+      const { rerender } = render(<ChatPageContent />);
+      await waitFor(() =>
+        expect(lastChatProps().selectedDatasets).toHaveLength(2),
+      );
+
+      api.sessionPrincipalId = null;
+      rerender(<ChatPageContent />);
+      api.sessionPrincipalId = "user-2";
+      rerender(<ChatPageContent />);
+      await act(async () => {});
+
+      expect(lastChatProps().selectedDatasets).toEqual([]);
+    });
   });
 
   it("resolves the hand-over with one lookup of only the fields it uses", async () => {

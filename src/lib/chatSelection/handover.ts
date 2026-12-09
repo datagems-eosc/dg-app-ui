@@ -2,11 +2,14 @@
  * Chat dataset hand-over — the one owner of how a dataset selection made on a
  * dataset list reaches Chat.
  *
- * Pages call `router.push(chatUrlForDatasets(selected))`; Chat reads the list
- * back with `readChatSelection(searchParams)`. The selection travels in the
+ * Pages open Chat through `useChatWithDatasets`, which calls
+ * `chatUrlForDatasets(selected, principalId)`; Chat reads the list back with
+ * `readChatSelection(searchParams, principalId)`. The selection travels in the
  * Chat address (`/chat?datasets=<id>,<id>`), so it survives reload and
- * Back/Forward. Longer lists go to this tab's storage for a day and are
- * cleared on sign-out.
+ * Back/Forward. Longer lists go to this tab's storage for a day, tagged with
+ * the signed-in principal: only that principal reads them back, so a list
+ * never reaches another account that signs in on the same tab. Sign-out also
+ * clears them.
  *
  * Dataset IDs are GUIDs on the Gateway (`DatasetLookup.Ids`). Anything else is
  * dropped here, so a hand-edited address never sends a value that would fail
@@ -31,8 +34,7 @@ export const MAX_HANDOVER_DATASETS = 500;
 export const SELECTION_TTL_MS = 24 * 60 * 60 * 1000;
 
 /** Key prefix of the stored long lists. */
-export const HANDOVER_STORAGE_PREFIX = "dg.chatSelection.";
-const STORAGE_PREFIX = HANDOVER_STORAGE_PREFIX;
+const STORAGE_PREFIX = "dg.chatSelection.";
 
 /** The part of `URLSearchParams` / Next's `ReadonlyURLSearchParams` used here. */
 export interface SearchParamsLike {
@@ -47,6 +49,7 @@ type StorageLike = Pick<
 interface StoredSelection {
   ids: string[];
   createdAt: number;
+  principalId: string;
 }
 
 interface ChatSelectionOptions {
@@ -54,6 +57,19 @@ interface ChatSelectionOptions {
   storage?: () => StorageLike | null;
   now?: () => number;
   randomId?: () => string;
+}
+
+/** Every key of `target` that starts with `prefix`, read before any removal. */
+export function keysWithPrefix(
+  target: Pick<Storage, "key" | "length">,
+  prefix: string,
+): string[] {
+  const keys: string[] = [];
+  for (let i = 0; i < target.length; i += 1) {
+    const key = target.key(i);
+    if (key?.startsWith(prefix)) keys.push(key);
+  }
+  return keys;
 }
 
 /** Valid IDs only, each once, first occurrence wins, at most `max`. */
@@ -90,7 +106,8 @@ function parseStored(value: string | null): StoredSelection | null {
       typeof parsed === "object" &&
       parsed !== null &&
       Array.isArray((parsed as StoredSelection).ids) &&
-      typeof (parsed as StoredSelection).createdAt === "number"
+      typeof (parsed as StoredSelection).createdAt === "number" &&
+      typeof (parsed as StoredSelection).principalId === "string"
     ) {
       return parsed as StoredSelection;
     }
@@ -104,8 +121,8 @@ function parseStored(value: string | null): StoredSelection | null {
  * Lists longer than {@link MAX_URL_DATASETS} are written to `sessionStorage`
  * under a fresh random key and the address carries `?selection=<key>`.
  * `sessionStorage` is per tab and survives reload, so reload and Back keep the
- * selection without leaking it into other tabs. When storage is unavailable,
- * the long list falls back to the address form.
+ * selection without leaking it into other tabs. Without a signed-in principal
+ * or usable storage, the long list falls back to the address form.
  */
 export function createChatSelection({
   storage = defaultStorage,
@@ -122,24 +139,19 @@ export function createChatSelection({
 
   const prune = (target: StorageLike) => {
     const cutoff = now() - SELECTION_TTL_MS;
-    const keys: string[] = [];
-    for (let i = 0; i < target.length; i += 1) {
-      const key = target.key(i);
-      if (key?.startsWith(STORAGE_PREFIX)) keys.push(key);
-    }
-    for (const key of keys) {
+    for (const key of keysWithPrefix(target, STORAGE_PREFIX)) {
       const entry = parseStored(target.getItem(key));
       if (!entry || entry.createdAt < cutoff) target.removeItem(key);
     }
   };
 
-  const store = (ids: string[]): string | null => {
+  const store = (ids: string[], principalId: string): string | null => {
     const target = getStorage();
     if (!target) return null;
     try {
       prune(target);
       const ref = randomId();
-      const entry: StoredSelection = { ids, createdAt: now() };
+      const entry: StoredSelection = { ids, createdAt: now(), principalId };
       target.setItem(`${STORAGE_PREFIX}${ref}`, JSON.stringify(entry));
       return ref;
     } catch {
@@ -147,12 +159,18 @@ export function createChatSelection({
     }
   };
 
-  const resolve = (ref: string): string[] => {
+  const resolve = (ref: string, principalId: string): string[] => {
     const target = getStorage();
     if (!target) return [];
     try {
       const entry = parseStored(target.getItem(`${STORAGE_PREFIX}${ref}`));
-      if (!entry || now() - entry.createdAt > SELECTION_TTL_MS) return [];
+      if (
+        !entry ||
+        entry.principalId !== principalId ||
+        now() - entry.createdAt > SELECTION_TTL_MS
+      ) {
+        return [];
+      }
       return normalizeIds(entry.ids);
     } catch {
       return [];
@@ -160,11 +178,15 @@ export function createChatSelection({
   };
 
   return {
-    chatUrlForDatasets(ids: readonly string[]): string {
+    /** `principalId` is the signed-in principal; it owns a stored long list. */
+    chatUrlForDatasets(
+      ids: readonly string[],
+      principalId: string | null,
+    ): string {
       const valid = normalizeIds(ids);
       if (valid.length === 0) return CHAT_PATH;
-      if (valid.length > MAX_URL_DATASETS) {
-        const ref = store(valid);
+      if (valid.length > MAX_URL_DATASETS && principalId) {
+        const ref = store(valid, principalId);
         if (ref) return `${CHAT_PATH}?selection=${encodeURIComponent(ref)}`;
       }
       return `${CHAT_PATH}?datasets=${valid.join(",")}`;
@@ -172,17 +194,34 @@ export function createChatSelection({
 
     /**
      * The handed-over dataset IDs, valid and de-duplicated. A missing, empty,
-     * malformed, unknown or expired value gives `[]`; this never throws.
+     * malformed, unknown or expired value gives `[]`, and so does a stored
+     * list read without its own principal; this never throws.
      */
     readChatSelection(
       searchParams: SearchParamsLike | null | undefined,
+      principalId: string | null,
     ): string[] {
       const ref = searchParams?.get("selection");
-      if (ref) return resolve(ref);
+      if (ref) return principalId ? resolve(ref, principalId) : [];
       const raw = searchParams?.get("datasets");
       if (!raw) return [];
       // Only an address can be hand-edited; the app's own lists stay whole.
       return normalizeIds(raw.split(","), MAX_HANDOVER_DATASETS);
+    },
+
+    /**
+     * Removes every stored long list (sign-out). Never throws.
+     */
+    clearStoredHandovers(): void {
+      const target = getStorage();
+      if (!target) return;
+      try {
+        for (const key of keysWithPrefix(target, STORAGE_PREFIX)) {
+          target.removeItem(key);
+        }
+      } catch {
+        // Nothing to clear.
+      }
     },
   };
 }
@@ -191,3 +230,4 @@ const defaultSelection = createChatSelection();
 
 export const chatUrlForDatasets = defaultSelection.chatUrlForDatasets;
 export const readChatSelection = defaultSelection.readChatSelection;
+export const clearStoredHandovers = defaultSelection.clearStoredHandovers;

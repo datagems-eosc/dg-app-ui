@@ -546,6 +546,36 @@ describe("Browse selection availability", () => {
     expect(screen.getByText("1 to add")).toBeInTheDocument();
   });
 
+  it("still names a dataset on the collection list after a search hides it", async () => {
+    const { rerender } = render(
+      <Browse datasets={mockDatasets} title="Browse" subtitle="" />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+
+    rerender(<Browse datasets={[]} title="Browse" subtitle="" />);
+
+    expect(screen.getByText("Test Dataset")).toBeVisible();
+    expect(
+      screen.queryByText("Dataset details not available."),
+    ).not.toBeInTheDocument();
+  });
+
+  it("takes a dataset a search hides off the collection list", async () => {
+    const { rerender } = render(
+      <Browse datasets={mockDatasets} title="Browse" subtitle="" />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    rerender(<Browse datasets={[]} title="Browse" subtitle="" />);
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Remove Test Dataset" }),
+    );
+
+    expect(screen.queryByText("Test Dataset")).not.toBeInTheDocument();
+    rerender(<Browse datasets={mockDatasets} title="Browse" subtitle="" />);
+    expect(screen.getByRole("button", { name: "Add" })).toBeInTheDocument();
+  });
+
   it.each(["grid", "list"] as const)(
     "respects caller suppression of Add in %s view",
     (viewMode) => {

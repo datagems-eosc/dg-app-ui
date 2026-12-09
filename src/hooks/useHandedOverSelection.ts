@@ -54,7 +54,19 @@ export function useHandedOverSelection(
   apiRef.current = api;
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
-  const key = enabled ? readChatSelection(searchParams).join(",") : "";
+  // A long list stored in this tab is read only for the principal who chose
+  // it. While the session is renewed the principal is briefly unknown; the
+  // list keeps its key then, so edits made in the panel survive. Once another
+  // principal is known it reads nothing.
+  const lastKeyRef = useRef("");
+  const principalUnknown =
+    api.sessionPrincipalId === null && Boolean(searchParams?.get("selection"));
+  const key = !enabled
+    ? ""
+    : principalUnknown
+      ? lastKeyRef.current
+      : readChatSelection(searchParams, api.sessionPrincipalId).join(",");
+  lastKeyRef.current = key;
   // The answer for one hand-over; an answer for another key is never shown.
   const [result, setResult] = useState<LookupResult>();
   // The hand-over whose lookup has answered. It is not looked up again when

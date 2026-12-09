@@ -5,6 +5,10 @@ import {
   readConversationSelection,
   storeConversationSelection,
 } from "@/lib/chatSelection/conversationSelection";
+import {
+  chatUrlForDatasets,
+  readChatSelection,
+} from "@/lib/chatSelection/handover";
 import DashboardLayout from "./DashboardLayout";
 
 const api = {
@@ -94,13 +98,21 @@ describe("DashboardLayout – a conversation's tab selection", () => {
     expect(readConversationSelection(CONV, ME)).toEqual([A]);
   });
 
-  it("removes every conversation's selection on sign-out", async () => {
+  it("removes every chat selection this tab keeps on sign-out", async () => {
+    const longList = Array.from(
+      { length: 60 },
+      (_, i) => `00000000-0000-4000-8000-${i.toString(16).padStart(12, "0")}`,
+    );
+    const url = chatUrlForDatasets(longList, ME);
     render(<DashboardLayout>page</DashboardLayout>);
 
     await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
 
     expect(readConversationSelection(CONV, ME)).toBeNull();
     expect(readConversationSelection(OTHER, ME)).toBeNull();
+    expect(
+      readChatSelection(new URLSearchParams(url.split("?")[1]), ME),
+    ).toEqual([]);
     expect(signOut).toHaveBeenCalledOnce();
   });
 });

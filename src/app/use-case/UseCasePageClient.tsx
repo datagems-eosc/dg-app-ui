@@ -1,14 +1,12 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useCallback, useMemo, useState } from "react";
 import Browse from "@/components/Browse";
 import DashboardLayout from "@/components/DashboardLayout";
 import { useCollections } from "@/contexts/CollectionsContext";
+import { useChatWithDatasets } from "@/hooks/useChatWithDatasets";
 import { useDatasetSearch } from "@/hooks/useDatasetSearch";
 import { ApiErrorMessage } from "@/lib/apiErrors";
-import { chatUrlForDatasets } from "@/lib/chatSelection/handover";
-import { getNavigationUrl } from "@/lib/utils";
 
 interface UseCasePageClientProps {
   collectionName: string;
@@ -23,7 +21,7 @@ export default function UseCasePageClient({
   subtitle,
   withLayout = true,
 }: UseCasePageClientProps) {
-  const router = useRouter();
+  const chatWithDatasets = useChatWithDatasets();
   const { apiCollections, isLoadingApiCollections, apiCollectionsFailed } =
     useCollections();
 
@@ -56,8 +54,8 @@ export default function UseCasePageClient({
   const [showSelectedPanel, setShowSelectedPanel] = useState(false);
 
   const handleChatWithData = useCallback(() => {
-    router.push(getNavigationUrl(chatUrlForDatasets(selectedDatasets)));
-  }, [router, selectedDatasets]);
+    chatWithDatasets(selectedDatasets);
+  }, [chatWithDatasets, selectedDatasets]);
 
   const content = (
     <div className="relative p-6">

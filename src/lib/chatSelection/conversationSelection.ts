@@ -12,7 +12,7 @@
 
 import { GatewayError } from "@/lib/gatewayError";
 import { logWarn } from "@/lib/logger";
-import { HANDOVER_STORAGE_PREFIX, normalizeIds } from "./handover";
+import { keysWithPrefix, normalizeIds } from "./handover";
 
 const PREFIX = "chatSelection:";
 const VERSION = 1;
@@ -100,22 +100,12 @@ export function clearConversationSelection(conversationId: string): void {
   }
 }
 
-/**
- * Removes every conversation's entry and every handed-over list, e.g. on
- * sign-out, so none reaches the next user of this tab.
- */
+/** Removes every conversation's entry (see `clearTabSelections`). */
 export function clearConversationSelections(): void {
   try {
     const target = storage();
     if (!target) return;
-    const keys: string[] = [];
-    for (let i = 0; i < target.length; i += 1) {
-      const key = target.key(i);
-      if (key?.startsWith(PREFIX) || key?.startsWith(HANDOVER_STORAGE_PREFIX)) {
-        keys.push(key);
-      }
-    }
-    for (const key of keys) target.removeItem(key);
+    for (const key of keysWithPrefix(target, PREFIX)) target.removeItem(key);
   } catch {
     // Nothing to clear.
   }

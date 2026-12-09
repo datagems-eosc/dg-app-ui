@@ -13,8 +13,8 @@ import { TOAST_MESSAGES } from "@/constants/toastMessages.mjs";
 import { useCollections } from "@/contexts/CollectionsContext";
 import type { DatasetWithCollections } from "@/data/dataset";
 import { useApi } from "@/hooks/useApi";
+import { useChatWithDatasets } from "@/hooks/useChatWithDatasets";
 import { useDatasetSearch } from "@/hooks/useDatasetSearch";
-import { chatUrlForDatasets } from "@/lib/chatSelection/handover";
 import { logError } from "@/lib/logger";
 import { getNavigationUrl } from "@/lib/utils";
 
@@ -74,6 +74,7 @@ function CustomCollection({ collectionId }: { collectionId: string | null }) {
   const [toastMessage, setToastMessage] = useState("");
   const [toastType, setToastType] = useState<"success" | "error">("success");
   const api = useApi();
+  const chatWithDatasets = useChatWithDatasets();
 
   const customCollection = extraCollections.find(
     (entry) => entry.id === collectionId,
@@ -116,7 +117,7 @@ function CustomCollection({ collectionId }: { collectionId: string | null }) {
   );
 
   const handleChatWithData = () => {
-    router.push(getNavigationUrl(chatUrlForDatasets(availableSelection)));
+    chatWithDatasets(availableSelection);
   };
 
   const handleReopenSidebar = () => {

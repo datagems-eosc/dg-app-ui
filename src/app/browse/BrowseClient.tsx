@@ -6,9 +6,8 @@ import Browse from "@/components/Browse";
 import DashboardLayout from "@/components/DashboardLayout";
 import { useCollections } from "@/contexts/CollectionsContext";
 import { useApi } from "@/hooks/useApi";
+import { useChatWithDatasets } from "@/hooks/useChatWithDatasets";
 import { useDatasetSearch } from "@/hooks/useDatasetSearch";
-import { chatUrlForDatasets } from "@/lib/chatSelection/handover";
-import { getNavigationUrl } from "@/lib/utils";
 import type { ApiCollection } from "@/types/collection";
 import { useBrowseHandoff } from "./useBrowseHandoff";
 
@@ -56,6 +55,7 @@ function BrowseDatasets({
   const router = useRouter();
   const pathname = usePathname();
   const handoff = useBrowseHandoff(handoffId, pathname, router);
+  const chatWithDatasets = useChatWithDatasets();
   const search = useDatasetSearch({
     scope: selectedCollection
       ? {
@@ -119,8 +119,8 @@ function BrowseDatasets({
   }, []);
 
   const handleChatWithData = useCallback(() => {
-    router.push(getNavigationUrl(chatUrlForDatasets(selectedDatasets)));
-  }, [router, selectedDatasets]);
+    chatWithDatasets(selectedDatasets);
+  }, [chatWithDatasets, selectedDatasets]);
 
   return (
     <div className="relative">

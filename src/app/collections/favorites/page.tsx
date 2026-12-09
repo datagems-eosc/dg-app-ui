@@ -1,24 +1,22 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import Browse from "@/components/Browse";
 import DashboardLayout from "@/components/DashboardLayout";
 import { useDataset } from "@/contexts/DatasetContext";
-import { chatUrlForDatasets } from "@/lib/chatSelection/handover";
-import { getNavigationUrl } from "@/lib/utils";
+import { useChatWithDatasets } from "@/hooks/useChatWithDatasets";
 
 export default function FavoritesPage() {
   const { favoriteDatasets, isFavoritesLoading } = useDataset();
   const [selectedDatasets, setSelectedDatasets] = useState<string[]>([]);
   const [showSelectedPanel, setShowSelectedPanel] = useState(false);
-  const router = useRouter();
+  const chatWithDatasets = useChatWithDatasets();
   const availableSelection = selectedDatasets.filter((id) =>
     favoriteDatasets.some((dataset) => dataset.id === id),
   );
 
   const handleChatWithData = () => {
-    router.push(getNavigationUrl(chatUrlForDatasets(availableSelection)));
+    chatWithDatasets(availableSelection);
   };
 
   const handleReopenSidebar = () => {
