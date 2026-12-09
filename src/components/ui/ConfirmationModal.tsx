@@ -32,6 +32,13 @@ interface ConfirmationModalProps {
    * until the last one closes.
    */
   focusScope?: "default" | "layered";
+  initialFocus?: "cancel";
+}
+
+function findCancel(container: HTMLElement) {
+  return container.querySelector<HTMLElement>(
+    "[data-dialog-cancel]:not(:disabled)",
+  );
 }
 
 export function ConfirmationModal({
@@ -48,6 +55,7 @@ export function ConfirmationModal({
   isLoading = false,
   actionLayout = "inline",
   focusScope = "default",
+  initialFocus,
 }: ConfirmationModalProps) {
   const responsive = actionLayout === "responsive";
   const layered = focusScope === "layered";
@@ -55,6 +63,7 @@ export function ConfirmationModal({
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
   useModalFocus({
+    initialFocus: initialFocus === "cancel" ? findCancel : undefined,
     active: layered && isVisible,
     containerRef: modalRef,
     onEscape: () => {
@@ -97,7 +106,10 @@ export function ConfirmationModal({
     document.body.style.overflow = "hidden";
 
     const timer = setTimeout(() => {
-      modalRef.current?.querySelector<HTMLElement>("button")?.focus();
+      const modal = modalRef.current;
+      if (!modal) return;
+      const target = initialFocus === "cancel" ? findCancel(modal) : null;
+      (target ?? modal.querySelector<HTMLElement>("button"))?.focus();
     }, 50);
 
     return () => {
@@ -107,7 +119,7 @@ export function ConfirmationModal({
       clearTimeout(timer);
       previousFocusRef.current?.focus();
     };
-  }, [isVisible, onClose, isLoading, layered]);
+  }, [isVisible, onClose, isLoading, layered, initialFocus]);
 
   if (!isVisible) return null;
 
@@ -154,7 +166,6 @@ export function ConfirmationModal({
           </h2>
           <button
             onClick={onClose}
-            tabIndex={layered && confirmVariant === "danger" ? -1 : undefined}
             className="rounded-sm p-2 hover:bg-slate-100 transition-colors"
             disabled={isLoading}
             aria-label="Close modal"
@@ -202,6 +213,7 @@ export function ConfirmationModal({
                 : "flex items-center justify-center gap-2 px-11"
             }
             aria-label={cancelText}
+            data-dialog-cancel
           >
             {!responsive && (
               <X className="w-4 h-4 text-icon" strokeWidth={1.25} />

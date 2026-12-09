@@ -60,9 +60,7 @@ interface ClassificationProps {
   requireCountry?: boolean;
   /** Onboarding accepts a one-element array; other consumers keep multiple values. */
   singleCountry?: boolean;
-  /** Editors that hydrate stored fields supply the same options they validate against. */
   fieldsOfScienceOptions?: FieldOfScienceCategory[];
-  /** Edit mode preserves the stored license and offers vocabulary replacements. */
   existingLicense?: string;
 }
 

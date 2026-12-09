@@ -169,8 +169,6 @@ export function createDatasetMetadataGateway(
       const response = await request(
         `/dataset/${encodeURIComponent(id)}?${fields}`,
         { method: "GET", signal },
-        // The editor rechecks access after a same-account refresh. A transport
-        // logout here would navigate away from an unfinished draft.
         { retryOn401: false },
       );
       if (!response.ok) throw await readGatewayError(response);

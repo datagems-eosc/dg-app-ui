@@ -48,11 +48,15 @@ type DatasetReadState =
       status: "success";
       dataset: DatasetPlus;
       canEditMetadata: boolean;
+      refreshFailed?: boolean;
     }
   | { owner: string; status: "error"; kind: DatasetErrorKind };
 
 export default function DatasetDetailsPage() {
-  const [attempt, setAttempt] = useState(0);
+  const [request, setRequest] = useState<{
+    attempt: number;
+    refreshOwner?: string;
+  }>({ attempt: 0 });
   const params = useParams();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -117,12 +121,13 @@ export default function DatasetDetailsPage() {
       return;
     }
 
+    const refreshing = request.refreshOwner === owner;
     let isCancelled = false;
     const controller = new AbortController();
 
     const fetchDataset = async () => {
       setRead((previous) =>
-        previous.owner === owner && previous.status === "success"
+        refreshing && previous.owner === owner && previous.status === "success"
           ? previous
           : { owner, status: "loading" },
       );
@@ -211,13 +216,14 @@ export default function DatasetDetailsPage() {
             : undefined;
         setRead((previous) => {
           if (
+            refreshing &&
             previous.status === "success" &&
             previous.owner === owner &&
             status !== 401 &&
             status !== 403 &&
             status !== 404
           ) {
-            return previous;
+            return { ...previous, refreshFailed: true };
           }
           return {
             owner,
@@ -239,7 +245,7 @@ export default function DatasetDetailsPage() {
       isCancelled = true;
       controller.abort();
     };
-  }, [attempt, datasetId, principalId, owner, api.hasToken]);
+  }, [request, datasetId, principalId, owner, api.hasToken]);
 
   const errorKind: DatasetErrorKind | null = !datasetId
     ? "missing-id"
@@ -289,7 +295,11 @@ export default function DatasetDetailsPage() {
               {error || "Dataset Not Found"}
             </h1>
             {errorKind === "request-failed" && (
-              <Button onClick={() => setAttempt((value) => value + 1)}>
+              <Button
+                onClick={() =>
+                  setRequest(({ attempt }) => ({ attempt: attempt + 1 }))
+                }
+              >
                 Try again
               </Button>
             )}
@@ -305,9 +315,28 @@ export default function DatasetDetailsPage() {
   }
 
   const returnTo = searchParams.get("returnTo");
+  const refreshMetadata = () => {
+    if (owner) {
+      setRequest(({ attempt }) => ({
+        attempt: attempt + 1,
+        refreshOwner: owner,
+      }));
+    }
+  };
 
   return (
     <DashboardLayout>
+      {read.status === "success" && read.refreshFailed && (
+        <div
+          role="alert"
+          className="flex items-center gap-3 px-6 py-3 text-body-14-regular text-slate-850"
+        >
+          <span>Couldn&apos;t refresh the dataset.</span>
+          <Button size="sm" variant="outline" onClick={refreshMetadata}>
+            Reload
+          </Button>
+        </div>
+      )}
       <DatasetDetailsPageContent
         key={owner}
         dataset={dataset}
@@ -317,7 +346,7 @@ export default function DatasetDetailsPage() {
           metadataEditEnabled &&
           read.status === "success" &&
           read.canEditMetadata
-            ? () => setAttempt((value) => value + 1)
+            ? refreshMetadata
             : undefined
         }
       />

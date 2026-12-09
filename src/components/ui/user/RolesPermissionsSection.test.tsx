@@ -111,7 +111,7 @@ describe("RolesPermissionsSection", () => {
     },
   );
 
-  it("renders rows before the global edit check finishes", async () => {
+  it("uses the global edit grant when loading dataset rows", async () => {
     const global = {
       evidence: {
         kind: "read",
@@ -123,6 +123,7 @@ describe("RolesPermissionsSection", () => {
     const globalPermissions = new Promise<typeof global>((resolve) => {
       respondWithGlobalPermissions = resolve;
     });
+    const readGlobalPermissions = vi.fn(() => globalPermissions);
     mockUseApi.mockReturnValue({
       hasToken: true,
       datasetPermissions: {
@@ -130,7 +131,7 @@ describe("RolesPermissionsSection", () => {
           principalId: "account",
           gatewayOrigin: "https://gateway.test",
         },
-        gateway: { readGlobalPermissions: () => globalPermissions },
+        gateway: { readGlobalPermissions },
       },
       getCurrentUserContextGrants: vi.fn().mockResolvedValue([
         {
@@ -156,18 +157,10 @@ describe("RolesPermissionsSection", () => {
     });
     render(<RolesPermissionsSection />);
 
-    expect(await screen.findByText("Dataset One")).toBeVisible();
-    await userEvent.click(
-      screen.getByRole("button", { name: /^Type\s*Datasets$/ }),
-    );
-    await userEvent.click(screen.getByRole("button", { name: "Collections" }));
-    expect(screen.getByText("Collection One")).toBeVisible();
-    await userEvent.click(
-      screen.getByRole("button", { name: /^Type\s*Collections$/ }),
-    );
-    await userEvent.click(screen.getByRole("button", { name: "Datasets" }));
-    expect(screen.queryByRole("button", { name: "Edit dataset" })).toBeNull();
+    await waitFor(() => expect(readGlobalPermissions).toHaveBeenCalledOnce());
+    expect(screen.queryByText("Dataset One")).toBeNull();
     await act(async () => respondWithGlobalPermissions(global));
+    expect(await screen.findByText("Dataset One")).toBeVisible();
     expect(
       await screen.findByRole("button", { name: "Edit dataset" }),
     ).toBeVisible();

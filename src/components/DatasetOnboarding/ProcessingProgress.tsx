@@ -1,6 +1,5 @@
 "use client";
 
-// clsx preserves the project typography classes when combined with text colours.
 import { clsx } from "clsx";
 import { RefreshCw } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";

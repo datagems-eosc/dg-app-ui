@@ -20,7 +20,6 @@ export default function AddDatasetPage() {
 function DatasetFormContent() {
   const datasetId = useSearchParams().get("datasetId");
   const [isMounted, setIsMounted] = useState(false);
-  // Flags and session can resolve before this Suspense boundary hydrates.
   useEffect(() => setIsMounted(true), []);
   if (!isMounted) return null;
 

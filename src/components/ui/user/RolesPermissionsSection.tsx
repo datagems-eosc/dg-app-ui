@@ -583,11 +583,7 @@ export default function RolesPermissionsSection() {
 
         let datasetsFailed = false;
         let collectionsFailed = false;
-        const globalPermissions =
-          datasetIds.length > 0
-            ? readGlobalPermissions?.(signal).catch(() => undefined)
-            : undefined;
-        const [datasetsResult, collectionsResult] = await Promise.all([
+        const [datasetsResult, collectionsResult, global] = await Promise.all([
           datasetIds.length > 0
             ? queryDatasets(
                 {
@@ -633,6 +629,9 @@ export default function RolesPermissionsSection() {
                 return { items: [] };
               })
             : Promise.resolve({ items: [] }),
+          metadataEditEnabled && datasetIds.length > 0
+            ? readGlobalPermissions?.(signal).catch(() => undefined)
+            : undefined,
         ]);
 
         if (signal.aborted) return;
@@ -700,23 +699,11 @@ export default function RolesPermissionsSection() {
               .filter(
                 (item): item is typeof item & { id: string } =>
                   typeof item.id === "string" &&
-                  canEditDataset(item.permissions),
+                  canEditDataset(item.permissions, global?.evidence),
               )
               .map((item) => item.id),
           );
           setEditAccess({ owner: editOwner, ids });
-          void globalPermissions?.then((global) => {
-            if (
-              signal.aborted ||
-              !canEditDataset(undefined, global?.evidence)
-            ) {
-              return;
-            }
-            setEditAccess({
-              owner: editOwner,
-              ids: new Set(Object.keys(datasetMap)),
-            });
-          });
         }
         setDatasetNames(datasetMap);
         setCollectionNames(collectionMap);
@@ -888,7 +875,7 @@ export default function RolesPermissionsSection() {
     // Tiebreak equal names (e.g. several "Unknown dataset" rows) by the
     // visible target ID so ordering matches what the user sees.
     if (key === "assetName")
-      return `${row.targetName.toLowerCase()}\u0000${row.targetId}`;
+      return `${row.targetName.toLowerCase()} ${row.targetId}`;
     if (key === "groupsAdded") return row.groupCount;
     if (key === "permission") return getPermissionLabel(row).toLowerCase();
     return "";

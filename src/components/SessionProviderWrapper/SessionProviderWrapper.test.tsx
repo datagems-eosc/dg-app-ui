@@ -12,7 +12,6 @@ vi.mock("next-auth/react", () => ({
 it("clears metadata workflow references when the app signs out", () => {
   const key = 'metadata-update:["https://gateway.example","user","dataset"]';
   window.localStorage.setItem(key, "process");
-  window.sessionStorage.setItem(key, "process");
   window.localStorage.setItem("other-preference", "keep");
   useSession.mockReturnValue({ status: "authenticated", data: {} });
   const app = (
@@ -30,6 +29,5 @@ it("clears metadata workflow references when the app signs out", () => {
     </SessionProviderWrapper>,
   );
   expect(window.localStorage.getItem(key)).toBeNull();
-  expect(window.sessionStorage.getItem(key)).toBeNull();
   expect(window.localStorage.getItem("other-preference")).toBe("keep");
 });

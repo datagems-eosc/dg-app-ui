@@ -1,7 +1,7 @@
 "use client";
 
 import { useSession } from "next-auth/react";
-import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ApiErrorMessage } from "@/lib/apiErrors";
 import { type DatasetFeatures, featuresFromBody } from "@/lib/datasetFeatures";
 import { createDatasetMetadataGateway } from "@/lib/datasetMetadata/gateway";
@@ -115,6 +115,7 @@ export interface DatasetPermissionsBinding {
   readonly auth: OnboardingAuthAvailability;
   /** Non-null only when `auth === "available"`. */
   readonly scope: DatasetPermissionsPrincipalScope | null;
+  readonly credentialVersion: number;
   /**
    * The accepted `lib/datasetPermissions` adapter bound to this session's
    * transport. It exposes operations, never the token, and it is memoised on
@@ -158,6 +159,11 @@ export function useApi() {
 
   const sessionError = session?.error;
   const principalId = readablePrincipalId(session?.user?.id);
+  const [credentials, setCredentials] = useState({ token, version: 0 });
+  if (credentials.token !== token) {
+    setCredentials({ token, version: credentials.version + 1 });
+  }
+  const credentialVersion = credentials.version;
 
   // Publish refreshed credentials before request effects run. A callback
   // retained by an earlier account must never send the new account's token.
@@ -267,11 +273,9 @@ export function useApi() {
     () =>
       createDatasetMetadataGateway(
         makeRequest,
-        authAvailability === "available" && token ? principalId : null,
+        authAvailability === "available" ? principalId : null,
       ),
-    // A replacement token lets the editor recheck access after a 401. The
-    // binding still uses the principal-checked transport and exposes no token.
-    [authAvailability, makeRequest, principalId, token],
+    [authAvailability, makeRequest, principalId],
   );
 
   const datasetOnboarding = useMemo<DatasetOnboardingBinding>(() => {
@@ -348,7 +352,9 @@ export function useApi() {
   //    mutation case, because that is the direction that cannot cause an
   //    unintended second write.
 
-  const datasetPermissions = useMemo<DatasetPermissionsBinding>(() => {
+  const datasetPermissionScope = useMemo<
+    Omit<DatasetPermissionsBinding, "credentialVersion">
+  >(() => {
     const scope: DatasetPermissionsPrincipalScope | null =
       authAvailability === "available" && principalId !== null
         ? { principalId, gatewayOrigin }
@@ -375,6 +381,10 @@ export function useApi() {
       ),
     };
   }, [makeRequest, authAvailability, principalId, gatewayOrigin]);
+  const datasetPermissions = useMemo(
+    () => ({ ...datasetPermissionScope, credentialVersion }),
+    [datasetPermissionScope, credentialVersion],
+  );
 
   const queryDatasets = useCallback(
     async (

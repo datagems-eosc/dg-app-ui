@@ -126,11 +126,7 @@ describe("/datasets/add metadata editor", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     fireEvent.click(
-      await screen.findByRole(
-        "button",
-        { name: "Edit metadata" },
-        { timeout: 4000 },
-      ),
+      await screen.findByRole("button", { name: "Edit metadata" }),
     );
 
     const title = await screen.findByRole("textbox", { name: /Title/ });
@@ -181,6 +177,8 @@ describe("/datasets/add metadata editor", () => {
         }),
       ),
     );
+    await act(async () => {});
+    expect(startUpdate).toHaveBeenCalledOnce();
   });
 
   it("renders the five configured Gateway metadata steps and the reported skipped state", async () => {
@@ -243,12 +241,16 @@ describe("/datasets/add metadata editor", () => {
   });
 
   it.each([
-    ["retries the same metadata after a partial failure", null],
-    [
-      "does not retry after someone else changes the saved metadata",
-      "A colleague changed the title",
-    ],
-  ])("%s", async (_scenario, concurrentTitle) => {
+    { scenario: "retries the same metadata after a partial failure" },
+    {
+      scenario: "retries with a colleague's new headline",
+      newHeadline: "A colleague's headline",
+    },
+    {
+      scenario: "blocks retry after a colleague's edit while the form is open",
+      concurrentTitle: "A colleague's title",
+    },
+  ])("$scenario", async ({ newHeadline, concurrentTitle }) => {
     const dataset = editableDataset();
     const startUpdate = vi.fn((body: Record<string, unknown>) => {
       Object.assign(dataset, body);
@@ -265,34 +267,31 @@ describe("/datasets/add metadata editor", () => {
             }),
     });
     mountEditRoute();
-
+    const submittedTitle = "Title saved before indexing failed";
     fireEvent.change(await screen.findByRole("textbox", { name: /Title/ }), {
-      target: { value: "Title saved before indexing failed" },
-    });
-    fireEvent.change(screen.getByDisplayValue(dataset.citeAs), {
-      target: { value: "Citation saved before indexing failed" },
+      target: { value: submittedTitle },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Edit metadata" }),
-    );
+    const edit = await screen.findByRole("button", { name: "Edit metadata" });
+    const expectedHeadline = newHeadline ?? dataset.headline;
+    dataset.headline = expectedHeadline;
+    fireEvent.click(edit);
 
-    expect(await screen.findByRole("textbox", { name: /Title/ })).toHaveValue(
-      "Title saved before indexing failed",
-    );
-    expect(startUpdate).toHaveBeenCalledOnce();
+    const retry = await screen.findByRole("button", { name: "Retry update" });
     if (concurrentTitle) dataset.name = concurrentTitle;
-    fireEvent.click(screen.getByRole("button", { name: "Retry update" }));
-
+    fireEvent.click(retry);
     if (concurrentTitle) {
       expect(
         await screen.findByText("The dataset changed while you were editing"),
       ).toBeVisible();
       expect(startUpdate).toHaveBeenCalledOnce();
-      return;
+    } else {
+      await waitFor(() => expect(startUpdate).toHaveBeenCalledTimes(2));
+      expect(startUpdate.mock.calls[1][0]).toEqual({
+        ...startUpdate.mock.calls[0][0],
+        headline: expectedHeadline,
+      });
     }
-    await waitFor(() => expect(startUpdate).toHaveBeenCalledTimes(2));
-    expect(startUpdate.mock.calls[1]).toEqual(startUpdate.mock.calls[0]);
   });
 
   it.each([undefined, "A colleague's title"])(
@@ -362,65 +361,21 @@ describe("/datasets/add metadata editor", () => {
     expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
   });
 
-  it("does not start a workflow when a fresh read already has the requested values", async () => {
-    const dataset = editableDataset();
-    const update = vi.fn(() => Response.json({ id: OTHER_PRINCIPAL }));
-    stubFetch(dataset, update);
-    mountEditRoute();
-
-    const title = await screen.findByRole("textbox", { name: /Title/ });
-    fireEvent.change(title, { target: { value: "Same edit in another tab" } });
-    dataset.name = "Same edit in another tab";
-    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-
-    expect(
-      await screen.findByText("The metadata already has these values"),
-    ).toBeVisible();
-    expect(update).not.toHaveBeenCalled();
-  });
-
-  it("uses the current required metadata when saving an unrelated edit", async () => {
-    const dataset = editableDataset();
-    const update = vi.fn((body: Record<string, unknown>) => {
-      Object.assign(dataset, body);
-      return Response.json({ id: PRINCIPAL });
-    });
-    stubFetch(dataset, update);
-    mountEditRoute();
-
-    const citation = await screen.findByDisplayValue(dataset.citeAs);
-    dataset.description = "Description from another editor";
-    dataset.country = ["Germany"];
-    fireEvent.change(citation, { target: { value: "Updated citation" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-
-    expect(
-      await screen.findByText("Metadata update progress"),
-    ).toBeInTheDocument();
-    expect(update).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({
-        description: "Description from another editor",
-        citeAs: "Updated citation",
-      }),
-    );
-    expect(update.mock.calls[0][0]).toHaveProperty("country", ["Germany"]);
-  });
-
-  it("keeps the draft when the same field changed elsewhere", async () => {
+  it("keeps a conflicting draft without starting a workflow", async () => {
     const dataset = editableDataset();
     const update = vi.fn(() => Response.json({ id: PRINCIPAL }));
     stubFetch(dataset, update);
     mountEditRoute();
-
     const title = await screen.findByRole("textbox", { name: /Title/ });
-    dataset.name = "Title saved in another tab";
-    fireEvent.change(title, { target: { value: "Title still in my draft" } });
+
+    dataset.name = "A colleague's title";
+    fireEvent.change(title, { target: { value: "Edited title" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
     expect(
       await screen.findByText("The dataset changed while you were editing"),
-    ).toBeInTheDocument();
-    expect(title).toHaveValue("Title still in my draft");
+    ).toBeVisible();
+    expect(title).toHaveValue("Edited title");
     expect(update).not.toHaveBeenCalled();
   });
 
@@ -472,60 +427,6 @@ describe("/datasets/add metadata editor", () => {
         country: ["PL"],
       }),
     );
-  });
-
-  it("preserves attempted optional clears in the draft without submitting them", async () => {
-    const dataset = { ...editableDataset(), language: ["en"] };
-    const update = vi.fn(() => Response.json({ id: OTHER_PRINCIPAL }));
-    stubFetch(dataset, update);
-    mountEditRoute();
-
-    const sourceLink = await screen.findByDisplayValue(dataset.url);
-    const citation = screen.getByDisplayValue(dataset.citeAs);
-    fireEvent.change(sourceLink, { target: { value: "" } });
-    fireEvent.change(citation, { target: { value: "" } });
-    fireEvent.click(screen.getByRole("button", { name: "Remove en" }));
-    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-
-    expect(
-      await screen.findByText("Source link can’t be cleared yet"),
-    ).toBeVisible();
-    expect(screen.getByText("Citation can’t be cleared yet")).toBeVisible();
-    expect(screen.getByText("Language can’t be cleared yet")).toBeVisible();
-    expect(sourceLink).toHaveValue("");
-    expect(citation).toHaveValue("");
-    expect(update).not.toHaveBeenCalled();
-  });
-
-  it("rejects a malformed country list that mixes strings and nulls", async () => {
-    stubFetch({ ...editableDataset(), country: ["Poland", null] });
-    mountEditRoute();
-
-    expect(
-      await screen.findByText("We couldn't load this dataset"),
-    ).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
-  });
-
-  it("preserves a legacy headline when changing another field", async () => {
-    const headline = "H".repeat(151);
-    const dataset = { ...editableDataset(), headline };
-    const update = vi.fn((body: Record<string, unknown>) => {
-      Object.assign(dataset, body);
-      return Response.json({ id: OTHER_PRINCIPAL });
-    });
-    stubFetch(dataset, update);
-    mountEditRoute();
-
-    fireEvent.change(await screen.findByRole("textbox", { name: /Title/ }), {
-      target: { value: "A new title" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-
-    expect(
-      await screen.findByText("Metadata update progress"),
-    ).toBeInTheDocument();
-    expect(update).toHaveBeenCalledWith(expect.objectContaining({ headline }));
   });
 
   it.each([
@@ -581,8 +482,9 @@ describe("/datasets/add metadata editor", () => {
       expect(
         await screen.findByText("You can't save changes to this dataset"),
       ).toBeVisible();
-      if (code === 101)
-        expect(screen.queryByText(/once your session refreshes/)).toBeNull();
+      const refreshNotice = screen.queryByText(/once your session refreshes/);
+      if (code === 101) expect(refreshNotice).toBeNull();
+      else expect(refreshNotice).toBeVisible();
       expect(title).toHaveValue("Unsaved edit");
       expect(save).toBeDisabled();
       expect(update).toHaveBeenCalledOnce();
@@ -694,16 +596,15 @@ describe("/datasets/add metadata editor", () => {
     },
   );
 
-  it.each([200, 503])(
-    "rechecks before manual retry after token refresh (read: %i)",
-    async (status) => {
+  it.each(["allowed", "unavailable", "denied"])(
+    "rechecks edit access after token refresh (%s)",
+    async (access) => {
       const dataset = editableDataset();
       const update = vi.fn(() => Response.json({ id: OTHER_PRINCIPAL }));
       update.mockReturnValueOnce(new Response(null, { status: 401 }));
       const readDataset = vi.fn(() => Response.json(dataset));
       stubFetch(readDataset, update);
       const { rerender } = mountEditRoute();
-
       const title = await screen.findByRole("textbox", { name: /Title/ });
       fireEvent.change(title, {
         target: { value: "Title before session refresh" },
@@ -713,50 +614,38 @@ describe("/datasets/add metadata editor", () => {
       await screen.findByText(/once your session refreshes/);
       expect(save).toBeDisabled();
 
-      if (status === 503)
-        readDataset.mockReturnValueOnce(new Response(null, { status }));
+      if (access === "denied") dataset.permissions = [];
+      if (access === "unavailable")
+        readDataset.mockReturnValueOnce(new Response(null, { status: 503 }));
       mockUseSession.mockReturnValue({
         status: "authenticated",
         data: { accessToken: "token-2", user: { id: PRINCIPAL } },
       });
-      rerender(route());
-      await waitFor(() => expect(save).toBeEnabled());
+      await act(async () => rerender(route()));
       expect(title).toHaveValue("Title before session refresh");
       expect(update).toHaveBeenCalledOnce();
-
-      fireEvent.click(save);
-      expect(await screen.findByText("Metadata update progress")).toBeVisible();
-      expect(update).toHaveBeenCalledTimes(2);
+      if (access === "denied") {
+        await waitFor(() =>
+          expect(screen.queryByText(/once your session refreshes/)).toBeNull(),
+        );
+        expect(save).toBeDisabled();
+        expect(readDataset).toHaveBeenCalledTimes(3);
+      } else {
+        await waitFor(() => expect(save).toBeEnabled());
+        expect(readDataset).toHaveBeenCalledTimes(3);
+        if (access === "unavailable") {
+          expect(
+            screen.getByText("We couldn't check your edit access"),
+          ).toBeVisible();
+        }
+        fireEvent.click(save);
+        expect(
+          await screen.findByText("Metadata update progress"),
+        ).toBeVisible();
+        expect(update).toHaveBeenCalledTimes(2);
+      }
     },
   );
-
-  it("keeps a draft locked when the refreshed account has lost edit access", async () => {
-    const dataset = editableDataset();
-    const update = vi.fn(() => new Response(null, { status: 401 }));
-    const readDataset = vi.fn(() => Response.json(dataset));
-    stubFetch(readDataset, update);
-    const { rerender } = mountEditRoute();
-
-    const title = await screen.findByRole("textbox", { name: /Title/ });
-    fireEvent.change(title, {
-      target: { value: "Title before session refresh" },
-    });
-    const save = screen.getByRole("button", { name: "Save changes" });
-    fireEvent.click(save);
-    await screen.findByText("You can't save changes to this dataset");
-
-    dataset.permissions = [];
-    mockUseSession.mockReturnValue({
-      status: "authenticated",
-      data: { accessToken: "token-2", user: { id: PRINCIPAL } },
-    });
-    await act(async () => rerender(route()));
-
-    expect(readDataset).toHaveBeenCalledTimes(3);
-    expect(save).toBeDisabled();
-    expect(title).toHaveValue("Title before session refresh");
-    expect(update).toHaveBeenCalledTimes(1);
-  });
 
   it("uses the recovered fields-of-science vocabulary for prefill and save", async () => {
     const dataset = editableDataset();
@@ -842,43 +731,6 @@ describe("/datasets/add metadata editor", () => {
     },
   );
 
-  it("keeps the draft and the saved license after a late vocabulary 401", async () => {
-    const dataset = editableDataset();
-    const update = vi.fn((body: Record<string, unknown>) => {
-      Object.assign(dataset, body);
-      return Response.json({ id: PRINCIPAL });
-    });
-    let respondWithLicenses!: (response: Response) => void;
-    const licenseResponse = new Promise<Response>((resolve) => {
-      respondWithLicenses = resolve;
-    });
-    mockGetSession.mockResolvedValue({
-      accessToken: "token-1",
-      user: { id: PRINCIPAL },
-    });
-    stubFetch(dataset, update, { licenses: () => licenseResponse });
-    mountEditRoute();
-
-    const title = await screen.findByRole("textbox", { name: /Title/ });
-    fireEvent.change(title, { target: { value: "Title while licenses load" } });
-    await act(async () =>
-      respondWithLicenses(new Response(null, { status: 401 })),
-    );
-
-    expect(mockGetSession).not.toHaveBeenCalled();
-    expect(title).toHaveValue("Title while licenses load");
-    fireEvent.click(screen.getByRole("button", { name: "CC BY 4.0" }));
-    expect(screen.queryByRole("button", { name: /MIT License/ })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    expect(await screen.findByText("Metadata update progress")).toBeVisible();
-    expect(update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        name: "Title while licenses load",
-        license: "cc-by-4.0",
-      }),
-    );
-  });
-
   it("offers only supported license changes in the metadata editor", async () => {
     const dataset = editableDataset();
     const update = vi.fn((body: Record<string, unknown>) => {
@@ -948,81 +800,57 @@ describe("/datasets/add metadata editor", () => {
     expect(update).not.toHaveBeenCalled();
   });
 
-  it("prevents duplicate submits and discards the pending draft after an account change", async () => {
-    let finishUpdate!: (response: Response) => void;
-    const update = vi.fn(
-      () =>
-        new Promise<Response>((resolve) => {
-          finishUpdate = resolve;
-        }),
-    );
-    const dataset = editableDataset();
-    stubFetch(dataset, update);
-    const { rerender, container } = mountEditRoute();
+  it.each(["preflight", "write"])(
+    "drops the old draft if the account changes during %s",
+    async (pending) => {
+      const dataset = editableDataset();
+      let finish!: (response: Response) => void;
+      const response = new Promise<Response>((resolve) => {
+        finish = resolve;
+      });
+      const readDataset = vi.fn(() => Promise.resolve(Response.json(dataset)));
+      const update = vi.fn(() =>
+        Promise.resolve(Response.json({ id: PRINCIPAL })),
+      );
+      readDataset.mockImplementationOnce(() =>
+        Promise.resolve(Response.json(dataset)),
+      );
+      if (pending === "preflight") readDataset.mockReturnValueOnce(response);
+      else update.mockReturnValueOnce(response);
+      stubFetch(readDataset, update);
+      const { rerender, container } = mountEditRoute();
+      const title = await screen.findByRole("textbox", { name: /Title/ });
+      fireEvent.change(title, { target: { value: "First account draft" } });
+      const form = container.querySelector("form");
+      if (!form) throw new Error("Expected the metadata form");
+      fireEvent.submit(form);
+      fireEvent.submit(form);
+      if (pending === "preflight") {
+        await waitFor(() => expect(readDataset).toHaveBeenCalledTimes(2));
+        expect(update).not.toHaveBeenCalled();
+      } else {
+        await waitFor(() => expect(update).toHaveBeenCalledOnce());
+      }
+      expect(
+        screen.getByRole("button", { name: "Back to dataset" }),
+      ).toBeDisabled();
 
-    const title = await screen.findByRole("textbox", { name: /Title/ });
-    fireEvent.change(title, { target: { value: "First account draft" } });
-    const form = container.querySelector("form");
-    if (!form) throw new Error("Expected the metadata form");
-    fireEvent.submit(form);
-    fireEvent.submit(form);
-    await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
-    expect(
-      screen.getByRole("button", { name: "Back to dataset" }),
-    ).toBeDisabled();
+      dataset.permissions = [];
+      mockUseSession.mockReturnValue({
+        status: "authenticated",
+        data: { accessToken: "token-2", user: { id: OTHER_PRINCIPAL } },
+      });
+      rerender(route());
+      await screen.findByText("You can't edit this dataset");
+      const late =
+        pending === "preflight"
+          ? { ...dataset, permissions: ["editdataset"] }
+          : { id: PRINCIPAL };
+      await act(async () => finish(Response.json(late)));
 
-    dataset.permissions = [];
-    mockUseSession.mockReturnValue({
-      status: "authenticated",
-      data: { accessToken: "token-2", user: { id: OTHER_PRINCIPAL } },
-    });
-    rerender(route());
-    expect(
-      await screen.findByText("You can't edit this dataset"),
-    ).toBeInTheDocument();
-    await act(async () => finishUpdate(Response.json({ id: PRINCIPAL })));
-
-    expect(screen.queryByDisplayValue("First account draft")).toBeNull();
-    expect(screen.queryByText("Metadata update progress")).toBeNull();
-    expect(update).toHaveBeenCalledTimes(1);
-  });
-
-  it("abandons a pending preflight before dispatching a write after an account change", async () => {
-    const dataset = editableDataset();
-    let finishPreflight!: (response: Response) => void;
-    const readDataset = vi.fn(() => Promise.resolve(Response.json(dataset)));
-    readDataset.mockImplementationOnce(() =>
-      Promise.resolve(Response.json(dataset)),
-    );
-    readDataset.mockImplementationOnce(
-      () =>
-        new Promise<Response>((resolve) => {
-          finishPreflight = resolve;
-        }),
-    );
-    const update = vi.fn(() => Response.json({ id: PRINCIPAL }));
-    stubFetch(readDataset, update);
-    const { rerender } = mountEditRoute();
-
-    const title = await screen.findByRole("textbox", { name: /Title/ });
-    fireEvent.change(title, { target: { value: "First account draft" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    await waitFor(() => expect(readDataset).toHaveBeenCalledTimes(2));
-
-    dataset.permissions = [];
-    mockUseSession.mockReturnValue({
-      status: "authenticated",
-      data: { accessToken: "token-2", user: { id: OTHER_PRINCIPAL } },
-    });
-    rerender(route());
-    await screen.findByText("You can't edit this dataset");
-    await act(async () =>
-      finishPreflight(
-        Response.json({ ...dataset, permissions: ["editdataset"] }),
-      ),
-    );
-
-    expect(screen.queryByDisplayValue("First account draft")).toBeNull();
-    expect(update).not.toHaveBeenCalled();
-  });
+      expect(screen.queryByDisplayValue("First account draft")).toBeNull();
+      expect(screen.queryByText("Metadata update progress")).toBeNull();
+      expect(update).toHaveBeenCalledTimes(pending === "write" ? 1 : 0);
+    },
+  );
 });

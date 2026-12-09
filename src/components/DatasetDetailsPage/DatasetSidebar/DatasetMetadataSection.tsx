@@ -225,6 +225,7 @@ export default function DatasetMetadataSection({
               confirmVariant="danger"
               actionLayout="responsive"
               focusScope="layered"
+              initialFocus="cancel"
             />
           </>,
           document.body,

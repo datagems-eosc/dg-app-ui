@@ -7,10 +7,7 @@ import type {
 } from "@/lib/datasetMetadata/gateway";
 import { METADATA_WORKFLOW_STORAGE_PREFIX } from "@/lib/datasetMetadata/storage";
 import { decodeStartResponse } from "@/lib/datasetOnboarding/decode";
-import {
-  getBrowserSessionStorage,
-  type OnboardingSessionScope,
-} from "@/lib/datasetOnboarding/recovery";
+import type { OnboardingSessionScope } from "@/lib/datasetOnboarding/recovery";
 import type { ProcessInstanceId } from "@/lib/datasetOnboarding/types";
 
 export interface MetadataWorkflowSubmission {
@@ -23,9 +20,9 @@ export interface MetadataWorkflowJob {
   submission?: MetadataWorkflowSubmission;
 }
 
-function readWorkflowId(kind: "localStorage" | "sessionStorage", key: string) {
+function readWorkflowId(key: string) {
   try {
-    return window[kind].getItem(key);
+    return window.localStorage.getItem(key);
   } catch {
     return null;
   }
@@ -35,14 +32,13 @@ function shareWorkflowId(
   key: string,
   previousId: ProcessInstanceId | undefined,
   job: MetadataWorkflowJob | null,
-): boolean {
+): void {
   try {
     const storage = window.localStorage;
     if (job) storage.setItem(key, job.id);
     else if (storage.getItem(key) === previousId) storage.removeItem(key);
-    return true;
   } catch {
-    return false;
+    return;
   }
 }
 
@@ -61,7 +57,7 @@ export function useMetadataWorkflowJob(
 
   useLayoutEffect(() => {
     if (!key) return;
-    function restore(id: string | null | undefined) {
+    function restore(id: string | null) {
       const reference = decodeStartResponse({ id });
       if (!reference.ok || !key) return;
       setRecord((current) =>
@@ -71,10 +67,7 @@ export function useMetadataWorkflowJob(
       );
     }
 
-    restore(
-      readWorkflowId("localStorage", key) ??
-        readWorkflowId("sessionStorage", key),
-    );
+    restore(readWorkflowId(key));
     if (!observeShared) return;
 
     function syncReference(event: StorageEvent) {
@@ -98,14 +91,7 @@ export function useMetadataWorkflowJob(
     if (!key) return;
     const previousId = record?.key === key ? record.job.id : undefined;
     setRecord(job ? { key, job } : null);
-    const shared = shareWorkflowId(key, previousId, job);
-    try {
-      const storage = getBrowserSessionStorage();
-      if (job && !shared) storage?.setItem(key, job.id);
-      else storage?.removeItem(key);
-    } catch {
-      return;
-    }
+    shareWorkflowId(key, previousId, job);
   }
 
   return { job: record?.key === key ? record.job : null, setJob };

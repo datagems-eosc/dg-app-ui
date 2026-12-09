@@ -49,18 +49,45 @@ type ReadState =
   | { kind: "loading" }
   | { kind: "unavailable" }
   | { kind: "denied" }
-  | { kind: "unauthenticated"; retryAfterRefresh: ReadWithAccess }
+  | { kind: "unauthenticated"; credentialVersion: number }
   | {
       kind: "ready";
       dataset: DatasetMetadata;
       vocabulary: FieldOfScienceCategory[];
     };
 
-type EditAccess = "allowed" | "denied" | "unauthenticated" | "unavailable";
+type EditAccess =
+  | { access: "allowed"; dataset: DatasetMetadata }
+  | { access: "denied" | "unauthenticated" | "unavailable" | "missing" };
 
-type ReadWithAccess = (
-  signal: AbortSignal,
-) => Promise<{ dataset: DatasetMetadata; access: EditAccess } | null>;
+type ReadWithAccess = (signal: AbortSignal) => Promise<EditAccess>;
+
+function useRecheckAfterRefresh({
+  initial = false,
+  credentialVersion,
+  blockedVersion,
+  check,
+}: {
+  initial?: boolean;
+  credentialVersion: number;
+  blockedVersion: number | null;
+  check: (signal: AbortSignal, version: number) => Promise<void>;
+}) {
+  const latestCheck = useRef(check);
+  useLayoutEffect(() => {
+    latestCheck.current = check;
+  }, [check]);
+  useEffect(() => {
+    if (
+      !initial &&
+      (blockedVersion === null || blockedVersion === credentialVersion)
+    )
+      return;
+    const controller = new AbortController();
+    void latestCheck.current(controller.signal, credentialVersion);
+    return () => controller.abort();
+  }, [initial, credentialVersion, blockedVersion]);
+}
 
 const SESSION_REFRESH_MESSAGE =
   "This page will check your edit access once your session refreshes.";
@@ -132,50 +159,64 @@ function ScopedEditDataset({
   });
   const router = useRouter();
 
-  const { readGlobalPermissions } = datasetPermissions.gateway;
+  const {
+    credentialVersion,
+    gateway: { readGlobalPermissions },
+  } = datasetPermissions;
   const readWithAccess = useCallback<ReadWithAccess>(
     async (signal) => {
-      const [dataset, global] = await Promise.all([
-        datasetMetadata.read(datasetId, signal),
-        readGlobalPermissions(signal, { retryOn401: false }),
-      ]);
-      if (!dataset) return null;
-      if (canEditDataset(dataset.permissions, global.evidence)) {
-        return { dataset, access: "allowed" };
+      try {
+        const [dataset, global] = await Promise.all([
+          datasetMetadata.read(datasetId, signal),
+          readGlobalPermissions(signal, { retryOn401: false }),
+        ]);
+        if (!dataset) return { access: "missing" };
+        if (canEditDataset(dataset.permissions, global.evidence)) {
+          return { dataset, access: "allowed" };
+        }
+        if (global.failure?.kind === "unauthorized")
+          return { access: "unauthenticated" };
+        return {
+          access: global.evidence.kind === "read" ? "denied" : "unavailable",
+        };
+      } catch (error) {
+        const status =
+          error instanceof GatewayError ? error.details.status : null;
+        switch (status) {
+          case 401:
+            return { access: "unauthenticated" };
+          case 403:
+            return { access: "denied" };
+          case 404:
+            return { access: "missing" };
+          default:
+            return { access: "unavailable" };
+        }
       }
-      if (global.failure?.kind === "unauthorized") {
-        return { dataset, access: "unauthenticated" };
-      }
-      return {
-        dataset,
-        access: global.evidence.kind === "read" ? "denied" : "unavailable",
-      };
     },
     [datasetId, datasetMetadata, readGlobalPermissions],
   );
 
-  const retryAfterRefresh =
-    state.kind === "unauthenticated" ? state.retryAfterRefresh : undefined;
-  useEffect(() => {
-    if (showProgress) return;
-    const refreshed = retryAfterRefresh && retryAfterRefresh !== readWithAccess;
-    if (state.kind !== "loading" && !refreshed) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    async function load() {
-      try {
-        const result = await readWithAccess(signal);
-        if (signal.aborted) return;
-        if (!result || result.access === "unavailable") {
-          setState({ kind: "unavailable" });
-        } else if (result.access === "unauthenticated") {
-          setState({
-            kind: "unauthenticated",
-            retryAfterRefresh: readWithAccess,
-          });
-        } else if (result.access === "denied") {
+  useRecheckAfterRefresh({
+    initial: state.kind === "loading",
+    credentialVersion,
+    blockedVersion:
+      state.kind === "unauthenticated" ? state.credentialVersion : null,
+    check: async (signal, version) => {
+      const result = await readWithAccess(signal);
+      if (signal.aborted) return;
+      switch (result.access) {
+        case "denied":
           setState({ kind: "denied" });
-        } else {
+          return;
+        case "unauthenticated":
+          setState({ kind: "unauthenticated", credentialVersion: version });
+          return;
+        case "unavailable":
+        case "missing":
+          setState({ kind: "unavailable" });
+          return;
+        case "allowed": {
           const loadVocabulary = () =>
             getFieldsOfScience({ signal, retryOn401: false })
               .then(processFieldsOfScience)
@@ -184,35 +225,12 @@ function ScopedEditDataset({
           if (!signal.aborted && vocabulary.length === 0) {
             vocabulary = await loadVocabulary();
           }
-          if (!signal.aborted) {
+          if (!signal.aborted)
             setState({ kind: "ready", dataset: result.dataset, vocabulary });
-          }
-        }
-      } catch (error) {
-        if (signal.aborted) return;
-        const status =
-          error instanceof GatewayError ? error.details.status : null;
-        if (status === 401) {
-          setState({
-            kind: "unauthenticated",
-            retryAfterRefresh: readWithAccess,
-          });
-        } else if (status === 403) {
-          setState({ kind: "denied" });
-        } else {
-          setState({ kind: "unavailable" });
         }
       }
-    }
-    void load();
-    return () => controller.abort();
-  }, [
-    getFieldsOfScience,
-    showProgress,
-    readWithAccess,
-    retryAfterRefresh,
-    state.kind,
-  ]);
+    },
+  });
 
   if (showProgress) {
     const back = () =>
@@ -261,6 +279,7 @@ function ScopedEditDataset({
           })
         }
         readWithAccess={readWithAccess}
+        credentialVersion={credentialVersion}
         dialog={dialog}
       />
     );
@@ -294,7 +313,83 @@ type SaveState =
   | "process-active"
   | "dataset-unavailable"
   | "rejected"
-  | "unconfirmed";
+  | "unconfirmed"
+  | "denied"
+  | "unauthenticated";
+
+const DRAFT_RETAINED = "Your draft is still here.";
+type SaveNotice = Pick<
+  React.ComponentProps<typeof Notice>,
+  "tone" | "title" | "body" | "active"
+> & { locks: boolean };
+
+const SAVE_NOTICES = {
+  idle: null,
+  saving: {
+    tone: "neutral",
+    title: "Saving dataset metadata",
+    active: true,
+    locks: true,
+  },
+  unchanged: {
+    tone: "neutral",
+    title: "The metadata already has these values",
+    locks: false,
+  },
+  conflict: {
+    tone: "caution",
+    title: "The dataset changed while you were editing",
+    body: `Open the dataset in another tab to compare the latest values. ${DRAFT_RETAINED}`,
+    locks: false,
+  },
+  unavailable: {
+    tone: "problem",
+    title: "We couldn't verify the current metadata",
+    body: "Your changes are still in the form.",
+    locks: false,
+  },
+  "access-unavailable": {
+    tone: "problem",
+    title: "We couldn't check your edit access",
+    body: `${DRAFT_RETAINED} Try saving again to check access.`,
+    locks: false,
+  },
+  "process-active": {
+    tone: "caution",
+    title: "This dataset can't be updated right now",
+    body: `Another process may be running, or the dataset may still be processing. ${DRAFT_RETAINED}`,
+    locks: true,
+  },
+  "dataset-unavailable": {
+    tone: "caution",
+    title: "The metadata update is unavailable",
+    body: DRAFT_RETAINED,
+    locks: false,
+  },
+  rejected: {
+    tone: "problem",
+    title: "The changes couldn't be saved",
+    body: "Review the metadata and try again.",
+    locks: false,
+  },
+  unconfirmed: {
+    tone: "problem",
+    title: "We couldn't confirm that the update started",
+    body: `The update may have started. ${DRAFT_RETAINED}`,
+    locks: true,
+  },
+  denied: {
+    tone: "problem",
+    title: "You can't save changes to this dataset",
+    locks: true,
+  },
+  unauthenticated: {
+    tone: "problem",
+    title: "You can't save changes to this dataset",
+    body: SESSION_REFRESH_MESSAGE,
+    locks: true,
+  },
+} satisfies Record<SaveState, SaveNotice | null>;
 
 function EditableMetadataForm({
   dataset,
@@ -304,6 +399,7 @@ function EditableMetadataForm({
   retryFromCurrent,
   onStarted,
   readWithAccess,
+  credentialVersion,
   dialog,
 }: {
   dataset: DatasetMetadata;
@@ -313,6 +409,7 @@ function EditableMetadataForm({
   retryFromCurrent?: boolean;
   onStarted: (job: MetadataWorkflowJob) => void;
   readWithAccess: ReadWithAccess;
+  credentialVersion: number;
   dialog?: EditDatasetDialogActions;
 }) {
   const router = useRouter();
@@ -337,63 +434,48 @@ function EditableMetadataForm({
   const setDraft = (next: typeof draft) => setEditor({ source, draft: next });
   const [errors, setErrors] = useState(emptyFormErrors);
   const [saveState, setSaveState] = useState<SaveState>("idle");
-  const [restriction, setRestriction] = useState<{
-    retryAfterRefresh?: ReadWithAccess;
-  } | null>(null);
+  const blockedVersion = useRef<number>(credentialVersion);
   const pending = useRef<AbortController | null>(null);
   useLayoutEffect(() => () => pending.current?.abort(), []);
 
-  const retryAfterRefresh = restriction?.retryAfterRefresh;
-  useEffect(() => {
-    if (!retryAfterRefresh || retryAfterRefresh === readWithAccess) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    function allowManualRetry() {
-      setRestriction(null);
-      setSaveState((previous) =>
-        previous === "idle" ? "access-unavailable" : previous,
-      );
-    }
-    void readWithAccess(signal)
-      .then((result) => {
-        if (signal.aborted) return;
-        if (result?.access === "allowed") {
-          setRestriction(null);
-        } else if (result?.access === "denied") {
-          setRestriction({});
-        } else if (!result || result.access === "unavailable") {
-          allowManualRetry();
-        }
-      })
-      .catch((error: unknown) => {
-        if (signal.aborted) return;
-        const status =
-          error instanceof GatewayError ? error.details.status : null;
-        if (status === 403) {
-          setRestriction({});
-        } else if (status !== 401) {
-          allowManualRetry();
-        }
-      });
-    return () => controller.abort();
-  }, [readWithAccess, retryAfterRefresh]);
+  useRecheckAfterRefresh({
+    credentialVersion,
+    blockedVersion:
+      saveState === "unauthenticated" ? blockedVersion.current : null,
+    check: async (signal, version) => {
+      const result = await readWithAccess(signal);
+      if (signal.aborted) return;
+      switch (result.access) {
+        case "allowed":
+          setSaveState("idle");
+          return;
+        case "denied":
+          setSaveState("denied");
+          return;
+        case "missing":
+        case "unavailable":
+          setSaveState("access-unavailable");
+          return;
+        case "unauthenticated":
+          blockedVersion.current = version;
+      }
+    },
+  });
 
   const saving = saveState === "saving";
-  const denied = restriction !== null;
-  const disabled =
-    saving ||
-    denied ||
-    saveState === "unconfirmed" ||
-    saveState === "process-active";
+  const denied = saveState === "denied" || saveState === "unauthenticated";
   const isDirty =
     JSON.stringify(draft) !== JSON.stringify(editDraft(source, vocabulary));
+  const notice: SaveNotice | null =
+    saveState === "unchanged" && isDirty ? null : SAVE_NOTICES[saveState];
   const failedUpdate = failedSubmission?.update;
   const retryUpdate =
     !isDirty && failedUpdate && matchesMetadataUpdate(source, failedUpdate)
       ? failedUpdate
       : undefined;
-  const retry = !isDirty && (retryUpdate !== undefined || retryFromCurrent);
-  const canSubmit = !disabled && (isDirty || retry);
+  const retry =
+    !isDirty && (failedSubmission !== undefined || retryFromCurrent);
+  const canSubmit = !notice?.locks && (isDirty || retry);
   const onDirtyChange = dialog?.onDirtyChange;
   useLayoutEffect(() => {
     onDirtyChange?.(isDirty);
@@ -401,9 +483,41 @@ function EditableMetadataForm({
 
   function restrictAccess(access: "denied" | "unauthenticated") {
     if (access === "denied") dialog?.onRefreshNeeded();
-    setRestriction(
-      access === "unauthenticated" ? { retryAfterRefresh: readWithAccess } : {},
-    );
+    else blockedVersion.current = credentialVersion;
+    setSaveState(access);
+  }
+
+  function showWriteError(error: unknown) {
+    if (error instanceof MetadataWorkflowValidationError) {
+      setErrors(metadataWorkflowFormErrors(error.fieldErrors));
+      setSaveState("rejected");
+      return;
+    }
+    const details = error instanceof GatewayError ? error.details : null;
+    switch (details?.status) {
+      case 401:
+        restrictAccess(
+          details.code === GATEWAY_FORBIDDEN_CODE
+            ? "denied"
+            : "unauthenticated",
+        );
+        break;
+      case 403:
+        restrictAccess("denied");
+        break;
+      case 409:
+        setSaveState("process-active");
+        break;
+      case 404:
+        setSaveState("dataset-unavailable");
+        break;
+      case 400:
+        setSaveState("rejected");
+        break;
+      default:
+        dialog?.onRefreshNeeded();
+        setSaveState("unconfirmed");
+    }
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -414,22 +528,22 @@ function EditableMetadataForm({
     const { signal } = controller;
     setSaveState("saving");
     dialog?.onSavingChange(true);
-    let submitting = false;
     try {
       const current = await readWithAccess(signal);
       if (signal.aborted) return;
-      if (current?.access === "unavailable") {
-        setSaveState("access-unavailable");
-        return;
-      }
-      if (current && current.access !== "allowed") {
-        restrictAccess(current.access);
-        setSaveState("idle");
-        return;
-      }
-      if (!current) {
-        setSaveState("unavailable");
-        return;
+      switch (current.access) {
+        case "denied":
+        case "unauthenticated":
+          restrictAccess(current.access);
+          return;
+        case "unavailable":
+          setSaveState("access-unavailable");
+          return;
+        case "missing":
+          setSaveState("unavailable");
+          return;
+        case "allowed":
+          break;
       }
       if (retryUpdate && !matchesMetadataUpdate(current.dataset, retryUpdate)) {
         setSaveState("conflict");
@@ -454,41 +568,13 @@ function EditableMetadataForm({
         setSaveState("unchanged");
         return;
       }
-      submitting = true;
       const update = retryUpdate ?? result.update;
-      const id = await startUpdate(update, signal);
-      if (!signal.aborted)
-        onStarted({
-          id,
-          submission: { baseline: current.dataset, update },
-        });
-    } catch (error) {
-      if (signal.aborted) return;
-      if (error instanceof MetadataWorkflowValidationError) {
-        setErrors(metadataWorkflowFormErrors(error.fieldErrors));
-        setSaveState("rejected");
-        return;
-      }
-      const details = error instanceof GatewayError ? error.details : null;
-      const status = details?.status;
-      if (status === 401 || status === 403) {
-        const denied =
-          status === 403 ||
-          (submitting && details?.code === GATEWAY_FORBIDDEN_CODE);
-        restrictAccess(denied ? "denied" : "unauthenticated");
-        setSaveState("idle");
-      } else if (!submitting) {
-        setSaveState("unavailable");
-      } else if (status === 409) {
-        setSaveState("process-active");
-      } else if (status === 404) {
-        setSaveState("dataset-unavailable");
-      } else if (status === 400) {
-        setSaveState("rejected");
-      } else {
-        dialog?.onRefreshNeeded();
-        setSaveState("unconfirmed");
-      }
+      const id = await startUpdate(update, signal).catch((error: unknown) => {
+        if (!signal.aborted) showWriteError(error);
+        return null;
+      });
+      if (id && !signal.aborted)
+        onStarted({ id, submission: { baseline: current.dataset, update } });
     } finally {
       pending.current = null;
       dialog?.onSavingChange(false);
@@ -544,69 +630,12 @@ function EditableMetadataForm({
       </div>
 
       <div className={cn("mt-6", dialog && "shrink-0")} aria-live="polite">
-        {saving && (
-          <Notice tone="neutral" title="Saving dataset metadata" active />
-        )}
-        {saveState === "unchanged" && !isDirty && (
+        {notice && (
           <Notice
-            tone="neutral"
-            title="The metadata already has these values"
-          />
-        )}
-        {denied && (
-          <Notice
-            tone="problem"
-            title="You can't save changes to this dataset"
-            body={retryAfterRefresh ? SESSION_REFRESH_MESSAGE : undefined}
-          />
-        )}
-        {saveState === "rejected" && (
-          <Notice
-            tone="problem"
-            title="The changes couldn't be saved"
-            body="Review the metadata and try again."
-          />
-        )}
-        {saveState === "unavailable" && (
-          <Notice
-            tone="problem"
-            title="We couldn't verify the current metadata"
-            body="Your changes are still in the form."
-          />
-        )}
-        {saveState === "access-unavailable" && (
-          <Notice
-            tone="problem"
-            title="We couldn't check your edit access"
-            body="Your draft is still here. Try saving again to check access."
-          />
-        )}
-        {saveState === "conflict" && (
-          <Notice
-            tone="caution"
-            title="The dataset changed while you were editing"
-            body="Open the dataset in another tab to compare the latest values. Your draft is still here."
-          />
-        )}
-        {saveState === "unconfirmed" && (
-          <Notice
-            tone="problem"
-            title="We couldn't confirm that the update started"
-            body="The update may have started. Your draft is still here."
-          />
-        )}
-        {saveState === "process-active" && (
-          <Notice
-            tone="caution"
-            title="This dataset can't be updated right now"
-            body="Another process may be running, or the dataset may still be processing. Your draft is still here."
-          />
-        )}
-        {saveState === "dataset-unavailable" && (
-          <Notice
-            tone="caution"
-            title="The metadata update is unavailable"
-            body="Your draft is still here."
+            tone={notice.tone}
+            title={notice.title}
+            body={notice.body}
+            active={notice.active}
           />
         )}
       </div>
