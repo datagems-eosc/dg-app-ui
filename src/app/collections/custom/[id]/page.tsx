@@ -444,7 +444,6 @@ function CustomCollection({ collectionId }: { collectionId: string | null }) {
           isCustomCollection={true}
           collectionName={collection.name}
           collectionId={collection.id}
-          selectsForChat={false}
         />
 
         {showAddDatasetsModal && (

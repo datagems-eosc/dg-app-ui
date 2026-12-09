@@ -77,7 +77,10 @@ vi.mock("@/components/Browse", () => ({
     }[];
   }) => (
     <>
-      <p>Select needs search: {String(selectsForChat)}</p>
+      <p>
+        {isModal ? "Picker" : "List"} Select needs search:{" "}
+        {String(selectsForChat)}
+      </p>
       {error && <p role="alert">{error}</p>}
       {isModal && onSearchTermSubmit && (
         <button
@@ -197,17 +200,20 @@ test("the collection displays members beyond the Gateway's request limit", async
   expect(state.queryDatasets).toHaveBeenCalledTimes(2);
 });
 
-test("Select needs no search grant on the collection or in its dataset picker", async () => {
+test("Select on the collection needs a search grant; its dataset picker does not", async () => {
   render(<CustomCollectionPage />);
   await screen.findByText("Newly onboarded dataset");
+  expect(
+    screen.getByText("List Select needs search: true"),
+  ).toBeInTheDocument();
 
   fireEvent.click(screen.getByRole("button", { name: "Edit Collection" }));
   fireEvent.click(screen.getByRole("button", { name: "Add Datasets" }));
 
-  await waitFor(() =>
-    expect(screen.getAllByText("Select needs search: false")).toHaveLength(2),
-  );
-  expect(screen.queryByText("Select needs search: true")).toBeNull();
+  expect(
+    await screen.findByText("Picker Select needs search: false"),
+  ).toBeInTheDocument();
+  expect(screen.queryByText("List Select needs search: false")).toBeNull();
 });
 
 test("the edit action saves the dataset chosen from the authenticated catalogue", async () => {
