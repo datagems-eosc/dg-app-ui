@@ -240,6 +240,25 @@ export function gatewayErrorFromResponse(
 }
 
 /**
+ * True when a validation error names the `DataLocations` field: in
+ * `context.errors[].field` (common format) or `message[].Key` (old format).
+ * The field string is the same key in both.
+ */
+export const namesDataLocations = (body: unknown): boolean => {
+  const record = asRecord(body);
+  const errors = asRecord(record?.context)?.errors;
+  const fields = [
+    ...(Array.isArray(errors) ? errors.map((e) => asRecord(e)?.field) : []),
+    ...(Array.isArray(record?.message)
+      ? record.message.map((e) => asRecord(e)?.Key)
+      : []),
+  ];
+  return fields.some(
+    (field) => typeof field === "string" && field.includes("DataLocations"),
+  );
+};
+
+/**
  * Builds the error for a request that got no response (network failure or
  * timeout). The cause is kept on the error; its text is never shown.
  */

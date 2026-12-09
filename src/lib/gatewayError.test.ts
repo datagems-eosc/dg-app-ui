@@ -5,6 +5,7 @@ import {
   gatewayErrorFromNetworkFailure,
   gatewayErrorFromResponse,
   gatewayMessage,
+  namesDataLocations,
 } from "./gatewayError";
 import {
   CORRELATION_ID,
@@ -442,5 +443,21 @@ describe("gatewayErrorFromResponse with the common error format", () => {
         ? "The service is temporarily unavailable. Please try again."
         : "Something went wrong. Please try again.",
     );
+  });
+});
+
+describe("namesDataLocations", () => {
+  it.each([
+    ["no body", undefined],
+    ["a string body", "DataLocations"],
+    [
+      "context.errors that is not a list",
+      { context: { errors: "DataLocations" } },
+    ],
+    ["a field that is not a string", { context: { errors: [{ field: 7 }] } }],
+    ["another field", { context: { errors: [{ field: "Name" }] } }],
+    ["a common-format message string", { message: "DataLocations invalid" }],
+  ])("is false for %s", (_, body) => {
+    expect(namesDataLocations(body)).toBe(false);
   });
 });

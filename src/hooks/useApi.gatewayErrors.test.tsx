@@ -16,6 +16,7 @@ vi.mock("@/lib/logger", async (importOriginal) => {
 
 import {
   CORRELATION_ID,
+  commonErrorBody,
   upstreamFailureBody,
 } from "@/lib/gatewayError.fixtures";
 import { apiLogger, logApiError } from "@/lib/logger";
@@ -394,5 +395,79 @@ describe("useApi request logs", () => {
       expect.any(String),
     );
     expect(JSON.stringify(info.mock.calls)).not.toContain("qwzx");
+  });
+});
+
+describe("dataset onboarding location retry", () => {
+  const onboard = () =>
+    renderHook(() => useApi()).result.current.onboardDataset({
+      code: "c",
+      name: "n",
+      description: "d",
+      license: "CC-BY-4.0",
+      mimeType: "text/csv",
+      size: 1,
+      headline: "h",
+      keywords: [],
+      fieldOfScience: [],
+      datePublished: "2026-12-09",
+      dataLocations: [{ kind: 0, location: "/s3/gw-service/staging/a.csv" }],
+    });
+
+  const rejected = (body: unknown) =>
+    new Response(JSON.stringify(body), { status: 400 });
+
+  const sentLocations = (fetch: ReturnType<typeof vi.fn>) =>
+    fetch.mock.calls.map(
+      ([, init]) => JSON.parse(String(init?.body)).DataLocations[0].Location,
+    );
+
+  it.each([
+    [
+      "the common format names DataLocations in context.errors",
+      commonErrorBody({
+        code: 102,
+        message: "The request is not valid.",
+        context: {
+          errors: [
+            { field: "DataLocations[0].Location", message: "invalid location" },
+          ],
+        },
+      }),
+    ],
+    [
+      "the old format names DataLocations as a message key",
+      { code: 102, message: [{ Key: "DataLocations", Value: ["invalid"] }] },
+    ],
+  ])("retries the alternative location when %s", async (_, body) => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(rejected(body))
+      .mockResolvedValueOnce(new Response(JSON.stringify("ds-2")));
+    vi.stubGlobal("fetch", fetch);
+
+    await expect(onboard()).resolves.toBe("ds-2");
+    expect(sentLocations(fetch)).toEqual([
+      "/s3/gw-service/staging/a.csv",
+      "/storage/datagems/gw/staging/a.csv",
+    ]);
+  });
+
+  it("does not retry another validation error and shows its message", async () => {
+    const fetch = vi.fn().mockResolvedValue(
+      rejected(
+        commonErrorBody({
+          code: 102,
+          message: "The request is not valid.",
+          context: { errors: [{ field: "Name", message: "required" }] },
+        }),
+      ),
+    );
+    vi.stubGlobal("fetch", fetch);
+
+    await expect(onboard()).rejects.toThrow(
+      `The request is not valid. Reference: ${CORRELATION_ID.slice(0, 8)}`,
+    );
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 });
