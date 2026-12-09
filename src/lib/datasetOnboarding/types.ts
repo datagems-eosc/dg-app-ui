@@ -417,7 +417,6 @@ export interface StageView {
   readonly stepDefinitionId: StepDefinitionId;
   readonly stepInstanceId?: StepInstanceId;
   readonly order?: number;
-  readonly taskId?: string;
   readonly kind?: DefinitionKind;
   readonly state: StageState;
   readonly statusCode?: number;

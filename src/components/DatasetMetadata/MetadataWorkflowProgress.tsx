@@ -43,8 +43,7 @@ function metadataHeadline(state: ProcessingState) {
       body: "Some services may still be using the previous metadata.",
     };
   }
-  if (state === "succeeded")
-    return { ...headline, title: "Metadata processing complete" };
+  if (state === "succeeded") return { ...headline, title: "Update complete" };
   return headline;
 }
 
@@ -116,14 +115,16 @@ export function MetadataWorkflowProgress({
   }
 
   const failed = processing === "failed";
+  const canEditAfterFailure = failed && matchingDataset;
   const canCheckMetadata =
     completed &&
     matchingDataset &&
     (verification === "unconfirmed" ||
       (verification === "checking" && verificationAttempt > 0));
   const missingReference = workflow.stopReason === "reference-unavailable";
+  const canDismiss = failed || missingReference;
   const canFinish =
-    onDone && (missingReference || (completed && verification !== "checking"));
+    onDone && (canDismiss || (completed && verification !== "checking"));
 
   return (
     <div className="flex min-h-0 flex-col gap-3">
@@ -186,9 +187,9 @@ export function MetadataWorkflowProgress({
           </div>
         )}
       </section>
-      {(failed || canCheckMetadata || canFinish) && (
+      {(canEditAfterFailure || canCheckMetadata || canFinish) && (
         <div className="flex shrink-0 flex-wrap justify-end gap-2">
-          {failed && (
+          {canEditAfterFailure && (
             <Button type="button" onClick={onEditAfterFailure}>
               Edit metadata
             </Button>
@@ -205,7 +206,7 @@ export function MetadataWorkflowProgress({
           )}
           {canFinish && (
             <Button type="button" onClick={onDone}>
-              {missingReference ? "Dismiss progress" : "Done"}
+              {canDismiss ? "Dismiss progress" : "Done"}
             </Button>
           )}
         </div>

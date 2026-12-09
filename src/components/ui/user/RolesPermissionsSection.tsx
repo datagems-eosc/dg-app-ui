@@ -498,14 +498,16 @@ export default function RolesPermissionsSection() {
   // button, so the dialog can be opened by keyboard and has somewhere to
   // return focus to. Flag off, the row keeps its original pointer-only entry.
   const groupAccessEnabled = useFeatureFlag("datasetGroupAccess");
+  const metadataEditEnabled = useFeatureFlag("datasetMetadataEdit");
   const editScope = api.datasetPermissions.scope;
   const editPrincipalId = editScope?.principalId;
   const editOwner = editScope
     ? JSON.stringify([editScope.principalId, editScope.gatewayOrigin])
     : null;
-  const readGlobalPermissions = editScope
-    ? api.datasetPermissions.gateway.readGlobalPermissions
-    : undefined;
+  const readGlobalPermissions =
+    metadataEditEnabled && editScope
+      ? api.datasetPermissions.gateway.readGlobalPermissions
+      : undefined;
   const [editAccess, setEditAccess] = useState<{
     owner: string;
     ids: ReadonlySet<string>;
@@ -591,9 +593,10 @@ export default function RolesPermissionsSection() {
                 {
                   ids: datasetIds,
                   project: {
-                    fields: editPrincipalId
-                      ? ["id", "name", "permissions.editDataset"]
-                      : ["id", "name"],
+                    fields:
+                      metadataEditEnabled && editPrincipalId
+                        ? ["id", "name", "permissions.editDataset"]
+                        : ["id", "name"],
                   },
                   page: { Offset: 0, Size: datasetIds.length },
                   Order: { Items: ["+name"] },
@@ -691,7 +694,7 @@ export default function RolesPermissionsSection() {
           );
         }
 
-        if (editOwner) {
+        if (metadataEditEnabled && editOwner) {
           const ids = new Set(
             datasetItems
               .filter(
@@ -736,6 +739,7 @@ export default function RolesPermissionsSection() {
   }, [
     editOwner,
     editPrincipalId,
+    metadataEditEnabled,
     readGlobalPermissions,
     getCurrentUserContextGrants,
     hasToken,
@@ -884,7 +888,7 @@ export default function RolesPermissionsSection() {
     // Tiebreak equal names (e.g. several "Unknown dataset" rows) by the
     // visible target ID so ordering matches what the user sees.
     if (key === "assetName")
-      return `${row.targetName.toLowerCase()} ${row.targetId}`;
+      return `${row.targetName.toLowerCase()}\u0000${row.targetId}`;
     if (key === "groupsAdded") return row.groupCount;
     if (key === "permission") return getPermissionLabel(row).toLowerCase();
     return "";
@@ -1200,6 +1204,7 @@ export default function RolesPermissionsSection() {
                       row.resolved &&
                       row.targetType.toLowerCase() === "dataset";
                     const hasEditRights =
+                      metadataEditEnabled &&
                       isInteractiveDataset &&
                       editOwner !== null &&
                       editAccess?.owner === editOwner &&

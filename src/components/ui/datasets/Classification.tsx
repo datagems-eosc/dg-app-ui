@@ -278,7 +278,17 @@ export function Classification({
     ) {
       groupedLicenseOptions.push({
         label: "Current",
-        options: [{ value: existingLicense, label: existingLicense }],
+        options: [
+          {
+            value: existingLicense,
+            label:
+              mockLicensesWithDescriptions.find(
+                (license) =>
+                  license.value !== "custom" &&
+                  license.value === existingLicense.toLowerCase(),
+              )?.label ?? existingLicense,
+          },
+        ],
       });
     }
     groupedLicenseOptions.push({

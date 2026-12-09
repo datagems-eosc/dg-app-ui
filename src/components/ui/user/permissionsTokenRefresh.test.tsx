@@ -20,7 +20,7 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("@/contexts/FeatureFlagsContext", () => ({
-  useFeatureFlag: () => false,
+  useFeatureFlag: (id: string) => id === "datasetMetadataEdit",
 }));
 
 const setToken = (accessToken: string) => {

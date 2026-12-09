@@ -80,7 +80,6 @@ it("labels known Gateway tasks and preserves an unknown wire status", () => {
     stages: [
       {
         stepDefinitionId: asStepDefinitionId("metadata-search"),
-        taskId: "DatasetCddMetadataUpdate",
         kind: { kind: "known", code: 7, name: "DatasetCddMetadataUpdate" },
         state: "unknown",
         statusCode: 99,
@@ -103,26 +102,27 @@ it("labels known Gateway tasks and preserves an unknown wire status", () => {
   ).toBeInTheDocument();
 });
 
-it("keeps the edit action outside the scrollable status after a failed update", () => {
+it("keeps the edit action outside the scrollable status after a failed update", async () => {
   processView = {
     ...succeededReadableView,
     processing: "failed",
     stages: [
       {
         stepDefinitionId: asStepDefinitionId("metadata-search"),
-        taskId: "update_cdd",
         kind: { kind: "unknown", code: 102 },
         state: "pending",
       },
     ],
   };
   const onEditAfterFailure = vi.fn();
+  const onDone = vi.fn();
   render(
     <MetadataWorkflowProgress
       datasetId={expected.id}
       workflow={workflow()}
       job={{ id: asProcessInstanceId("failed-process"), submission }}
       onEditAfterFailure={onEditAfterFailure}
+      onDone={onDone}
     />,
   );
   const status = screen.getByRole("region", { name: "Metadata update status" });
@@ -134,6 +134,10 @@ it("keeps the edit action outside the scrollable status after a failed update", 
   );
   expect(screen.getByText("Not run", { exact: true })).toBeVisible();
   expect(screen.queryByText("Waiting to start", { exact: true })).toBeNull();
+  await userEvent.click(
+    screen.getByRole("button", { name: "Dismiss progress" }),
+  );
+  expect(onDone).toHaveBeenCalledOnce();
 });
 
 it("offers a status refresh until the process reports a terminal failure", async () => {
@@ -172,7 +176,7 @@ it("rechecks saved metadata after a failed read without losing completed progres
   expect(
     await screen.findByText("We couldn't verify the saved metadata"),
   ).toBeInTheDocument();
-  expect(screen.getByText("Metadata processing complete")).toBeInTheDocument();
+  expect(screen.getByText("Update complete")).toBeInTheDocument();
 
   await userEvent.click(
     screen.getByRole("button", { name: "Check saved metadata" }),
@@ -198,6 +202,6 @@ it("does not show a result for a process belonging to another dataset", () => {
   expect(
     screen.getByText("We couldn't verify the update reference"),
   ).toBeVisible();
-  expect(screen.queryByText("Metadata processing complete")).toBeNull();
+  expect(screen.queryByText("Update complete")).toBeNull();
   expect(readMetadata).not.toHaveBeenCalled();
 });

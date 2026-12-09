@@ -5,6 +5,7 @@ import type {
   DatasetMetadata,
   DatasetMetadataUpdate,
 } from "@/lib/datasetMetadata/gateway";
+import { METADATA_WORKFLOW_STORAGE_PREFIX } from "@/lib/datasetMetadata/storage";
 import { decodeStartResponse } from "@/lib/datasetOnboarding/decode";
 import {
   getBrowserSessionStorage,
@@ -22,9 +23,9 @@ export interface MetadataWorkflowJob {
   submission?: MetadataWorkflowSubmission;
 }
 
-function readSharedWorkflowId(key: string): string | null {
+function readWorkflowId(kind: "localStorage" | "sessionStorage", key: string) {
   try {
-    return window.localStorage.getItem(key);
+    return window[kind].getItem(key);
   } catch {
     return null;
   }
@@ -51,7 +52,7 @@ export function useMetadataWorkflowJob(
   { observeShared = false }: { observeShared?: boolean } = {},
 ) {
   const key = scope
-    ? `metadata-update:${JSON.stringify([scope.gatewayOrigin, scope.principalId, datasetId.toLowerCase()])}`
+    ? `${METADATA_WORKFLOW_STORAGE_PREFIX}${JSON.stringify([scope.gatewayOrigin, scope.principalId, datasetId.toLowerCase()])}`
     : null;
   const [record, setRecord] = useState<{
     key: string;
@@ -70,13 +71,10 @@ export function useMetadataWorkflowJob(
       );
     }
 
-    try {
-      restore(
-        readSharedWorkflowId(key) ?? getBrowserSessionStorage()?.getItem(key),
-      );
-    } catch {
-      // A blocked browser store still allows monitoring while mounted.
-    }
+    restore(
+      readWorkflowId("localStorage", key) ??
+        readWorkflowId("sessionStorage", key),
+    );
     if (!observeShared) return;
 
     function syncReference(event: StorageEvent) {
@@ -106,7 +104,7 @@ export function useMetadataWorkflowJob(
       if (job && !shared) storage?.setItem(key, job.id);
       else storage?.removeItem(key);
     } catch {
-      // The reference is still available in this mounted view.
+      return;
     }
   }
 

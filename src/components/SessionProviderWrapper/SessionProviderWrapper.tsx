@@ -2,6 +2,7 @@
 
 import { SessionProvider, signIn, useSession } from "next-auth/react";
 import { type ReactNode, useEffect } from "react";
+import { clearMetadataWorkflowReferences } from "@/lib/datasetMetadata/storage";
 import { publicEnv } from "@/lib/env";
 import { logDebug } from "@/lib/logger";
 
@@ -14,7 +15,11 @@ const _getBaseUrl = () => {
 
 // Component to handle session errors and automatic re-authentication
 function SessionErrorHandler({ children }: { children: ReactNode }) {
-  const { data: session } = useSession();
+  const { data: session, status } = useSession();
+
+  useEffect(() => {
+    if (status === "unauthenticated") clearMetadataWorkflowReferences();
+  }, [status]);
 
   useEffect(() => {
     // Check if there's a session error that requires re-authentication

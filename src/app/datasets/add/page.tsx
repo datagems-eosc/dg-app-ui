@@ -26,14 +26,16 @@ function DatasetFormContent() {
 
   if (datasetId !== null) {
     return (
-      <div className="mx-auto max-w-5xl px-4 py-4 sm:px-6 sm:py-6 lg:py-10">
-        <div className="mb-6 sm:mb-8">
-          <h1 className="text-H2-32-semibold text-gray-750">
-            Edit dataset metadata
-          </h1>
+      <FeatureFlagGuard flag="datasetMetadataEdit">
+        <div className="mx-auto max-w-5xl px-4 py-4 sm:px-6 sm:py-6 lg:py-10">
+          <div className="mb-6 sm:mb-8">
+            <h1 className="text-H2-32-semibold text-gray-750">
+              Edit dataset metadata
+            </h1>
+          </div>
+          <EditDatasetForm datasetId={datasetId} />
         </div>
-        <EditDatasetForm datasetId={datasetId} />
-      </div>
+      </FeatureFlagGuard>
     );
   }
 

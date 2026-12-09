@@ -154,6 +154,7 @@ export function ConfirmationModal({
           </h2>
           <button
             onClick={onClose}
+            tabIndex={layered && confirmVariant === "danger" ? -1 : undefined}
             className="rounded-sm p-2 hover:bg-slate-100 transition-colors"
             disabled={isLoading}
             aria-label="Close modal"

@@ -109,7 +109,6 @@ export function prepareMetadataUpdate(
     classification.fieldsOfScience,
     originalCodes,
   );
-  // Legacy values the editor can't display must survive edits to visible fields.
   const fieldOfScience = fieldsChanged
     ? [
         ...fieldOfScienceNames(classification.fieldsOfScience, vocabulary),
@@ -126,8 +125,6 @@ export function prepareMetadataUpdate(
   const countryChanged = !sameList(classification.countries, source.country);
   const update: DatasetMetadataUpdate = {
     id: current.id,
-    // The Gateway requires these fields even if only an optional field changed.
-    // Take untouched values from the current record, not from the open draft.
     name:
       basicInfo.title === source.name ? current.name : basicInfo.title.trim(),
     headline: headlineChanged ? basicInfo.headline : current.headline,
@@ -212,8 +209,6 @@ export function prepareMetadataUpdate(
     return { errors };
   }
 
-  // If both edits touch the same field, keep the draft and let the user compare
-  // it with the current dataset instead of silently replacing the saved value.
   const conflict = (
     Object.keys(update) as (keyof DatasetMetadataUpdate)[]
   ).some(

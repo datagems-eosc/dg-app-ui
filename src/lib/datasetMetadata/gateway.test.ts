@@ -38,7 +38,7 @@ it("starts the workflow with the full top-level metadata and returns the run ID"
   );
   expect(request).toHaveBeenCalledTimes(1);
   const [path, init] = request.mock.calls[0];
-  expect(path).toBe("/workflow-process/update-metadata?f=id");
+  expect(path).toBe("/workflow-process/update-metadata");
   expect(init.method).toBe("POST");
   expect(JSON.parse(String(init.body))).toEqual(update);
 });

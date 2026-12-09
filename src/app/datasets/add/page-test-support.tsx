@@ -142,9 +142,12 @@ const route = () => (
 );
 const mountRoute = () => render(route());
 
-function mountEditRoute(id = PRINCIPAL) {
+function mountEditRoute(id = PRINCIPAL, enableMetadataEdit = true) {
   mockSearchParams.mockReturnValue(new URLSearchParams({ datasetId: id }));
-  setFlags({ datasetOnboarding: false });
+  setFlags({
+    datasetOnboarding: false,
+    ...(enableMetadataEdit ? { datasetMetadataEdit: true } : {}),
+  });
   return mountRoute();
 }
 

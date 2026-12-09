@@ -148,7 +148,7 @@ export function createDatasetMetadataGateway(
         throw new Error("Dataset metadata update is unavailable");
       }
       const response = await request(
-        "/workflow-process/update-metadata?f=id",
+        "/workflow-process/update-metadata",
         { method: "POST", body: JSON.stringify(update), signal },
         { retryOn401: false },
       );

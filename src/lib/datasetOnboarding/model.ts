@@ -152,7 +152,6 @@ export const buildOnboardingView = ({
         stepDefinitionId: configStep.stepDefinitionId,
         order: configStep.order,
         kind: configStep.kind,
-        ...(configStep.taskId && { taskId: configStep.taskId }),
         state,
         ...(step === undefined
           ? {}

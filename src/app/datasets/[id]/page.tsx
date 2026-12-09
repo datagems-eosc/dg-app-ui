@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import DashboardLayout from "@/components/DashboardLayout";
 import DatasetDetailsPageContent from "@/components/DatasetDetailsPage/DatasetDetailsPageContent";
 import { APP_ROUTES } from "@/config/appUrls";
+import { useFeatureFlag } from "@/contexts/FeatureFlagsContext";
 import type { DatasetPlus } from "@/data/dataset";
 import { useApi } from "@/hooks/useApi";
 import { decodeCallerPermissions } from "@/lib/datasetPermissions/decode";
@@ -55,6 +56,7 @@ export default function DatasetDetailsPage() {
   const params = useParams();
   const router = useRouter();
   const searchParams = useSearchParams();
+  const metadataEditEnabled = useFeatureFlag("datasetMetadataEdit");
   const api = useApi();
   const principalId = api.datasetPermissions.scope?.principalId ?? null;
   // Reload on a dataset or account change, or on Try again. Keep the current
@@ -207,15 +209,26 @@ export default function DatasetDetailsPage() {
           typeof err === "object" && err !== null && "status" in err
             ? err.status
             : undefined;
-        setRead({
-          owner,
-          status: "error",
-          kind:
-            status === 404
-              ? "not-found"
-              : status === 403
-                ? "no-access"
-                : "request-failed",
+        setRead((previous) => {
+          if (
+            previous.status === "success" &&
+            previous.owner === owner &&
+            status !== 401 &&
+            status !== 403 &&
+            status !== 404
+          ) {
+            return previous;
+          }
+          return {
+            owner,
+            status: "error",
+            kind:
+              status === 404
+                ? "not-found"
+                : status === 403
+                  ? "no-access"
+                  : "request-failed",
+          };
         });
       }
     };
@@ -301,7 +314,9 @@ export default function DatasetDetailsPage() {
         fieldsOfSciencePending={fieldsOfScience === null}
         returnToRoles={returnTo === "settings-roles"}
         onRefreshMetadata={
-          read.status === "success" && read.canEditMetadata
+          metadataEditEnabled &&
+          read.status === "success" &&
+          read.canEditMetadata
             ? () => setAttempt((value) => value + 1)
             : undefined
         }

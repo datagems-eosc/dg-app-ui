@@ -93,7 +93,9 @@ const refreshToken = () => {
     readGlobalPermissions: (...args) => mockReadGlobalPermissions(...args),
   };
 };
+let metadataEditEnabled = true;
 beforeEach(() => {
+  metadataEditEnabled = true;
   window.localStorage.clear();
   window.sessionStorage.clear();
   mockPrincipalId = "account-a";
@@ -179,7 +181,8 @@ vi.mock("@/lib/logger", async (importOriginal) => ({
 }));
 
 vi.mock("@/contexts/FeatureFlagsContext", () => ({
-  useFeatureFlag: () => false,
+  useFeatureFlag: (id: string) =>
+    id === "datasetMetadataEdit" && metadataEditEnabled,
 }));
 
 vi.mock("@/contexts/CollectionsContext", () => ({
@@ -189,28 +192,38 @@ vi.mock("@/contexts/CollectionsContext", () => ({
   }),
 }));
 
-it("opens the metadata dialog from the sidebar when Gateway grants EditDataset", async () => {
-  prepareMetadataEditor();
-  render(<DatasetDetailsPage />);
+it.each([false, true])(
+  "offers the metadata dialog with the Gateway grant (flag: %s)",
+  async (enabled) => {
+    metadataEditEnabled = enabled;
+    prepareMetadataEditor();
+    render(<DatasetDetailsPage />);
 
-  const sidebar = await screen.findByRole("complementary", {
-    name: "Dataset permissions and actions",
-  });
-  expect(
-    within(sidebar).getByRole("heading", { name: "Collections" }),
-  ).toBeVisible();
-  expect(
-    within(sidebar).getByRole("heading", { name: "Metadata" }),
-  ).toBeVisible();
-  await userEvent.click(
-    within(sidebar).getByRole("button", { name: "Edit metadata" }),
-  );
-  const dialog = await screen.findByRole("dialog", { name: "Edit metadata" });
-  expect(
-    await within(dialog).findByRole("textbox", { name: /Title/ }),
-  ).toHaveValue("Coastal readings");
-  expect(mockPush).not.toHaveBeenCalled();
-});
+    const sidebar = await screen.findByRole("complementary", {
+      name: "Dataset permissions and actions",
+    });
+    expect(
+      within(sidebar).getByRole("heading", { name: "Collections" }),
+    ).toBeVisible();
+    if (!enabled) {
+      expect(
+        within(sidebar).queryByRole("button", { name: "Edit metadata" }),
+      ).toBeNull();
+      return;
+    }
+    expect(
+      within(sidebar).getByRole("heading", { name: "Metadata" }),
+    ).toBeVisible();
+    await userEvent.click(
+      within(sidebar).getByRole("button", { name: "Edit metadata" }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "Edit metadata" });
+    expect(
+      await within(dialog).findByRole("textbox", { name: /Title/ }),
+    ).toHaveValue("Coastal readings");
+    expect(mockPush).not.toHaveBeenCalled();
+  },
+);
 
 function prepareMetadataEditor() {
   mockDatasetId = "0d6f2a3c-1b44-4e9a-8f07-52c1a7d9e380";
@@ -464,59 +477,71 @@ it("keeps an open draft when another tab starts an update", async () => {
   expect(mockMetadataGateway.startUpdate).not.toHaveBeenCalled();
 });
 
-it("tracks a restored workflow with the dialog closed and stops when the update completes", async () => {
-  vi.useFakeTimers();
-  const visibility = vi
-    .spyOn(document, "visibilityState", "get")
-    .mockReturnValue("visible");
-  try {
-    const dataset = prepareMetadataEditor();
-    window.sessionStorage.setItem(
-      `metadata-update:${JSON.stringify(["https://gateway.example", mockPrincipalId, dataset.id])}`,
-      "metadata-run",
-    );
-    render(<DatasetDetailsPage />);
-    await act(async () => {});
+it.each([false, true])(
+  "tracks a restored workflow with the dialog closed (refresh fails: %s)",
+  async (refreshFails) => {
+    vi.useFakeTimers();
+    const visibility = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockReturnValue("visible");
+    try {
+      const dataset = prepareMetadataEditor();
+      window.sessionStorage.setItem(
+        `metadata-update:${JSON.stringify(["https://gateway.example", mockPrincipalId, dataset.id])}`,
+        "metadata-run",
+      );
+      render(<DatasetDetailsPage />);
+      await act(async () => {});
 
-    const status = screen.getByRole("status", { name: "Metadata update" });
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(status).toHaveTextContent("Update in progress");
-    expect(mockGetWorkflow).toHaveBeenCalledTimes(1);
+      const status = screen.getByRole("status", { name: "Metadata update" });
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(status).toHaveTextContent("Update in progress");
+      expect(mockGetWorkflow).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(screen.getByRole("button", { name: "View progress" }));
-    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(mockGetWorkflow).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByRole("button", { name: "View progress" }));
+      fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(mockGetWorkflow).toHaveBeenCalledTimes(1);
 
-    dataset.name = "Updated coastal readings";
-    mockWorkflowStatus = 2;
-    visibility.mockReturnValue("hidden");
-    fireEvent(document, new Event("visibilitychange"));
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(DEFAULT_MONITORING_TIMING.intervalMs);
-    });
-    expect(mockGetWorkflow).toHaveBeenCalledTimes(1);
-    expect(mockGetDatasetById).toHaveBeenCalledOnce();
+      dataset.name = "Updated coastal readings";
+      if (refreshFails) {
+        mockGetDatasetById.mockRejectedValueOnce(
+          Object.assign(new Error("Offline"), { status: 503 }),
+        );
+      }
+      mockWorkflowStatus = 2;
+      visibility.mockReturnValue("hidden");
+      fireEvent(document, new Event("visibilitychange"));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(DEFAULT_MONITORING_TIMING.intervalMs);
+      });
+      expect(mockGetWorkflow).toHaveBeenCalledTimes(1);
+      expect(mockGetDatasetById).toHaveBeenCalledOnce();
 
-    visibility.mockReturnValue("visible");
-    fireEvent(document, new Event("visibilitychange"));
-    await act(async () => {});
-    expect(status).toHaveTextContent("Update complete");
-    expect(screen.getByRole("heading", { name: dataset.name })).toBeVisible();
-    expect(mockGetWorkflow).toHaveBeenCalledTimes(2);
-    expect(mockGetWorkflowConfig).toHaveBeenCalledTimes(1);
-    expect(mockGetDatasetById).toHaveBeenCalledTimes(2);
+      visibility.mockReturnValue("visible");
+      fireEvent(document, new Event("visibilitychange"));
+      await act(async () => {});
+      expect(status).toHaveTextContent("Update complete");
+      expect(
+        screen.getByRole("heading", {
+          name: refreshFails ? "Coastal readings" : dataset.name,
+        }),
+      ).toBeVisible();
+      expect(mockGetWorkflow).toHaveBeenCalledTimes(2);
+      expect(mockGetWorkflowConfig).toHaveBeenCalledTimes(1);
+      expect(mockGetDatasetById).toHaveBeenCalledTimes(2);
 
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(60_000);
-    });
-    expect(mockGetWorkflow).toHaveBeenCalledTimes(2);
-    expect(mockGetDatasetById).toHaveBeenCalledTimes(2);
-  } finally {
-    visibility.mockRestore();
-    vi.useRealTimers();
-  }
-});
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      expect(mockGetWorkflow).toHaveBeenCalledTimes(2);
+      expect(mockGetDatasetById).toHaveBeenCalledTimes(2);
+    } finally {
+      visibility.mockRestore();
+      vi.useRealTimers();
+    }
+  },
+);
 
 it("allows corrected metadata after a workflow failure and retains failure progress if the edit is cancelled", async () => {
   const dataset = prepareMetadataEditor();
@@ -628,9 +653,7 @@ it("refreshes the details when a workflow may have started but the receipt was l
   ).toBeVisible();
 
   await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
-  await user.click(
-    within(dialog).getByRole("button", { name: "Discard changes" }),
-  );
+  await user.click(screen.getByRole("button", { name: "Discard changes" }));
   expect(
     await screen.findByRole("heading", { name: "Coastal readings 2026" }),
   ).toBeVisible();
@@ -682,7 +705,7 @@ it("keeps metadata edits until the user confirms that they want to discard them"
 
   await userEvent.click(cancel);
   await userEvent.click(
-    within(confirmation).getByRole("button", { name: "Discard changes" }),
+    screen.getByRole("button", { name: "Discard changes" }),
   );
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(mockMetadataGateway.startUpdate).not.toHaveBeenCalled();

@@ -2,9 +2,10 @@
 
 import { Button } from "@ui/Button";
 import { Chip } from "@ui/Chip";
-import { Modal, ModalBody, ModalHeader } from "flowbite-react";
-import { Eye, Pencil } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ConfirmationModal } from "@ui/ConfirmationModal";
+import { Eye, Pencil, X } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import EditDatasetForm from "@/components/AddDatasetForm/EditDatasetForm";
 import { MetadataWorkflowProgress } from "@/components/DatasetMetadata/MetadataWorkflowProgress";
 import { useApi } from "@/hooks/useApi";
@@ -13,6 +14,7 @@ import {
   useDatasetOnboardingRoute,
 } from "@/hooks/useDatasetOnboardingRoute";
 import { useMetadataWorkflowJob } from "@/hooks/useMetadataWorkflowJob";
+import { useModalFocus } from "@/hooks/useModalFocus";
 import DatasetSidebarSection from "./DatasetSidebarSection";
 
 const workflowLabels = {
@@ -68,9 +70,14 @@ export default function DatasetMetadataSection({
   const showProgress = job !== null && !editingAfterFailure;
   const status = workflowLabels[workflowStatus];
   const ActionIcon = job ? Eye : Pencil;
-  const confirmationActions = useRef<HTMLDivElement>(null);
-  const editorFocus = useRef<HTMLElement | null>(null);
+  const modalTitleId = useId();
+  const modalRef = useRef<HTMLDivElement>(null);
   const refreshedJobId = useRef<string>(null);
+  useModalFocus({
+    active: open,
+    containerRef: modalRef,
+    onEscape: requestClose,
+  });
 
   const completedJobId =
     (workflowStatus === "succeeded" || workflowStatus === "failed") &&
@@ -84,19 +91,7 @@ export default function DatasetMetadataSection({
     onRefresh();
   }, [completedJobId, onRefresh]);
 
-  useLayoutEffect(() => {
-    if (confirmDiscard) {
-      const frame = requestAnimationFrame(() => {
-        confirmationActions.current?.querySelector("button")?.focus();
-      });
-      return () => cancelAnimationFrame(frame);
-    }
-    editorFocus.current?.focus();
-    editorFocus.current = null;
-  }, [confirmDiscard]);
-
   function close() {
-    editorFocus.current = null;
     setConfirmDiscard(false);
     setEditingAfterFailure(false);
     setDirty(false);
@@ -110,13 +105,7 @@ export default function DatasetMetadataSection({
 
   function requestClose() {
     if (saving) return;
-    if (confirmDiscard) {
-      setConfirmDiscard(false);
-      return;
-    }
     if (dirty) {
-      const focused = document.activeElement;
-      editorFocus.current = focused instanceof HTMLElement ? focused : null;
       setConfirmDiscard(true);
       return;
     }
@@ -147,91 +136,99 @@ export default function DatasetMetadataSection({
           </Chip>
         </div>
       )}
-      <Modal
-        show={open}
-        onClose={requestClose}
-        dismissible={!saving}
-        size="3xl"
-        theme={{
-          root: {
-            base: "fixed inset-0 z-50",
-            show: { on: "flex bg-gray-900/60" },
-            sizes: { "3xl": "max-w-3xl" },
-          },
-          content: {
-            base: "relative w-full p-3 sm:p-4",
-            inner:
-              "flex max-h-[90dvh] flex-col overflow-hidden rounded-lg bg-white shadow-2xl",
-          },
-          header: {
-            base: "flex shrink-0 items-center justify-between border-b border-slate-200 px-4 py-3 sm:px-6",
-            title: "text-H6-18-semibold text-slate-850",
-          },
-        }}
-      >
-        <ModalHeader as="h2">
-          {showProgress
-            ? "Metadata update progress"
-            : confirmDiscard
-              ? "Discard unsaved changes?"
-              : "Edit metadata"}
-        </ModalHeader>
-        <ModalBody className="flex min-h-0 flex-col overflow-hidden p-4 sm:p-6">
-          {showProgress ? (
-            <MetadataWorkflowProgress
-              key={job.id}
-              job={job}
-              datasetId={datasetId}
-              workflow={workflow}
-              onEditAfterFailure={() => setEditingAfterFailure(true)}
-              onDone={() => {
-                close();
-                setJob(null);
-              }}
-            />
-          ) : (
-            <div
-              className={confirmDiscard ? "hidden" : "flex min-h-0 flex-col"}
-            >
-              <EditDatasetForm
-                datasetId={datasetId}
-                failedSubmission={
-                  editingAfterFailure ? job?.submission : undefined
-                }
-                dialog={{
-                  onClose: requestClose,
-                  onRefreshNeeded: () => setNeedsRefresh(true),
-                  onDirtyChange: setDirty,
-                  onSavingChange: setSaving,
-                  onStarted: (newJob) => {
-                    setDirty(false);
-                    setEditingAfterFailure(false);
-                    setJob(newJob);
-                  },
-                }}
+      {open &&
+        createPortal(
+          <>
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/60 p-3 sm:p-4">
+              <button
+                type="button"
+                tabIndex={-1}
+                aria-hidden="true"
+                className="absolute inset-0"
+                disabled={saving || confirmDiscard}
+                onClick={requestClose}
               />
-            </div>
-          )}
-          {confirmDiscard && (
-            <>
-              <p className="text-sm text-gray-750">
-                Any remaining edits in this form will be discarded.
-              </p>
               <div
-                ref={confirmationActions}
-                className="mt-6 flex flex-wrap justify-end gap-3"
+                ref={modalRef}
+                tabIndex={-1}
+                role="dialog"
+                aria-modal="true"
+                aria-hidden={confirmDiscard || undefined}
+                aria-labelledby={modalTitleId}
+                inert={confirmDiscard}
+                className="relative flex max-h-[90dvh] w-full max-w-3xl flex-col overflow-hidden rounded-lg bg-white shadow-2xl focus:outline-none"
               >
-                <Button type="button" onClick={requestClose}>
-                  Keep editing
-                </Button>
-                <Button type="button" variant="outline" onClick={close}>
-                  Discard changes
-                </Button>
+                <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-4 py-3 sm:px-6">
+                  <h2
+                    id={modalTitleId}
+                    className="text-H6-18-semibold text-slate-850"
+                  >
+                    {showProgress
+                      ? "Metadata update progress"
+                      : "Edit metadata"}
+                  </h2>
+                  <button
+                    type="button"
+                    aria-label="Close"
+                    disabled={saving}
+                    onClick={requestClose}
+                    className="rounded-sm p-2 hover:bg-slate-100 disabled:opacity-50"
+                  >
+                    <X className="size-5 text-icon" />
+                  </button>
+                </div>
+                <div className="flex min-h-0 flex-col overflow-hidden p-4 sm:p-6">
+                  {showProgress ? (
+                    <MetadataWorkflowProgress
+                      key={job.id}
+                      job={job}
+                      datasetId={datasetId}
+                      workflow={workflow}
+                      onEditAfterFailure={() => setEditingAfterFailure(true)}
+                      onDone={() => {
+                        close();
+                        setJob(null);
+                      }}
+                    />
+                  ) : (
+                    <EditDatasetForm
+                      datasetId={datasetId}
+                      failedSubmission={
+                        editingAfterFailure ? job?.submission : undefined
+                      }
+                      retryFromCurrent={editingAfterFailure && !job?.submission}
+                      dialog={{
+                        onClose: requestClose,
+                        onRefreshNeeded: () => setNeedsRefresh(true),
+                        onDirtyChange: setDirty,
+                        onSavingChange: setSaving,
+                        onStarted: (newJob) => {
+                          setDirty(false);
+                          setEditingAfterFailure(false);
+                          setJob(newJob);
+                        },
+                      }}
+                    />
+                  )}
+                </div>
               </div>
-            </>
-          )}
-        </ModalBody>
-      </Modal>
+            </div>
+            <ConfirmationModal
+              isVisible={confirmDiscard}
+              onClose={() => setConfirmDiscard(false)}
+              onConfirm={close}
+              title="Discard unsaved changes?"
+              message1="Any remaining edits in this form will be discarded."
+              message2=""
+              cancelText="Keep editing"
+              confirmText="Discard changes"
+              confirmVariant="danger"
+              actionLayout="responsive"
+              focusScope="layered"
+            />
+          </>,
+          document.body,
+        )}
     </DatasetSidebarSection>
   );
 }

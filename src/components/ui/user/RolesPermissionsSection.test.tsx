@@ -6,13 +6,17 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ErrorProvider } from "@/contexts/ErrorContext";
 import RolesPermissionsSection from "./RolesPermissionsSection";
 
 const mockUseApi = vi.fn();
 const mockPush = vi.fn();
-const mockUseFeatureFlag = vi.fn((_id: string) => false);
+const defaultFlag = (id: string) => id === "datasetMetadataEdit";
+const mockUseFeatureFlag = vi.fn(defaultFlag);
+afterEach(() => {
+  mockUseFeatureFlag.mockImplementation(defaultFlag);
+});
 
 vi.mock("@/hooks/useApi", () => ({
   useApi: () => ({ datasetPermissions: { scope: null }, ...mockUseApi() }),
@@ -46,54 +50,66 @@ vi.mock("next/navigation", () => ({
 }));
 
 describe("RolesPermissionsSection", () => {
-  it("opens the pencil only for the dataset with confirmed edit permission", async () => {
-    mockPush.mockClear();
-    const grants = ["allowed", "denied", "unknown"].map((targetId) => ({
-      targetId,
-      targetType: 0,
-      principalId: "group-1",
-      principalType: 1,
-      role: "edit",
-    }));
-    const queryDatasets = vi.fn().mockResolvedValue({
-      items: [
-        { id: "allowed", name: "Allowed data", permissions: ["editdataset"] },
-        { id: "denied", name: "Denied data", permissions: [] },
-        { id: "unknown", name: "Unknown data" },
-      ],
-    });
-    mockUseApi.mockReturnValue({
-      hasToken: true,
-      datasetPermissions: {
-        scope: {
-          principalId: "account",
-          gatewayOrigin: "https://gateway.test",
+  it.each([false, true])(
+    "offers the pencil only for confirmed edit permission (flag: %s)",
+    async (enabled) => {
+      mockUseFeatureFlag.mockImplementation((id) => enabled && defaultFlag(id));
+      mockPush.mockClear();
+      const grants = ["allowed", "denied", "unknown"].map((targetId) => ({
+        targetId,
+        targetType: 0,
+        principalId: "group-1",
+        principalType: 1,
+        role: "edit",
+      }));
+      const queryDatasets = vi.fn().mockResolvedValue({
+        items: [
+          { id: "allowed", name: "Allowed data", permissions: ["editdataset"] },
+          { id: "denied", name: "Denied data", permissions: [] },
+          { id: "unknown", name: "Unknown data" },
+        ],
+      });
+      mockUseApi.mockReturnValue({
+        hasToken: true,
+        datasetPermissions: {
+          scope: {
+            principalId: "account",
+            gatewayOrigin: "https://gateway.test",
+          },
+          gateway: {
+            readGlobalPermissions: vi
+              .fn()
+              .mockResolvedValue({ evidence: { kind: "failed" } }),
+          },
         },
-        gateway: {
-          readGlobalPermissions: vi
-            .fn()
-            .mockResolvedValue({ evidence: { kind: "failed" } }),
-        },
-      },
-      getCurrentUserContextGrants: vi.fn().mockResolvedValue(grants),
-      queryUserGroups: vi.fn().mockResolvedValue({ items: [] }),
-      queryCollections: vi.fn().mockResolvedValue({ items: [] }),
-      queryDatasets,
-    });
-    render(<RolesPermissionsSection />);
-    await screen.findByText("Denied data");
-    expect(
-      screen.getAllByRole("button", { name: "Edit dataset" }),
-    ).toHaveLength(1);
-    await userEvent.click(screen.getByRole("button", { name: "Edit dataset" }));
-    expect(mockPush).toHaveBeenCalledWith("/datasets/add?datasetId=allowed");
-    expect(queryDatasets).toHaveBeenCalledWith(
-      expect.objectContaining({
-        project: { fields: ["id", "name", "permissions.editDataset"] },
-      }),
-      expect.objectContaining({ principalId: "account" }),
-    );
-  });
+        getCurrentUserContextGrants: vi.fn().mockResolvedValue(grants),
+        queryUserGroups: vi.fn().mockResolvedValue({ items: [] }),
+        queryCollections: vi.fn().mockResolvedValue({ items: [] }),
+        queryDatasets,
+      });
+      render(<RolesPermissionsSection />);
+      await screen.findByText("Denied data");
+      if (!enabled) {
+        expect(
+          screen.queryByRole("button", { name: "Edit dataset" }),
+        ).toBeNull();
+        return;
+      }
+      expect(
+        screen.getAllByRole("button", { name: "Edit dataset" }),
+      ).toHaveLength(1);
+      await userEvent.click(
+        screen.getByRole("button", { name: "Edit dataset" }),
+      );
+      expect(mockPush).toHaveBeenCalledWith("/datasets/add?datasetId=allowed");
+      expect(queryDatasets).toHaveBeenCalledWith(
+        expect.objectContaining({
+          project: { fields: ["id", "name", "permissions.editDataset"] },
+        }),
+        expect.objectContaining({ principalId: "account" }),
+      );
+    },
+  );
 
   it("renders rows before the global edit check finishes", async () => {
     const global = {
@@ -462,7 +478,7 @@ describe("RolesPermissionsSection — dataset access launcher", () => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
       expect(launcher).toHaveFocus();
     } finally {
-      mockUseFeatureFlag.mockImplementation(() => false);
+      mockUseFeatureFlag.mockImplementation(defaultFlag);
     }
   });
 
@@ -488,7 +504,7 @@ describe("RolesPermissionsSection — dataset access launcher", () => {
       );
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     } finally {
-      mockUseFeatureFlag.mockImplementation(() => false);
+      mockUseFeatureFlag.mockImplementation(defaultFlag);
     }
   });
 

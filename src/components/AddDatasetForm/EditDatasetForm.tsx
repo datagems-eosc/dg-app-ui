@@ -78,12 +78,14 @@ interface EditDatasetFormProps {
   datasetId: string;
   dialog?: EditDatasetDialogActions;
   failedSubmission?: MetadataWorkflowSubmission;
+  retryFromCurrent?: boolean;
 }
 
 export default function EditDatasetForm({
   datasetId,
   dialog,
   failedSubmission,
+  retryFromCurrent,
 }: EditDatasetFormProps) {
   const { datasetPermissions } = useApi();
   const { scope, auth } = datasetPermissions;
@@ -104,6 +106,7 @@ export default function EditDatasetForm({
       datasetId={datasetId}
       dialog={dialog}
       failedSubmission={failedSubmission}
+      retryFromCurrent={retryFromCurrent}
     />
   );
 }
@@ -112,6 +115,7 @@ function ScopedEditDataset({
   datasetId,
   dialog,
   failedSubmission,
+  retryFromCurrent,
 }: EditDatasetFormProps) {
   const { datasetMetadata, datasetPermissions, getFieldsOfScience } = useApi();
   const [state, setState] = useState<ReadState>({ kind: "loading" });
@@ -177,8 +181,6 @@ function ScopedEditDataset({
               .then(processFieldsOfScience)
               .catch(() => []);
           let vocabulary = cachedFieldsOfScience() ?? (await loadVocabulary());
-          // Give a transient failure one more read before hydrating the form.
-          // The dropdown and the save then use exactly the same vocabulary.
           if (!signal.aborted && vocabulary.length === 0) {
             vocabulary = await loadVocabulary();
           }
@@ -217,7 +219,7 @@ function ScopedEditDataset({
       router.push(getNavigationUrl(APP_ROUTES.DATASET_DETAILS(datasetId)));
     return (
       <section className="space-y-4">
-        <h2 className="text-xl font-semibold">Metadata update progress</h2>
+        <h2 className="text-H6-18-semibold">Metadata update progress</h2>
         <MetadataWorkflowProgress
           key={job.id}
           job={job}
@@ -247,6 +249,9 @@ function ScopedEditDataset({
         failedSubmission={
           failedSubmission ??
           (editingAfterFailure ? job?.submission : undefined)
+        }
+        retryFromCurrent={
+          retryFromCurrent || (editingAfterFailure && !job?.submission)
         }
         onStarted={
           dialog?.onStarted ??
@@ -296,6 +301,7 @@ function EditableMetadataForm({
   vocabulary,
   startUpdate,
   failedSubmission,
+  retryFromCurrent,
   onStarted,
   readWithAccess,
   dialog,
@@ -304,14 +310,16 @@ function EditableMetadataForm({
   vocabulary: FieldOfScienceCategory[];
   startUpdate: ReturnType<typeof useApi>["datasetMetadata"]["startUpdate"];
   failedSubmission?: MetadataWorkflowSubmission;
+  retryFromCurrent?: boolean;
   onStarted: (job: MetadataWorkflowJob) => void;
   readWithAccess: ReadWithAccess;
   dialog?: EditDatasetDialogActions;
 }) {
   const router = useRouter();
-  const [source, setSource] = useState(dataset);
-  const [draft, setDraft] = useState(() => {
-    if (!failedSubmission) return editDraft(dataset, vocabulary);
+  const [{ source, draft }, setEditor] = useState(() => {
+    if (!failedSubmission) {
+      return { source: dataset, draft: editDraft(dataset, vocabulary) };
+    }
     const { baseline, update } = failedSubmission;
     const previousDraft = editDraft({ ...baseline, ...update }, vocabulary);
     const recovered = prepareMetadataUpdate(
@@ -320,15 +328,19 @@ function EditableMetadataForm({
       vocabulary,
       dataset,
     );
-    return editDraft({ ...dataset, ...recovered.update }, vocabulary);
+    if (!recovered.update) return { source: baseline, draft: previousDraft };
+    return {
+      source: dataset,
+      draft: editDraft({ ...dataset, ...recovered.update }, vocabulary),
+    };
   });
+  const setDraft = (next: typeof draft) => setEditor({ source, draft: next });
   const [errors, setErrors] = useState(emptyFormErrors);
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [restriction, setRestriction] = useState<{
     retryAfterRefresh?: ReadWithAccess;
   } | null>(null);
   const pending = useRef<AbortController | null>(null);
-  // Cancel a preflight read before it can dispatch a write for a replaced editor.
   useLayoutEffect(() => () => pending.current?.abort(), []);
 
   const retryAfterRefresh = restriction?.retryAfterRefresh;
@@ -342,7 +354,6 @@ function EditableMetadataForm({
         previous === "idle" ? "access-unavailable" : previous,
       );
     }
-    // A refresh permits a new access check. The user still decides to save.
     void readWithAccess(signal)
       .then((result) => {
         if (signal.aborted) return;
@@ -369,7 +380,11 @@ function EditableMetadataForm({
 
   const saving = saveState === "saving";
   const denied = restriction !== null;
-  const disabled = saving || denied || saveState === "unconfirmed";
+  const disabled =
+    saving ||
+    denied ||
+    saveState === "unconfirmed" ||
+    saveState === "process-active";
   const isDirty =
     JSON.stringify(draft) !== JSON.stringify(editDraft(source, vocabulary));
   const failedUpdate = failedSubmission?.update;
@@ -377,7 +392,8 @@ function EditableMetadataForm({
     !isDirty && failedUpdate && matchesMetadataUpdate(source, failedUpdate)
       ? failedUpdate
       : undefined;
-  const canSubmit = !disabled && (isDirty || retryUpdate !== undefined);
+  const retry = !isDirty && (retryUpdate !== undefined || retryFromCurrent);
+  const canSubmit = !disabled && (isDirty || retry);
   const onDirtyChange = dialog?.onDirtyChange;
   useLayoutEffect(() => {
     onDirtyChange?.(isDirty);
@@ -403,7 +419,6 @@ function EditableMetadataForm({
       const current = await readWithAccess(signal);
       if (signal.aborted) return;
       if (current?.access === "unavailable") {
-        // The next explicit save reads access again before it can send a write.
         setSaveState("access-unavailable");
         return;
       }
@@ -431,12 +446,11 @@ function EditableMetadataForm({
         setSaveState(result.conflict ? "conflict" : "idle");
         return;
       }
-      if (
-        !retryUpdate &&
-        matchesMetadataUpdate(current.dataset, result.update)
-      ) {
-        setSource(current.dataset);
-        setDraft(editDraft(current.dataset, vocabulary));
+      if (!retry && matchesMetadataUpdate(current.dataset, result.update)) {
+        setEditor({
+          source: current.dataset,
+          draft: editDraft(current.dataset, vocabulary),
+        });
         setSaveState("unchanged");
         return;
       }
@@ -603,16 +617,12 @@ function EditableMetadataForm({
         )}
       >
         <Button type="submit" disabled={!canSubmit}>
-          {saving
-            ? "Saving changes…"
-            : retryUpdate
-              ? "Retry update"
-              : "Save changes"}
+          {saving ? "Saving changes…" : retry ? "Retry update" : "Save changes"}
         </Button>
         <Button
           type="button"
           variant="outline"
-          disabled={dialog !== undefined && saving}
+          disabled={saving}
           onClick={
             dialog?.onClose ??
             (() =>
