@@ -8,6 +8,11 @@ import {
 } from "./gatewayError";
 import {
   CORRELATION_ID,
+  commonErrorBody,
+  GATEWAY_UPSTREAM_FAILED,
+  QUESTION_UNANSWERABLE,
+  serviceCause,
+  upstreamErrorCause,
   upstreamFailureBody as upstreamFailure,
 } from "./gatewayError.fixtures";
 
@@ -174,5 +179,268 @@ describe("gatewayMessage", () => {
     expect(gatewayMessage(new Error("S3 bucket dg-staging"))).toBeUndefined();
     expect(gatewayMessage("boom")).toBeUndefined();
     expect(gatewayMessage(undefined)).toBeUndefined();
+  });
+});
+
+describe("gatewayErrorFromResponse with the common error format", () => {
+  it("shows the Gateway's user message with the top-level reference", () => {
+    const error = gatewayErrorFromResponse(
+      404,
+      commonErrorBody({
+        code: 113,
+        message: "the requested item was not found",
+      }),
+    );
+
+    expect(error).toBeInstanceOf(GatewayError);
+    expect(error.message).toBe(
+      "the requested item was not found Reference: 50c7a41b",
+    );
+  });
+
+  it("shows the message of a forwarded user cause, never its source", () => {
+    const error = gatewayErrorFromResponse(
+      424,
+      commonErrorBody({ causes: [serviceCause()] }),
+    );
+
+    expect(error.message).toBe(`${QUESTION_UNANSWERABLE} Reference: 50c7a41b`);
+    expect(error.message).not.toContain("in-dataset-discovery");
+  });
+
+  it("shows the last user-visible cause", () => {
+    const error = gatewayErrorFromResponse(
+      424,
+      commonErrorBody({
+        causes: [
+          serviceCause({ message: "Dataset search failed." }),
+          serviceCause({ message: "The dataset is still being profiled." }),
+        ],
+      }),
+    );
+
+    expect(error.message).toBe(
+      "The dataset is still being profiled. Reference: 50c7a41b",
+    );
+  });
+
+  it("shows a user cause that comes before a system cause", () => {
+    const error = gatewayErrorFromResponse(
+      424,
+      commonErrorBody({
+        causes: [
+          serviceCause(),
+          serviceCause({
+            visibility: "system",
+            message: "connection refused to db-7",
+          }),
+        ],
+      }),
+    );
+
+    expect(error.message).toBe(`${QUESTION_UNANSWERABLE} Reference: 50c7a41b`);
+  });
+
+  it("skips a user cause without a readable message", () => {
+    const error = gatewayErrorFromResponse(
+      424,
+      commonErrorBody({
+        causes: [serviceCause({ message: "  " }), serviceCause({ message: 7 })],
+      }),
+    );
+
+    expect(error.message).toBe(
+      `${GATEWAY_UPSTREAM_FAILED} Reference: 50c7a41b`,
+    );
+  });
+
+  it("shows the Gateway's message for a service outside the format", () => {
+    const error = gatewayErrorFromResponse(
+      424,
+      commonErrorBody({ causes: [upstreamErrorCause(503)] }),
+    );
+
+    expect(error.message).toBe(
+      `${GATEWAY_UPSTREAM_FAILED} Reference: 50c7a41b`,
+    );
+    expect(error.message).not.toContain("InDataExploration");
+  });
+
+  it("shows the validation message, not the fields", () => {
+    const error = gatewayErrorFromResponse(
+      400,
+      commonErrorBody({
+        code: 102,
+        message: "The request is not valid.",
+        context: {
+          errors: [
+            { field: "Page", message: "paging not supported without ordering" },
+          ],
+        },
+      }),
+    );
+
+    expect(error.message).toBe("The request is not valid. Reference: 50c7a41b");
+    expect(error.message).not.toContain("paging");
+  });
+
+  it.each([
+    [
+      "a system error",
+      500,
+      {
+        code: 100,
+        visibility: "system",
+        message: "an unexpected system error occured",
+      },
+      "The service is temporarily unavailable. Please try again. Reference: 50c7a41b",
+    ],
+    [
+      "a message without visibility",
+      400,
+      { visibility: undefined, message: "NullReferenceException at Foo.Bar()" },
+      "Something went wrong. Please try again. Reference: 50c7a41b",
+    ],
+    [
+      "an unknown visibility",
+      400,
+      { visibility: "internal", message: "stack trace" },
+      "Something went wrong. Please try again. Reference: 50c7a41b",
+    ],
+  ])("shows fixed copy for %s", (_, status, fields, expected) => {
+    const error = gatewayErrorFromResponse(status, commonErrorBody(fields));
+
+    expect(error.message).toBe(expected);
+  });
+
+  it.each([
+    ["the original cause is system", [upstreamErrorCause(422)]],
+    ["the upstream did not answer", [upstreamErrorCause(-1)]],
+    [
+      "a user cause comes before a system cause",
+      [serviceCause(), serviceCause({ visibility: "system" })],
+    ],
+    [
+      "the original cause is a user 503",
+      [serviceCause({ statusCode: 503, message: "Try again later." })],
+    ],
+  ])("classifies a 424 as unavailable when %s", (_, causes) => {
+    const error = gatewayErrorFromResponse(424, commonErrorBody({ causes }));
+
+    expect(error.kind).toBe(GatewayErrorKind.Unavailable);
+  });
+
+  it.each([
+    ["a 424 whose original cause is a user 400", 424, [serviceCause()]],
+    ["a 424 without causes", 424, undefined],
+    ["a Gateway 404", 404, undefined],
+  ])("classifies %s as generic, never unanswerable", (_, status, causes) => {
+    const error = gatewayErrorFromResponse(status, commonErrorBody({ causes }));
+
+    expect(error.kind).toBe(GatewayErrorKind.Generic);
+  });
+
+  it("classifies a 502 incompatible response as unavailable", () => {
+    const error = gatewayErrorFromResponse(
+      502,
+      commonErrorBody({
+        code: 115,
+        message:
+          "The request could not be completed because a platform service returned an unexpected response.",
+        causes: [
+          {
+            statusCode: 200,
+            source: "DataManagement",
+            code: "UPSTREAM_ERROR",
+            visibility: "system",
+            message:
+              "The response of the DataManagement service does not match the model expected by the gateway.",
+          },
+        ],
+      }),
+    );
+
+    expect(error.kind).toBe(GatewayErrorKind.Unavailable);
+    expect(error.message).not.toContain("DataManagement");
+  });
+
+  it("takes the reference from the top level, not from a cause", () => {
+    const error = gatewayErrorFromResponse(
+      424,
+      commonErrorBody({
+        correlationId: "4f0c2a9e-1111-2222-3333-444455556666",
+        causes: [serviceCause({ correlationId: "aaaaaaaa-0000" })],
+      }),
+    );
+
+    expect(error.message).toBe(`${QUESTION_UNANSWERABLE} Reference: 4f0c2a9e`);
+  });
+
+  it("shows no reference without a top-level correlation ID", () => {
+    const error = gatewayErrorFromResponse(
+      424,
+      commonErrorBody({ correlationId: undefined, causes: [serviceCause()] }),
+    );
+
+    expect(error.message).toBe(QUESTION_UNANSWERABLE);
+  });
+
+  it("keeps only the details support needs, from the original cause", () => {
+    const error = gatewayErrorFromResponse(
+      424,
+      commonErrorBody({
+        context: { datasetId: "d-1" },
+        causes: [serviceCause(), upstreamErrorCause(503, "DataManagement")],
+      }),
+    );
+
+    expect(error.details).toEqual({
+      kind: GatewayErrorKind.Unavailable,
+      status: 424,
+      code: 104,
+      source: "DataManagement",
+      upstreamStatus: 503,
+      correlationId: CORRELATION_ID,
+    });
+  });
+
+  it.each([
+    ["a number", 404],
+    ["a string", "DATASET_NOT_FOUND"],
+  ])("reads a cause whose code is %s", (_, code) => {
+    const error = gatewayErrorFromResponse(
+      424,
+      commonErrorBody({
+        causes: [serviceCause({ code, message: "No such dataset." })],
+      }),
+    );
+
+    expect(error.message).toBe("No such dataset. Reference: 50c7a41b");
+  });
+
+  it.each([
+    ["an empty 401", 401, undefined, GatewayErrorKind.Generic],
+    ["an empty 404", 404, "", GatewayErrorKind.Generic],
+    [
+      "an HTML 502",
+      502,
+      "<html><body>Bad Gateway</body></html>",
+      GatewayErrorKind.Unavailable,
+    ],
+    [
+      "a list",
+      400,
+      [{ message: "NullReferenceException" }],
+      GatewayErrorKind.Generic,
+    ],
+  ])("falls back to status copy for %s", (_, status, body, kind) => {
+    const error = gatewayErrorFromResponse(status, body);
+
+    expect(error.kind).toBe(kind);
+    expect(error.message).toBe(
+      kind === GatewayErrorKind.Unavailable
+        ? "The service is temporarily unavailable. Please try again."
+        : "Something went wrong. Please try again.",
+    );
   });
 });

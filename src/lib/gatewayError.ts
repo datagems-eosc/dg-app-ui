@@ -143,11 +143,81 @@ export const withReference = (
 export const gatewayMessage = (err: unknown): string | undefined =>
   err instanceof GatewayError ? err.message : undefined;
 
+/**
+ * The message of an error entry written for users. Anything not marked
+ * `visibility: "user"` (including a missing or unknown value) is `system`
+ * and never shown.
+ */
+const userMessage = (entry: Record<string, unknown> | null): string | null =>
+  entry?.visibility === "user" ? asString(entry.message) : null;
+
+/**
+ * Kinds for the common format. Never Unanswerable: there the service marks
+ * its own text for users, so no screen replaces it with rephrase copy.
+ * `original` is the last cause; `statusCode` -1 means it did not answer.
+ */
+const classifyCommon = (
+  status: number,
+  original: Record<string, unknown> | null,
+): GatewayErrorKind => {
+  const upstreamStatus = asNumber(original?.statusCode);
+  if (
+    status >= 500 ||
+    (status === 424 &&
+      original !== null &&
+      (original.visibility !== "user" ||
+        upstreamStatus === -1 ||
+        (upstreamStatus !== null && upstreamStatus >= 500)))
+  ) {
+    return GatewayErrorKind.Unavailable;
+  }
+  return GatewayErrorKind.Generic;
+};
+
+/**
+ * The common error format (Gateway v2.0.0, `dg-feature-tracking#9`):
+ * `{ source, code, visibility, message, context?, correlationId?, causes? }`.
+ * `causes` runs from the nearest service to the original failure. The shown
+ * text is the last cause written for users, else the top level's when it is
+ * written for users, else the copy for the kind. Cause sources, codes and
+ * `context` are never shown.
+ */
+const fromCommonBody = (
+  status: number,
+  body: Record<string, unknown>,
+): GatewayError => {
+  const causes = Array.isArray(body.causes) ? body.causes.map(asRecord) : [];
+  const original = causes.at(-1) ?? null;
+  const correlationId = asString(body.correlationId);
+  const kind = classifyCommon(status, original);
+  const causeText = causes
+    .map(userMessage)
+    .findLast((text): text is string => text !== null);
+  const text = causeText ?? userMessage(body) ?? COPY[kind];
+
+  return new GatewayError(withReference(text, correlationId), {
+    kind,
+    status,
+    code: asNumber(body.code),
+    source: asString(original?.source),
+    upstreamStatus: asNumber(original?.statusCode),
+    correlationId,
+  });
+};
+
+/**
+ * Reads a failed response's body in either Gateway format: a string `message`
+ * is the common error format; anything else (the old body, whose `message` is
+ * an object, or no readable body) is read as before.
+ */
 export function gatewayErrorFromResponse(
   status: number,
   body: unknown,
 ): GatewayError {
   const record = asRecord(body);
+  if (typeof record?.message === "string") {
+    return fromCommonBody(status, record);
+  }
   const detail = asRecord(record?.message);
   const source = asString(detail?.source);
   const upstreamStatus = asNumber(detail?.statusCode);
