@@ -10,7 +10,7 @@ import DatasetChangeWarning from "@ui/chat/DatasetChangeWarning";
 import { datasetProposalPrompt } from "@ui/chat/DatasetProposalBlock";
 import { InlineNotice } from "@ui/Notice";
 import { Database } from "lucide-react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { ConversationMessage } from "@/app/chat/page";
 import { APP_ROUTES } from "@/config/appUrls";
@@ -21,7 +21,6 @@ import { useDatasetDetails } from "@/hooks/useDatasetDetails";
 import { ApiErrorMessage } from "@/lib/apiErrors";
 import { collectionSelection } from "@/lib/chatSelection/collection";
 import { loadGlobalPermissions } from "@/lib/chatSelection/globalPermissions";
-import { chatUrlForDatasets } from "@/lib/chatSelection/handover";
 import { canChatWithDataset } from "@/lib/chatSelection/permission";
 import {
   COLLECTION_EMPTY_NOTICE,
@@ -49,6 +48,7 @@ interface ChatProps {
   selectionNotice?: string;
   isSelectionLoading?: boolean;
   onSelectedDatasetsChange: (selected: string[]) => void;
+  followSelection?: (selected: readonly string[]) => void;
   conversationId?: string | null;
   initialMessages?: ConversationMessage[]; // undefined while loading, [] when loaded and empty
   showConversationName?: boolean;
@@ -87,6 +87,7 @@ export default function Chat({
   selectionNotice,
   isSelectionLoading = false,
   onSelectedDatasetsChange,
+  followSelection,
   conversationId,
   initialMessages,
   showConversationName = true,
@@ -325,28 +326,13 @@ export default function Chat({
     }
   }, [showSelectedPanel, isTablet]);
 
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
-  // A handed-over selection lives in the address. Keep the address in step
-  // with changes made here, so a reload restores what is selected now.
-  const followSelection = (ids: readonly string[]) => {
-    if (!searchParams?.has("datasets") && !searchParams?.has("selection")) {
-      return;
-    }
-    const rest = new URLSearchParams(searchParams.toString());
-    rest.delete("datasets");
-    rest.delete("selection");
-    const [, handover = ""] = chatUrlForDatasets(
-      ids,
-      api.sessionPrincipalId,
-    ).split("?");
-    const query = [rest.toString(), handover].filter(Boolean).join("&");
-    router.replace(
-      getNavigationUrl(
-        `${pathname ?? APP_ROUTES.CHAT}${query ? `?${query}` : ""}`,
-      ),
-    );
-  };
+  const changeSelection = useCallback(
+    (ids: string[]) => {
+      onSelectedDatasetsChange(ids);
+      followSelection?.(ids);
+    },
+    [onSelectedDatasetsChange, followSelection],
+  );
 
   const collectionPickRef = useRef(0);
   const [isCollectionLoading, setIsCollectionLoading] = useState(false);
@@ -359,8 +345,7 @@ export default function Chat({
 
       if (!collection) {
         setIsCollectionLoading(false);
-        onSelectedDatasetsChange([]);
-        followSelection([]);
+        changeSelection([]);
         setSelectedDatasetNamesMap({});
         return;
       }
@@ -390,19 +375,11 @@ export default function Chat({
             : dropNotice("collection", resolved.dropped),
         ids,
       );
-      onSelectedDatasetsChange(ids);
-      followSelection(ids);
+      changeSelection(ids);
 
       if (ids.length > 0) openSelectionPanel();
     },
-    [
-      selectedDatasets,
-      api,
-      onSelectedDatasetsChange,
-      followSelection,
-      openSelectionPanel,
-      raiseNotice,
-    ],
+    [selectedDatasets, api, changeSelection, openSelectionPanel, raiseNotice],
   );
 
   // Close right-side panel when sidebar opens on tablets
@@ -991,9 +968,8 @@ export default function Chat({
   const chatInputRef = React.useRef<ChatInputRef>(null);
 
   const handleDeselectAll = () => {
-    onSelectedDatasetsChange([]);
+    changeSelection([]);
     setSelectedCollection(null);
-    followSelection([]);
   };
 
   const handleRecommendationClick = (recommendation: string) => {
@@ -1124,7 +1100,7 @@ export default function Chat({
     setSelectedDatasetNamesMap(
       Object.fromEntries(proposal.map((d) => [d.id, d.title])),
     );
-    onSelectedDatasetsChange(proposal.map((d) => d.id));
+    changeSelection(proposal.map((d) => d.id));
     openSelectionPanel();
   };
 
@@ -1132,8 +1108,7 @@ export default function Chat({
     const newSelectedDatasets = selectedDatasets.filter(
       (datasetId) => datasetId !== id,
     );
-    onSelectedDatasetsChange(newSelectedDatasets);
-    followSelection(newSelectedDatasets);
+    changeSelection(newSelectedDatasets);
 
     if (newSelectedDatasets.length === 0) {
       setSelectedCollection(null);
@@ -1146,7 +1121,7 @@ export default function Chat({
       return;
     }
     setSelectedDatasetNamesMap((prev) => ({ ...prev, [id]: title }));
-    onSelectedDatasetsChange([...selectedDatasets, id]);
+    changeSelection([...selectedDatasets, id]);
   };
 
   const fetchRecommendationsForMessage = async (
@@ -1237,6 +1212,7 @@ export default function Chat({
     isCollectionLoading;
   // The working status is the waiting indicator; the input only shows its own while none is up
   const isInputSending = isLoading && !isGeneratingAIResponse;
+  const selectionReadOnly = hideCollectionActions || isSourcesPanel;
 
   // Add scroll-to-bottom for messages
   const messagesEndRef = React.useRef<HTMLDivElement>(null);
@@ -1426,17 +1402,13 @@ export default function Chat({
               }
               datasets={datasets}
               onRemoveDataset={handleRemoveSelectedDataset}
-              onDeselectAll={
-                isSourcesPanel || hideCollectionActions
-                  ? undefined
-                  : handleDeselectAll
-              }
+              onDeselectAll={selectionReadOnly ? undefined : handleDeselectAll}
               onClose={handleClosePanel}
               selectedDatasetNamesMap={{
                 ...selectedDatasetNames,
                 ...selectedDatasetNamesMap,
               }}
-              hideRemoveDataset={hideCollectionActions || isSourcesPanel}
+              hideRemoveDataset={selectionReadOnly}
               isRemoveDisabled={isInputDisabled}
               notice={
                 notice && !isSourcesPanel ? (
@@ -1458,10 +1430,7 @@ export default function Chat({
         isVisible={showAddDatasetsModal}
         onClose={() => setShowAddDatasetsModal(false)}
         datasets={datasets}
-        onSelectedDatasetsChange={(ids) => {
-          onSelectedDatasetsChange(ids);
-          followSelection(ids);
-        }}
+        onSelectedDatasetsChange={changeSelection}
       />
     </div>
   );

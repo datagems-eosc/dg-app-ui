@@ -59,6 +59,7 @@ vi.mock("@/components/Browse", () => ({
     onBulkRemoveDatasets,
     onSearchTermSubmit,
     selectedDatasets = [],
+    selectsForChat = true,
   }: {
     datasets: { id: string; title: string }[];
     error?: string;
@@ -68,6 +69,7 @@ vi.mock("@/components/Browse", () => ({
     onBulkRemoveDatasets?: (ids: string[]) => void;
     onSearchTermSubmit?: (value: string) => void;
     selectedDatasets?: string[];
+    selectsForChat?: boolean;
     customActionButtons?: {
       label: string;
       onClick: () => void;
@@ -75,6 +77,7 @@ vi.mock("@/components/Browse", () => ({
     }[];
   }) => (
     <>
+      <p>Select needs search: {String(selectsForChat)}</p>
       {error && <p role="alert">{error}</p>}
       {isModal && onSearchTermSubmit && (
         <button
@@ -192,6 +195,19 @@ test("the collection displays members beyond the Gateway's request limit", async
 
   expect(await screen.findByText("member-100")).toBeVisible();
   expect(state.queryDatasets).toHaveBeenCalledTimes(2);
+});
+
+test("Select needs no search grant on the collection or in its dataset picker", async () => {
+  render(<CustomCollectionPage />);
+  await screen.findByText("Newly onboarded dataset");
+
+  fireEvent.click(screen.getByRole("button", { name: "Edit Collection" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add Datasets" }));
+
+  await waitFor(() =>
+    expect(screen.getAllByText("Select needs search: false")).toHaveLength(2),
+  );
+  expect(screen.queryByText("Select needs search: true")).toBeNull();
 });
 
 test("the edit action saves the dataset chosen from the authenticated catalogue", async () => {

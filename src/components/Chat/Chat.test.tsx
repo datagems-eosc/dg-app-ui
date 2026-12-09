@@ -237,7 +237,17 @@ vi.mock("../SelectedDatasetsPanel", () => ({
     </>
   ),
 }));
-vi.mock("../AddDatasetsModal", () => ({ default: () => null }));
+vi.mock("../AddDatasetsModal", () => ({
+  default: ({
+    onSelectedDatasetsChange,
+  }: {
+    onSelectedDatasetsChange: (ids: string[]) => void;
+  }) => (
+    <button type="button" onClick={() => onSelectedDatasetsChange(["ds-m"])}>
+      Add from modal
+    </button>
+  ),
+}));
 
 import { forgetGlobalPermissions } from "@/lib/chatSelection/globalPermissions";
 import { handoffStore } from "@/lib/intentRouting/handoffStore";
@@ -1271,32 +1281,19 @@ describe("Chat – clearing the selection", () => {
     });
   };
 
-  it("Deselect All empties the selection and drops the hand-over from the address, keeping the rest", async () => {
-    address.params = new URLSearchParams("datasets=ds-a,ds-b&tab=x");
-    render(<StatefulChat selectedDatasets={["ds-a", "ds-b"]} />);
+  it("Deselect All empties the selection and passes the empty selection on", async () => {
+    const followSelection = vi.fn();
+    render(
+      <StatefulChat
+        selectedDatasets={["ds-a", "ds-b"]}
+        followSelection={followSelection}
+      />,
+    );
 
     await click("Deselect All");
 
     expect(screen.queryByText(/ds-a/)).toBeNull();
-    expect(router.replace).toHaveBeenCalledExactlyOnceWith("/chat?tab=x");
-  });
-
-  it("Deselect All drops a stored hand-over reference from the address", async () => {
-    address.params = new URLSearchParams("selection=ref-1");
-    render(<StatefulChat selectedDatasets={["ds-a"]} />);
-
-    await click("Deselect All");
-
-    expect(router.replace).toHaveBeenCalledExactlyOnceWith("/chat");
-  });
-
-  it("Deselect All leaves an address without a hand-over alone", async () => {
-    render(<StatefulChat selectedDatasets={["ds-a"]} />);
-
-    await click("Deselect All");
-
-    expect(screen.queryByText(/ds-a/)).toBeNull();
-    expect(router.replace).not.toHaveBeenCalled();
+    expect(followSelection).toHaveBeenCalledExactlyOnceWith([]);
   });
 
   it("Deselect All clears the picked collection", async () => {
@@ -1330,48 +1327,49 @@ describe("Chat – clearing the selection", () => {
     expect(screen.queryByText("Collection: Weather")).toBeNull();
   });
 
-  describe("the address follows a handed-over selection", () => {
-    const A = "3e0a9d64-2c51-4b8f-9a7d-6f1b0c2e4d75";
-    const B = "b7c1e4a2-9d38-4f60-8c25-1a7e3b9d05f4";
-
-    it("keeps the remaining datasets when one is removed, and drops the hand-over with the last", async () => {
-      address.params = new URLSearchParams(`datasets=${A},${B}&tab=x`);
-      render(<StatefulChat selectedDatasets={[A, B]} />);
-
-      await click(`Remove ${A}`);
-      expect(router.replace).toHaveBeenLastCalledWith(
-        `/chat?tab=x&datasets=${B}`,
+  describe("each selection change made here is passed on", () => {
+    it("passes on what remains after each removal", async () => {
+      const followSelection = vi.fn();
+      render(
+        <StatefulChat
+          selectedDatasets={["ds-a", "ds-b"]}
+          followSelection={followSelection}
+        />,
       );
 
-      await click(`Remove ${B}`);
-      expect(router.replace).toHaveBeenLastCalledWith("/chat?tab=x");
+      await click("Remove ds-a");
+      await click("Remove ds-b");
+
+      expect(followSelection.mock.calls).toEqual([[["ds-b"]], [[]]]);
     });
 
-    it("carries a picked collection's datasets instead of the hand-over", async () => {
+    it("passes on a picked collection's datasets", async () => {
       api.queryDatasets = vi.fn().mockResolvedValue({
-        items: [{ id: B, name: "B", permissions: ["searchdataset"] }],
+        items: [{ id: "ds-b", name: "B", permissions: ["searchdataset"] }],
       });
-      address.params = new URLSearchParams(`datasets=${A}`);
-      render(<StatefulChat selectedDatasets={[A]} />);
+      const followSelection = vi.fn();
+      render(
+        <StatefulChat
+          selectedDatasets={["ds-a"]}
+          followSelection={followSelection}
+        />,
+      );
 
       await click("Pick collection");
 
       await waitFor(() =>
-        expect(router.replace).toHaveBeenLastCalledWith(`/chat?datasets=${B}`),
+        expect(followSelection).toHaveBeenLastCalledWith(["ds-b"]),
       );
     });
 
-    it("leaves an address without a hand-over alone", async () => {
-      api.queryDatasets = vi.fn().mockResolvedValue({
-        items: [{ id: B, name: "B", permissions: ["searchdataset"] }],
-      });
-      render(<StatefulChat selectedDatasets={[A]} />);
+    it("passes on datasets added in the Add datasets dialog", async () => {
+      const followSelection = vi.fn();
+      render(<StatefulChat followSelection={followSelection} />);
 
-      await click(`Remove ${A}`);
-      await click("Pick collection");
-      await screen.findAllByText("Collection: Weather");
+      await click("Add from modal");
 
-      expect(router.replace).not.toHaveBeenCalled();
+      expect(screen.getAllByText(/ds-m/)).not.toHaveLength(0);
+      expect(followSelection).toHaveBeenCalledExactlyOnceWith(["ds-m"]);
     });
   });
 
@@ -1495,21 +1493,24 @@ describe("Chat – proposal follows the selection", () => {
     expect(panel).toHaveTextContent("ds-2 Named: Basel rain");
   });
 
-  it("deselecting the last handed-over dataset by chip drops it from the address", async () => {
-    address.params = new URLSearchParams("datasets=ds-1");
+  it.each([
+    ["deselects", ["ds-1"], "Toggle Basel weather", []],
+    ["selects", ["ds-1"], "Toggle Basel rain", ["ds-1", "ds-2"]],
+    ["puts back", [], "Put proposal back", ["ds-1", "ds-2"]],
+  ])("passes on what a proposal %s", async (_, selected, button, expected) => {
+    const followSelection = vi.fn();
     render(
       <StatefulChat
-        selectedDatasets={["ds-1"]}
+        selectedDatasets={selected}
         conversationId="conv-1"
         initialMessages={proposalHistory}
+        followSelection={followSelection}
       />,
     );
 
-    await click("Toggle Basel weather");
+    await click(button);
 
-    expect(screen.getByText(/^Selected:\s*$/)).toBeInTheDocument();
-    expect(router.replace).toHaveBeenCalledExactlyOnceWith("/chat");
-    address.params = new URLSearchParams();
+    expect(followSelection).toHaveBeenCalledExactlyOnceWith(expected);
   });
 
   it("tells the proposal which datasets are selected", async () => {

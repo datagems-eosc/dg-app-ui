@@ -6,6 +6,7 @@ import { GatewayError, GatewayErrorKind } from "@/lib/gatewayError";
 let params: Record<string, string> = {};
 let searchParams = new URLSearchParams();
 const chatProps = vi.fn();
+const router = { push: vi.fn(), replace: vi.fn() };
 const api = {
   hasToken: false,
   sessionPrincipalId: null as string | null,
@@ -22,7 +23,8 @@ const api = {
 vi.mock("next/navigation", () => ({
   useParams: () => params,
   useSearchParams: () => searchParams,
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  usePathname: () => "/chat",
+  useRouter: () => router,
 }));
 vi.mock("@/hooks/useApi", () => ({ useApi: () => api }));
 vi.mock("@/components/Chat", () => ({
@@ -43,6 +45,7 @@ vi.mock("@/components/ProtectedPage", () => ({
 
 import { forgetGlobalPermissions } from "@/lib/chatSelection/globalPermissions";
 import { chatUrlForDatasets } from "@/lib/chatSelection/handover";
+import { REOPEN_FAILED_NOTICE } from "@/lib/chatSelection/resolve";
 import { handoffStore } from "@/lib/intentRouting/handoffStore";
 import { ChatPageContent } from "./ChatPageContent";
 
@@ -504,6 +507,109 @@ describe("ChatPageContent – dataset hand-over", () => {
     expect(lastChatProps().selectedDatasets).toEqual([]);
   });
 
+  const editInChat = (ids: string[]) =>
+    act(() => {
+      lastChatProps().onSelectedDatasetsChange(ids);
+      lastChatProps().followSelection(ids);
+    });
+  const lastAddress = () => {
+    const url: string = router.replace.mock.calls.at(-1)?.[0] ?? "";
+    return new URLSearchParams(url.slice(url.indexOf("?") + 1));
+  };
+
+  it("writes a change made in Chat to the address", async () => {
+    searchParams = new URLSearchParams({
+      tab: "x",
+      datasets: `${SEARCHABLE_A},${SEARCHABLE_B}`,
+    });
+    render(<ChatPageContent />);
+    await waitFor(() =>
+      expect(lastChatProps().selectedDatasets).toHaveLength(2),
+    );
+
+    editInChat([SEARCHABLE_B]);
+
+    expect(router.replace).toHaveBeenCalledWith(
+      `/chat?tab=x&datasets=${SEARCHABLE_B}`,
+    );
+  });
+
+  it("writes nothing when the address carries no hand-over", async () => {
+    render(<ChatPageContent />);
+
+    editInChat([SEARCHABLE_A]);
+
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it("writes nothing for a reopened conversation", async () => {
+    params = { conversationId: "conv-1" };
+    searchParams = new URLSearchParams({ datasets: SEARCHABLE_A });
+    render(<ChatPageContent />);
+
+    editInChat([SEARCHABLE_B]);
+
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it("writes nothing once the page is gone", async () => {
+    searchParams = new URLSearchParams({ datasets: SEARCHABLE_A });
+    const { unmount } = render(<ChatPageContent />);
+    await waitFor(() =>
+      expect(lastChatProps().selectedDatasets).toEqual([SEARCHABLE_A]),
+    );
+    const follow = lastChatProps().followSelection as (ids: string[]) => void;
+
+    unmount();
+    follow([SEARCHABLE_B]);
+
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it("keeps the last of two quick changes while the address catches up", async () => {
+    searchParams = new URLSearchParams({
+      datasets: `${SEARCHABLE_A},${SEARCHABLE_B}`,
+    });
+    const { rerender } = render(<ChatPageContent />);
+    await waitFor(() =>
+      expect(lastChatProps().selectedDatasets).toHaveLength(2),
+    );
+
+    editInChat([SEARCHABLE_B]);
+    const first = lastAddress();
+    editInChat([SEARCHABLE_A]);
+    const second = lastAddress();
+    searchParams = first;
+    rerender(<ChatPageContent />);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    searchParams = second;
+    rerender(<ChatPageContent />);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(lastChatProps().selectedDatasets).toEqual([SEARCHABLE_A]);
+    expect(api.queryDatasets).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a selection longer than the address can carry", async () => {
+    searchParams = new URLSearchParams({ datasets: SEARCHABLE_A });
+    const { rerender } = render(<ChatPageContent />);
+    await waitFor(() =>
+      expect(lastChatProps().selectedDatasets).toEqual([SEARCHABLE_A]),
+    );
+    const many = Array.from(
+      { length: 505 },
+      (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`,
+    );
+
+    editInChat(many);
+    searchParams = lastAddress();
+    rerender(<ChatPageContent />);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(lastChatProps().selectedDatasets).toEqual(many);
+    expect(api.queryDatasets).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps a selection Chat wrote to the address, without a new lookup", async () => {
     searchParams = new URLSearchParams({
       datasets: `${SEARCHABLE_A},${SEARCHABLE_B}`,
@@ -516,8 +622,8 @@ describe("ChatPageContent – dataset hand-over", () => {
       ]),
     );
 
-    act(() => lastChatProps().onSelectedDatasetsChange([SEARCHABLE_B]));
-    searchParams = new URLSearchParams({ datasets: SEARCHABLE_B });
+    editInChat([SEARCHABLE_B]);
+    searchParams = lastAddress();
     rerender(<ChatPageContent />);
     await new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -1104,6 +1210,88 @@ describe("ChatPageContent – a conversation keeps its own selection (D18)", () 
     );
 
     expect(lastChatProps().isSelectionLoading).toBe(false);
+  });
+
+  it("says the conversation's datasets could not be loaded when the check fails", async () => {
+    api.queryDatasets.mockRejectedValue(new Error("502"));
+    render(<ChatPageContent />);
+
+    await waitFor(() =>
+      expect(lastChatProps().selectionNotice).toBe(REOPEN_FAILED_NOTICE),
+    );
+    expect(lastChatProps().selectedDatasets).toEqual([]);
+  });
+
+  it("shows no earlier conversation's notice once the next one's check fails", async () => {
+    storeTab([BROWSE_ONLY]);
+    const { rerender } = render(<ChatPageContent />);
+    await waitFor(() =>
+      expect(lastChatProps().selectionNotice).toMatch(/^1 dataset /),
+    );
+
+    api.queryDatasets.mockRejectedValue(new Error("502"));
+    params = { conversationId: "c0ffee00-0000-4000-8000-0000000000d2" };
+    rerender(<ChatPageContent />);
+
+    await waitFor(() =>
+      expect(lastChatProps().selectionNotice).toBe(REOPEN_FAILED_NOTICE),
+    );
+  });
+
+  it("keeps and saves a selection the user makes after a failed check", async () => {
+    api.queryDatasets.mockRejectedValue(new Error("502"));
+    render(<ChatPageContent />);
+    await waitFor(() => expect(lastChatProps().isSelectionLoading).toBe(false));
+
+    await act(async () =>
+      lastChatProps().onSelectedDatasetsChange([SEARCHABLE_B]),
+    );
+    await act(async () => {
+      await lastChatProps().saveSelection(CONV, [SEARCHABLE_B]);
+    });
+
+    expect(JSON.parse(stored() ?? "null")?.ids).toEqual([SEARCHABLE_B]);
+    expect(api.patchConversationDatasets).toHaveBeenCalledWith(
+      CONV,
+      [{ id: null, datasetId: SEARCHABLE_B }],
+      "tag-1",
+    );
+    expect(lastChatProps().selectionNotice).toBeUndefined();
+  });
+
+  it("ignores an earlier conversation's answer that arrives after the current one", async () => {
+    const NEXT = "c0ffee00-0000-4000-8000-0000000000d2";
+    let answerFirst: (value: unknown) => void = () => {};
+    api.getConversation.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answerFirst = resolve;
+      }),
+    );
+    const { rerender } = render(<ChatPageContent />);
+    await waitFor(() => expect(api.getConversation).toHaveBeenCalledTimes(1));
+
+    api.getConversation.mockResolvedValueOnce({
+      datasets: [{ dataset: { id: SEARCHABLE_B } }],
+      messages: [],
+    });
+    params = { conversationId: NEXT };
+    rerender(<ChatPageContent />);
+    await waitFor(() =>
+      expect(lastChatProps().selectedDatasets).toEqual([SEARCHABLE_B]),
+    );
+
+    await act(async () =>
+      answerFirst({ datasets: [{ dataset: { id: SEARCHABLE_A } }] }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(lastChatProps().selectedDatasets).toEqual([SEARCHABLE_B]);
+    expect(lastChatProps().isSelectionLoading).toBe(false);
+    await act(async () => {
+      await expect(
+        lastChatProps().saveSelection(NEXT, [SEARCHABLE_B]),
+      ).resolves.toBe(true);
+    });
   });
 
   it("drops the previous conversation's selection when the next one can't be checked", async () => {

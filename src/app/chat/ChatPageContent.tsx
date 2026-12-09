@@ -13,7 +13,7 @@ import {
   storeConversationSelection,
 } from "@/lib/chatSelection/conversationSelection";
 import { loadGlobalPermissions } from "@/lib/chatSelection/globalPermissions";
-import { dropNotice } from "@/lib/chatSelection/resolve";
+import { dropNotice, REOPEN_FAILED_NOTICE } from "@/lib/chatSelection/resolve";
 import {
   keepSearchableStoredResults,
   reopenedSelection,
@@ -63,6 +63,13 @@ export interface ConversationMessage {
   createdAt: string;
 }
 
+interface ReopenedSelectionState {
+  conversationId: string;
+  outcome: "applied" | "failed" | "forced";
+  searchable: ReadonlySet<string> | null;
+  notice?: { text: string; selection: string };
+}
+
 export interface ChatPageContentProps {
   showConversationName?: boolean;
   hideCollectionActions?: boolean;
@@ -79,6 +86,7 @@ export function ChatPageContent({
   forcedDatasetIds,
 }: ChatPageContentProps) {
   const params = useParams();
+  const routeConversationId = params?.conversationId as string | undefined;
   const searchParams = useSearchParams();
   const [selectedDatasets, setSelectedDatasets] = useState<string[]>(
     forcedDatasetIds ?? [],
@@ -94,44 +102,39 @@ export function ChatPageContent({
   );
   const isInitializedRef = useRef(false);
   const lastConversationIdRef = useRef<string | null>(null);
-  const appliedSelectionRef = useRef<string | null>(null);
   // A Home question handoff (UI #352) applies only to a new general chat.
   // `peek` is pure; `Chat` consumes the handoff when it submits.
   const [initialHandoff] = useState(() => {
     const id = searchParams?.get("handoff");
-    if (!id || params?.conversationId || forcedDatasetIds) return undefined;
+    if (!id || routeConversationId || forcedDatasetIds) return undefined;
     const handoff = handoffStore.peek(id);
     return handoff?.intent === "question"
       ? { id, originalQuery: handoff.originalQuery }
       : undefined;
   });
 
-  const [reopenedNotice, setReopenedNotice] = useState<{
-    text: string;
-    selection: string;
-  }>();
-  const shownReopenedNotice =
-    reopenedNotice?.selection === selectedDatasets.join()
-      ? reopenedNotice.text
-      : undefined;
-
-  const [searchableStored, setSearchableStored] = useState<{
-    conversationId: string;
-    ids: ReadonlySet<string> | null;
-  }>();
-  // The reopened conversation whose selection is settled (checked or failed).
-  const [settledConversationId, setSettledConversationId] = useState<
-    string | null
-  >(null);
-  const routeConversationId = params?.conversationId as string | undefined;
+  const [reopened, setReopened] = useState<ReopenedSelectionState>();
+  const reopenedRef = useRef(reopened);
+  reopenedRef.current = reopened;
+  const settleReopened = (next: ReopenedSelectionState) => {
+    reopenedRef.current = next;
+    setReopened(next);
+  };
+  const isApplied = (id: string) =>
+    reopenedRef.current?.conversationId === id &&
+    reopenedRef.current.outcome === "applied";
   const isReopening =
     !forcedDatasetIds &&
     routeConversationId !== undefined &&
-    settledConversationId !== routeConversationId;
+    reopened?.conversationId !== routeConversationId;
+  const shownReopenedNotice =
+    reopened?.conversationId === conversationId &&
+    reopened.notice?.selection === selectedDatasets.join()
+      ? reopened.notice.text
+      : undefined;
 
   const handover = useHandedOverSelection(searchParams, {
-    enabled: !forcedDatasetIds && !params?.conversationId,
-    selected: selectedDatasets,
+    enabled: !forcedDatasetIds && !routeConversationId,
     onSelect: setSelectedDatasets,
   });
 
@@ -153,21 +156,22 @@ export function ChatPageContent({
   useEffect(() => {
     if (!isMounted || !api.hasToken) return;
 
-    const id = params?.conversationId as string | undefined;
+    const id = routeConversationId;
     const lastConversationId = sessionStorage.getItem("lastConversationId");
     const isTransitioningFromConversation = lastConversationId !== null && !id;
 
     if (id && id !== conversationId) {
-      appliedSelectionRef.current = null;
       sessionStorage.setItem("lastConversationId", id);
       setConversationId(id);
       lastConversationIdRef.current = id;
       isInitializedRef.current = true;
 
+      const isCurrent = () => lastConversationIdRef.current === id;
       const fetchHistory = async () => {
         const queryParams =
           "?f=id&f=isActive&f=name&f=user.id&f=user.name&f=datasets.dataset.id&f=datasets.dataset.code&f=messages.kind&f=messages.data&f=messages.createdAt";
         const data = await api.getConversation(id, queryParams);
+        if (!isCurrent()) return;
 
         let datasetIds: string[] = [];
         if (data.datasets && Array.isArray(data.datasets)) {
@@ -177,11 +181,15 @@ export function ChatPageContent({
         }
 
         if (forcedDatasetIds) {
-          setSearchableStored({ conversationId: id, ids: null });
+          settleReopened({
+            conversationId: id,
+            outcome: "forced",
+            searchable: null,
+          });
           setSelectedDatasets(forcedDatasetIds);
           return;
         }
-        const reopened = await reopenedSelection(
+        const selection = await reopenedSelection(
           api,
           {
             tab: readConversationSelection(id, api.sessionPrincipalId),
@@ -190,26 +198,30 @@ export function ChatPageContent({
           },
           await loadGlobalPermissions(api, api.sessionPrincipalId),
         );
-        const text = dropNotice("reopened", reopened.dropped);
-        setReopenedNotice(
-          text ? { text, selection: reopened.ids.join() } : undefined,
-        );
-        setSearchableStored({
+        if (!isCurrent()) return;
+        const text = dropNotice("reopened", selection.dropped);
+        settleReopened({
           conversationId: id,
-          ids: new Set(reopened.searchable),
+          outcome: "applied",
+          searchable: new Set(selection.searchable),
+          notice: text ? { text, selection: selection.ids.join() } : undefined,
         });
-        setSelectedDatasets(reopened.ids);
-        appliedSelectionRef.current = id;
-        setSettledConversationId(id);
+        setSelectedDatasets(selection.ids);
       };
       fetchHistory().catch(() => {
-        logWarn("Conversation could not be read");
-        setSearchableStored({ conversationId: id, ids: new Set() });
+        if (!isCurrent()) return;
+        logWarn("Conversation selection could not be loaded");
+        settleReopened({
+          conversationId: id,
+          outcome: "failed",
+          searchable: new Set(),
+          notice: forcedDatasetIds
+            ? undefined
+            : { text: REOPEN_FAILED_NOTICE, selection: "" },
+        });
         setSelectedDatasets(forcedDatasetIds ?? []);
-        setSettledConversationId(id);
       });
     } else if (!id && conversationId !== null) {
-      appliedSelectionRef.current = null;
       setConversationId(null);
       setChatInitialMessages([]);
       lastConversationIdRef.current = null;
@@ -222,17 +234,17 @@ export function ChatPageContent({
     } else if (!id && !isInitializedRef.current) {
       isInitializedRef.current = true;
     }
-  }, [isMounted, params, api.hasToken, forcedDatasetIds]);
+  }, [isMounted, routeConversationId, api.hasToken, forcedDatasetIds]);
 
   useEffect(() => {
-    const id = params?.conversationId as string | undefined;
+    const id = routeConversationId;
     if (
       (id && id !== lastConversationIdRef.current) ||
       (!id && lastConversationIdRef.current !== null)
     ) {
       isInitializedRef.current = false;
     }
-  }, [params?.conversationId]);
+  }, [routeConversationId]);
 
   useEffect(() => {
     if (!conversationId) return;
@@ -267,26 +279,37 @@ export function ChatPageContent({
 
   const historyMessages = useMemo(() => {
     if (!chatInitialMessages || !conversationId) return chatInitialMessages;
-    if (searchableStored?.conversationId !== conversationId) return undefined;
+    if (reopened?.conversationId !== conversationId) return undefined;
     return keepSearchableStoredResults(
       chatInitialMessages,
-      searchableStored.ids,
+      reopened.searchable,
     );
-  }, [chatInitialMessages, conversationId, searchableStored]);
+  }, [chatInitialMessages, conversationId, reopened]);
 
   const chat = (
     <Chat
       selectedDatasets={selectedDatasets}
       selectedDatasetNames={handover.names}
       selectionNotice={handover.notice ?? shownReopenedNotice}
+      followSelection={handover.follow}
       isSelectionLoading={handover.isLoading || isReopening}
       onSelectedDatasetsChange={(datasets) => {
         if (forcedDatasetIds) {
           setSelectedDatasets(forcedDatasetIds);
           return;
         }
+        const changed = datasets.join() !== selectedDatasets.join();
         setSelectedDatasets(datasets);
-        if (conversationId && appliedSelectionRef.current === conversationId) {
+        if (!conversationId) return;
+        const current = reopenedRef.current;
+        if (
+          changed &&
+          current?.conversationId === conversationId &&
+          current.outcome === "failed"
+        ) {
+          settleReopened({ ...current, outcome: "applied", notice: undefined });
+        }
+        if (isApplied(conversationId)) {
           storeConversationSelection(
             conversationId,
             api.sessionPrincipalId,
@@ -304,7 +327,7 @@ export function ChatPageContent({
         forcedDatasetIds
           ? undefined
           : (id, datasetIds) =>
-              appliedSelectionRef.current === id
+              isApplied(id)
                 ? saveConversationSelection(api, id, datasetIds)
                 : Promise.resolve(false)
       }

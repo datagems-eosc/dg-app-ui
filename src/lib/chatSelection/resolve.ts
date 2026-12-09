@@ -51,6 +51,9 @@ export function droppedDatasetsNotice(count: number): string {
 export const HANDOVER_FAILED_NOTICE =
   "We couldn't load the datasets you selected. Reload the page to try again, or select them again from Datasets.";
 
+export const REOPEN_FAILED_NOTICE =
+  "We couldn't load this conversation's datasets. Reload the page to try again, or select datasets for your next question.";
+
 export const COLLECTION_FAILED_NOTICE =
   "We couldn't load this collection's datasets. Pick it again to retry.";
 

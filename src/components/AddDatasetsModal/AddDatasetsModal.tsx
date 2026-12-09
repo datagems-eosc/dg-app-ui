@@ -10,6 +10,7 @@ import Browse from "../Browse";
 type AddDatasetsModalProps = {
   isVisible: boolean;
   onClose: () => void;
+  selectsForChat?: boolean;
 } & (
   | {
       datasets: Dataset[];
@@ -23,7 +24,7 @@ type AddDatasetsModalProps = {
 );
 
 export default function AddDatasetsModal(props: AddDatasetsModalProps) {
-  const { isVisible, onClose, search } = props;
+  const { isVisible, onClose, search, selectsForChat = true } = props;
   const datasets = props.search ? props.search.datasets : props.datasets;
   const [selection, setSelection] = useState<Map<string, Dataset | undefined>>(
     () => new Map(),
@@ -98,7 +99,7 @@ export default function AddDatasetsModal(props: AddDatasetsModalProps) {
             selectedDatasets={selectedIds}
             onSelectedDatasetsChange={handleSelectionChange}
             isModal={true}
-            selectsForChat={!search}
+            selectsForChat={selectsForChat}
           />
         </div>
 

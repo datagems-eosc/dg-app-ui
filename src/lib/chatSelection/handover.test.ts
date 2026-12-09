@@ -293,3 +293,66 @@ describe("hand-over size limit", () => {
     expect(read).toEqual(all.slice(0, MAX_HANDOVER_DATASETS));
   });
 });
+
+describe("handoverQuery", () => {
+  const ME = "principal-1";
+  let storage: MemoryStorage;
+  let selection: ReturnType<typeof createChatSelection>;
+
+  beforeEach(() => {
+    storage = new MemoryStorage();
+    let n = 0;
+    selection = createChatSelection({
+      storage: () => storage,
+      now: () => 1_000_000,
+      randomId: () => `ref-${++n}`,
+    });
+  });
+
+  const queryAfter = (query: string, list: readonly string[]) =>
+    selection.handoverQuery(new URLSearchParams(query), list, ME);
+  const queryOfUrl = (url: string) => url.slice(url.indexOf("?") + 1);
+
+  it("keeps the rest of the address and replaces the datasets", () => {
+    expect(
+      queryAfter(`tab=x&datasets=${DATASET_ID},${OTHER_DATASET_ID}`, [
+        OTHER_DATASET_ID,
+      ]),
+    ).toBe(`tab=x&datasets=${OTHER_DATASET_ID}`);
+  });
+
+  it("drops the hand-over once nothing is selected", () => {
+    expect(queryAfter(`datasets=${DATASET_ID}&tab=x`, [])).toBe("tab=x");
+  });
+
+  it("rewrites the stored list behind the address instead of adding one", () => {
+    const query = queryOfUrl(selection.chatUrlForDatasets(ids(60), ME));
+    const shorter = ids(55);
+
+    const next = queryAfter(query, shorter);
+
+    expect(next).toBe(query);
+    expect(storage.length).toBe(1);
+    expect(selection.readChatSelection(new URLSearchParams(next), ME)).toEqual(
+      shorter,
+    );
+  });
+
+  it("stores another user's reference under a new one", () => {
+    const query = queryOfUrl(
+      selection.chatUrlForDatasets(ids(60), "principal-2"),
+    );
+
+    expect(queryAfter(query, ids(55))).toBe("selection=ref-2");
+    expect(
+      selection.readChatSelection(new URLSearchParams(query), "principal-2"),
+    ).toEqual(ids(60));
+  });
+
+  it("moves a list cut to the address limit back into the address", () => {
+    const query = queryOfUrl(selection.chatUrlForDatasets(ids(60), ME));
+    const list = ids(MAX_URL_DATASETS);
+
+    expect(queryAfter(query, list)).toBe(`datasets=${list.join(",")}`);
+  });
+});

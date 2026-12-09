@@ -86,7 +86,6 @@ interface BrowseProps {
   onReopenSidebar?: () => void;
   onChatWithData?: () => void;
   isModal?: boolean;
-  /** Select picks datasets to chat with, so it needs the search grant. */
   selectsForChat?: boolean;
   isEditMode?: boolean;
   onRemoveDataset?: (datasetId: string) => void;

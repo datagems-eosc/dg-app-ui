@@ -273,6 +273,7 @@ describe("Add datasets modal – Select follows what the modal adds to", () => {
         onClose={vi.fn()}
         search={{ datasets, isLoading: false } as never}
         onRecordsSelected={onRecordsSelected}
+        selectsForChat={false}
       />,
     );
 
@@ -288,6 +289,21 @@ describe("Add datasets modal – Select follows what the modal adds to", () => {
     expect(onRecordsSelected).toHaveBeenCalledExactlyOnceWith([
       expect.objectContaining({ id: "b" }),
     ]);
+  });
+
+  it("keeps the search check unless the caller lifts it", () => {
+    render(
+      <AddDatasetsModal
+        isVisible
+        onClose={vi.fn()}
+        search={{ datasets, isLoading: false } as never}
+        onRecordsSelected={vi.fn()}
+      />,
+    );
+
+    expect(
+      within(cardOf("Census")).getByRole("button", { name: "Select" }),
+    ).toBeDisabled();
   });
 
   it("keeps the search check when the modal adds to the chat", () => {

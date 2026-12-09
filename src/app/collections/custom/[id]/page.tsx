@@ -444,6 +444,7 @@ function CustomCollection({ collectionId }: { collectionId: string | null }) {
           isCustomCollection={true}
           collectionName={collection.name}
           collectionId={collection.id}
+          selectsForChat={false}
         />
 
         {showAddDatasetsModal && (
@@ -479,6 +480,7 @@ function CollectionDatasetPicker({
       onClose={onClose}
       search={search}
       onRecordsSelected={onAdd}
+      selectsForChat={false}
     />
   );
 }

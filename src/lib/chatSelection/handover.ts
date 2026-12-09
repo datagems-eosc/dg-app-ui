@@ -106,12 +106,15 @@ export function createChatSelection({
     }
   };
 
-  const store = (ids: string[], principalId: string): string | null => {
+  const store = (
+    ids: string[],
+    principalId: string,
+    ref = randomId(),
+  ): string | null => {
     const target = getStorage();
     if (!target) return null;
     try {
       prune(target);
-      const ref = randomId();
       const entry: StoredSelection = { ids, createdAt: now(), principalId };
       target.setItem(`${STORAGE_PREFIX}${ref}`, JSON.stringify(entry));
       return ref;
@@ -138,18 +141,55 @@ export function createChatSelection({
     }
   };
 
+  const ownedBy = (ref: string, principalId: string): boolean => {
+    try {
+      const entry = parseStored(
+        getStorage()?.getItem(`${STORAGE_PREFIX}${ref}`) ?? null,
+      );
+      return entry?.principalId === principalId;
+    } catch {
+      return false;
+    }
+  };
+
+  const handoverParam = (
+    ids: readonly string[],
+    principalId: string | null,
+    currentRef?: string | null,
+  ): string => {
+    const valid = normalizeIds(ids);
+    if (valid.length === 0) return "";
+    if (valid.length > MAX_URL_DATASETS && principalId) {
+      const ref =
+        currentRef && ownedBy(currentRef, principalId)
+          ? store(valid, principalId, currentRef)
+          : store(valid, principalId);
+      if (ref) return `selection=${encodeURIComponent(ref)}`;
+    }
+    return `datasets=${valid.join(",")}`;
+  };
+
   return {
     chatUrlForDatasets(
       ids: readonly string[],
       principalId: string | null,
     ): string {
-      const valid = normalizeIds(ids);
-      if (valid.length === 0) return CHAT_PATH;
-      if (valid.length > MAX_URL_DATASETS && principalId) {
-        const ref = store(valid, principalId);
-        if (ref) return `${CHAT_PATH}?selection=${encodeURIComponent(ref)}`;
-      }
-      return `${CHAT_PATH}?datasets=${valid.join(",")}`;
+      const param = handoverParam(ids, principalId);
+      return param ? `${CHAT_PATH}?${param}` : CHAT_PATH;
+    },
+
+    handoverQuery(
+      searchParams: URLSearchParams,
+      ids: readonly string[],
+      principalId: string | null,
+    ): string {
+      const rest = new URLSearchParams(searchParams);
+      const currentRef = rest.get("selection");
+      rest.delete("datasets");
+      rest.delete("selection");
+      return [rest.toString(), handoverParam(ids, principalId, currentRef)]
+        .filter(Boolean)
+        .join("&");
     },
 
     readChatSelection(
@@ -180,3 +220,4 @@ const defaultSelection = createChatSelection();
 export const chatUrlForDatasets = defaultSelection.chatUrlForDatasets;
 export const readChatSelection = defaultSelection.readChatSelection;
 export const clearStoredHandovers = defaultSelection.clearStoredHandovers;
+export const handoverQuery = defaultSelection.handoverQuery;

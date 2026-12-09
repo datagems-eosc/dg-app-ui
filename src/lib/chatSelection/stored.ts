@@ -1,5 +1,4 @@
 import { queryDatasetsByIds } from "@/lib/datasetLookup";
-import { logWarn } from "@/lib/logger";
 import type { GlobalPermissions } from "./permission";
 import {
   HANDOVER_DATASET_FIELDS,
@@ -54,25 +53,18 @@ export async function reopenedSelection(
   const source = unique(tab ?? (saved.length > 0 ? saved : proposed));
   const candidates = unique([...(tab ?? []), ...saved, ...proposed]);
   if (candidates.length === 0) return { ids: [], dropped: 0, searchable: [] };
-  try {
-    const items = await queryDatasetsByIds<HandoverDataset>(
-      api,
-      candidates,
-      HANDOVER_DATASET_FIELDS,
-    );
-    const searchable = resolveHandover(candidates, items, globalPermissions);
-    const selected = resolveHandover(source, items, globalPermissions);
-    return {
-      ids: selected.ids,
-      dropped: selected.dropped,
-      searchable: searchable.ids,
-    };
-  } catch (error) {
-    logWarn("Reopened conversation datasets could not be checked", {
-      count: candidates.length,
-    });
-    throw error;
-  }
+  const items = await queryDatasetsByIds<HandoverDataset>(
+    api,
+    candidates,
+    HANDOVER_DATASET_FIELDS,
+  );
+  const searchable = resolveHandover(candidates, items, globalPermissions);
+  const selected = resolveHandover(source, items, globalPermissions);
+  return {
+    ids: selected.ids,
+    dropped: selected.dropped,
+    searchable: searchable.ids,
+  };
 }
 
 export function keepSearchableStoredResults<T extends StoredMessage>(
