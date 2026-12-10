@@ -90,9 +90,9 @@ export function ErrorMessage({ error }: { error: ShownError }) {
         aria-label="Show error details"
         title="Show error details"
         onClick={() => setOpen(true)}
-        className="inline-flex cursor-pointer rounded-full align-middle hover:opacity-75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
+        className="inline-flex cursor-pointer rounded-full align-[calc(0.36em_-_10px)] hover:opacity-75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
       >
-        <Info className="h-4 w-4" aria-hidden="true" />
+        <Info className="h-5 w-5" aria-hidden="true" />
       </button>
       {open && (
         <ErrorDetailsModal error={error} onClose={() => setOpen(false)} />
