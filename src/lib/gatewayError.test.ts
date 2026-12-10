@@ -8,6 +8,7 @@ import {
   shownError,
 } from "./gatewayError";
 import {
+  CAUSE_CORRELATION_ID,
   CORRELATION_ID,
   commonErrorBody,
   GATEWAY_UPSTREAM_FAILED,
@@ -200,7 +201,10 @@ describe("shownError", () => {
       ),
     ).toEqual({
       text: QUESTION_UNANSWERABLE,
-      chain: [GATEWAY_UPSTREAM_FAILED, QUESTION_UNANSWERABLE],
+      chain: [
+        { message: GATEWAY_UPSTREAM_FAILED, correlationId: CORRELATION_ID },
+        { message: QUESTION_UNANSWERABLE, correlationId: CAUSE_CORRELATION_ID },
+      ],
     });
   });
 
@@ -272,25 +276,34 @@ describe("gatewayErrorFromResponse with the common error format", () => {
     expect(error.message).toBe(QUESTION_UNANSWERABLE);
   });
 
-  it("keeps the user-visible messages as a chain, top level first, without system ones", () => {
+  it("keeps the user-visible messages and their correlation IDs as a chain, top level first, without system ones", () => {
     const error = gatewayErrorFromResponse(
       424,
       commonErrorBody({
         causes: [
-          serviceCause({ message: "Dataset search failed." }),
+          serviceCause({
+            message: "Dataset search failed.",
+            correlationId: "bbbbbbbb-0000-0000-0000-000000000000",
+          }),
           serviceCause({
             visibility: "system",
             message: "connection refused to db-7",
           }),
-          serviceCause({ message: "The dataset is still being profiled." }),
+          serviceCause({
+            message: "The dataset is still being profiled.",
+            correlationId: undefined,
+          }),
         ],
       }),
     );
 
     expect(error.chain).toEqual([
-      GATEWAY_UPSTREAM_FAILED,
-      "Dataset search failed.",
-      "The dataset is still being profiled.",
+      { message: GATEWAY_UPSTREAM_FAILED, correlationId: CORRELATION_ID },
+      {
+        message: "Dataset search failed.",
+        correlationId: "bbbbbbbb-0000-0000-0000-000000000000",
+      },
+      { message: "The dataset is still being profiled." },
     ]);
   });
 
@@ -303,7 +316,9 @@ describe("gatewayErrorFromResponse with the common error format", () => {
       }),
     );
 
-    expect(error.chain).toEqual([QUESTION_UNANSWERABLE]);
+    expect(error.chain).toEqual([
+      { message: QUESTION_UNANSWERABLE, correlationId: CORRELATION_ID },
+    ]);
   });
 
   it("keeps no chain on fixed copy", () => {

@@ -18,7 +18,7 @@
  *
  * Only the copy carries a reference, the whole `correlationId`, kept apart
  * from the message; messages written for users are shown as they are, with
- * every user message of the body kept as their chain.
+ * every user message of the body and its correlation ID kept as their chain.
  */
 
 import { ApiErrorMessage } from "./apiErrors";
@@ -42,16 +42,21 @@ export interface GatewayErrorDetails {
   readonly correlationId: string | null;
 }
 
+export interface ErrorChainEntry {
+  readonly message: string;
+  readonly correlationId?: string;
+}
+
 export interface ShownError {
   readonly text: string;
   readonly reference?: string;
-  readonly chain?: readonly string[];
+  readonly chain?: readonly ErrorChainEntry[];
 }
 
 export class GatewayError extends Error {
   readonly details: GatewayErrorDetails;
   readonly reference: string | null;
-  readonly chain: readonly string[];
+  readonly chain: readonly ErrorChainEntry[];
 
   constructor(
     message: string,
@@ -62,7 +67,7 @@ export class GatewayError extends Error {
       ...options
     }: ErrorOptions & {
       reference?: string | null;
-      chain?: readonly string[];
+      chain?: readonly ErrorChainEntry[];
     } = {},
   ) {
     super(message, options);
@@ -152,7 +157,7 @@ const classify = (
 const shownOrCopy = (
   shownText: string | null,
   details: GatewayErrorDetails,
-  chain: readonly string[] = [],
+  chain: readonly ErrorChainEntry[] = [],
 ): GatewayError =>
   shownText === null
     ? new GatewayError(COPY[details.kind], details, {
@@ -178,6 +183,28 @@ export const shownError = (err: unknown, fallback: string): ShownError =>
  */
 const userMessage = (entry: Record<string, unknown> | null): string | null =>
   entry?.visibility === "user" ? asString(entry.message) : null;
+
+const chainEntry = (
+  entry: Record<string, unknown> | null,
+): ErrorChainEntry | null => {
+  const message = userMessage(entry);
+  if (message === null) return null;
+  const entryCorrelationId = asString(entry?.correlationId);
+  return entryCorrelationId === null
+    ? { message }
+    : { message, correlationId: entryCorrelationId };
+};
+
+const userChain = (
+  entries: readonly (Record<string, unknown> | null)[],
+): ErrorChainEntry[] =>
+  entries
+    .map(chainEntry)
+    .filter((entry): entry is ErrorChainEntry => entry !== null)
+    .filter(
+      (entry, index, all) =>
+        all.findIndex((other) => other.message === entry.message) === index,
+    );
 
 /**
  * Kinds for the common format. `original` is the last cause; `statusCode` -1
@@ -207,8 +234,8 @@ const classifyCommon = (
  * `causes` runs from the nearest service to the original failure. The shown
  * text is the last cause written for users, else the top level's when it is
  * written for users, else the copy for the kind. The chain is every message
- * written for users, top level first, each once. Cause sources, codes and
- * `context` are never shown.
+ * written for users with its own correlation ID, top level first, each text
+ * once. Cause sources, codes and `context` are never shown.
  */
 const fromCommonBody = (
   status: number,
@@ -222,13 +249,7 @@ const fromCommonBody = (
     .map(userMessage)
     .findLast((text): text is string => text !== null);
   const shownUserText = causeText ?? userMessage(body);
-  const chain = [
-    ...new Set(
-      [body, ...causes]
-        .map(userMessage)
-        .filter((text): text is string => text !== null),
-    ),
-  ];
+  const chain = userChain([body, ...causes]);
 
   return shownOrCopy(
     shownUserText,

@@ -33,10 +33,10 @@ Some screens keep their own copy for specific cases: Smart search on the Dataset
 
 ## Error details
 
-Some messages are followed by an info button ("Show error details") that opens an "Error details" dialog. The button stays in place; the dialog closes with its close button, Escape or a click outside, and focus returns to the button.
+Some messages are followed by an info button ("Show error details") that opens an "Error details" dialog. The button stays in place; the dialog closes with its close button, Escape or a click outside, and focus returns to the button. The dialog shows the details in a code block with a "Copy error details" button, which copies them as plain text (a chain is drawn with `└─`, each level indented three spaces).
 
 - Fixed copy (rule 3) is shown for errors marked `system`. When the body has a top-level `correlationId`, the dialog shows the copy and, under "Reference", the whole ID, so users can report it. The `correlationId` of a cause is not used. Smart search shows its own message for any failure and offers the reference the same way.
-- A message written for users (rules 1 and 2) gets the button only when the body holds more than one: the dialog lists every `user` message, the top level first and the original failure last, each once. `system` messages are left out, and no reference is shown.
+- A message written for users (rules 1 and 2) gets the button only when the body holds more than one: the dialog lists every `user` message, the top level first and the original failure last, each text once. Each message is followed by its own `correlationId` as "Reference:" when it has one, and each cause is indented under the message before it with a connecting line, without numbers. `system` messages are left out.
 
 The browser log keeps the ID next to the HTTP status, the Gateway code and the original cause's service and status.
 

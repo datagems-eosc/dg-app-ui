@@ -34,8 +34,15 @@ export const UserMessageWithChain: Story = {
     error: {
       text: "The question cannot be answered from this dataset.",
       chain: [
-        "The request could not be completed because a platform service failed.",
-        "The question cannot be answered from this dataset.",
+        {
+          message:
+            "The request could not be completed because a platform service failed.",
+          correlationId: "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+        },
+        {
+          message: "The question cannot be answered from this dataset.",
+          correlationId: "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+        },
       ],
     },
   },

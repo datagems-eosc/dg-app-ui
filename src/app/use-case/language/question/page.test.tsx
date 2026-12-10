@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { gatewayErrorFromResponse } from "@/lib/gatewayError";
 import {
+  CAUSE_CORRELATION_ID,
   CORRELATION_ID,
   commonErrorBody,
   GATEWAY_UPSTREAM_FAILED,
@@ -79,12 +80,14 @@ describe("LanguageQuestionPage failed analysis", () => {
     fireEvent.click(screen.getByRole("button", { name: "Show error details" }));
 
     const dialog = screen.getByRole("dialog", { name: "Error details" });
+    const [first, cause] = within(dialog).getAllByRole("listitem");
+    expect(first).toContainElement(cause);
     expect(
-      within(dialog)
-        .getAllByRole("listitem")
-        .map((item) => item.textContent),
-    ).toEqual([GATEWAY_UPSTREAM_FAILED, QUESTION_UNANSWERABLE]);
-    expect(within(dialog).queryByText(CORRELATION_ID)).not.toBeInTheDocument();
+      within(first).getByText(GATEWAY_UPSTREAM_FAILED),
+    ).toBeInTheDocument();
+    expect(within(first).getByText(CORRELATION_ID)).toBeInTheDocument();
+    expect(within(cause).getByText(QUESTION_UNANSWERABLE)).toBeInTheDocument();
+    expect(within(cause).getByText(CAUSE_CORRELATION_ID)).toBeInTheDocument();
   });
 
   it("shows the unavailable message for a service failure", async () => {

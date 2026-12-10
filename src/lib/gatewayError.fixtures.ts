@@ -31,7 +31,7 @@ export const GATEWAY_UPSTREAM_FAILED =
   "The request could not be completed because a platform service failed.";
 export const QUESTION_UNANSWERABLE =
   "The question cannot be answered from this dataset.";
-const CAUSE_CORRELATION_ID = "aaaaaaaa-0000-0000-0000-000000000000";
+export const CAUSE_CORRELATION_ID = "aaaaaaaa-0000-0000-0000-000000000000";
 
 /** Top level of a common-format body; defaults to the Gateway's 424/104. */
 export const commonErrorBody = (fields: Record<string, unknown> = {}) => ({
