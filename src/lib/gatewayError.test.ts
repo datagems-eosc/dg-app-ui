@@ -4,8 +4,8 @@ import {
   GatewayErrorKind,
   gatewayErrorFromNetworkFailure,
   gatewayErrorFromResponse,
-  gatewayMessage,
   namesDataLocations,
+  shownError,
 } from "./gatewayError";
 import {
   CORRELATION_ID,
@@ -70,9 +70,8 @@ describe("gatewayErrorFromResponse", () => {
       const error = gatewayErrorFromResponse(424, body);
 
       expect(error.kind).toBe(GatewayErrorKind.Generic);
-      expect(error.message).toBe(
-        "Something went wrong. Reference: 50c7a41b-757f-440d-a4e8-eef5be144cb2",
-      );
+      expect(error.message).toBe("Something went wrong.");
+      expect(error.reference).toBe(CORRELATION_ID);
     },
   );
 
@@ -97,9 +96,8 @@ describe("gatewayErrorFromResponse", () => {
     const error = gatewayErrorFromResponse(status, body);
 
     expect(error.kind).toBe(GatewayErrorKind.Unavailable);
-    expect(error.message).toBe(
-      "The service is temporarily unavailable. Reference: 50c7a41b-757f-440d-a4e8-eef5be144cb2",
-    );
+    expect(error.message).toBe("The service is temporarily unavailable.");
+    expect(error.reference).toBe(CORRELATION_ID);
   });
 
   it.each([
@@ -121,9 +119,8 @@ describe("gatewayErrorFromResponse", () => {
     const error = gatewayErrorFromResponse(status, body);
 
     expect(error.kind).toBe(GatewayErrorKind.Generic);
-    expect(error.message).toBe(
-      "Something went wrong. Reference: 50c7a41b-757f-440d-a4e8-eef5be144cb2",
-    );
+    expect(error.message).toBe("Something went wrong.");
+    expect(error.reference).toBe(CORRELATION_ID);
     expect(error.message).not.toContain("validation error");
     expect(error.message).not.toContain("cannot be answered");
   });
@@ -163,24 +160,41 @@ describe("gatewayErrorFromNetworkFailure", () => {
     expect(error.kind).toBe(GatewayErrorKind.Unavailable);
     expect(error.details.status).toBeNull();
     expect(error.message).toBe("The service is temporarily unavailable.");
+    expect(error.reference).toBeNull();
   });
 });
 
-describe("gatewayMessage", () => {
-  it("returns the classified copy and reference of a Gateway failure", () => {
+describe("shownError", () => {
+  it("returns the classified copy and its reference for a Gateway failure", () => {
     expect(
-      gatewayMessage(
+      shownError(
         gatewayErrorFromResponse(424, upstreamFailure(503, "DataManagement")),
+        "Fallback.",
       ),
-    ).toBe(
-      "The service is temporarily unavailable. Reference: 50c7a41b-757f-440d-a4e8-eef5be144cb2",
-    );
+    ).toEqual({
+      text: "The service is temporarily unavailable.",
+      reference: CORRELATION_ID,
+    });
   });
 
-  it("returns nothing for any other error, so its own text is never shown", () => {
-    expect(gatewayMessage(new Error("S3 bucket dg-staging"))).toBeUndefined();
-    expect(gatewayMessage("boom")).toBeUndefined();
-    expect(gatewayMessage(undefined)).toBeUndefined();
+  it("returns a user message without a reference", () => {
+    expect(
+      shownError(
+        gatewayErrorFromResponse(
+          404,
+          commonErrorBody({ message: "Not found" }),
+        ),
+        "Fallback.",
+      ),
+    ).toEqual({ text: "Not found" });
+  });
+
+  it("returns the fallback for any other error, so its own text is never shown", () => {
+    expect(shownError(new Error("S3 bucket dg-staging"), "Fallback.")).toEqual({
+      text: "Fallback.",
+    });
+    expect(shownError("boom", "Fallback.")).toEqual({ text: "Fallback." });
+    expect(shownError(undefined, "Fallback.")).toEqual({ text: "Fallback." });
   });
 });
 
@@ -199,6 +213,7 @@ describe("gatewayErrorFromResponse with the common error format", () => {
     expect(error.message).toBe(
       "Item 00000000-0000-4000-8000-000000000000 of type Dataset not found",
     );
+    expect(error.reference).toBeNull();
   });
 
   it("shows the message of a forwarded user cause, never its source", () => {
@@ -290,24 +305,25 @@ describe("gatewayErrorFromResponse with the common error format", () => {
         visibility: "system",
         message: "an unexpected system error occured",
       },
-      "The service is temporarily unavailable. Reference: 50c7a41b-757f-440d-a4e8-eef5be144cb2",
+      "The service is temporarily unavailable.",
     ],
     [
       "a message without visibility",
       400,
       { visibility: undefined, message: "NullReferenceException at Foo.Bar()" },
-      "Something went wrong. Reference: 50c7a41b-757f-440d-a4e8-eef5be144cb2",
+      "Something went wrong.",
     ],
     [
       "an unknown visibility",
       400,
       { visibility: "internal", message: "stack trace" },
-      "Something went wrong. Reference: 50c7a41b-757f-440d-a4e8-eef5be144cb2",
+      "Something went wrong.",
     ],
   ])("shows fixed copy for %s", (_, status, fields, expected) => {
     const error = gatewayErrorFromResponse(status, commonErrorBody(fields));
 
     expect(error.message).toBe(expected);
+    expect(error.reference).toBe(CORRELATION_ID);
   });
 
   it.each([
@@ -376,9 +392,8 @@ describe("gatewayErrorFromResponse with the common error format", () => {
       }),
     );
 
-    expect(error.message).toBe(
-      "The service is temporarily unavailable. Reference: 4f0c2a9e-1111-2222-3333-444455556666",
-    );
+    expect(error.message).toBe("The service is temporarily unavailable.");
+    expect(error.reference).toBe("4f0c2a9e-1111-2222-3333-444455556666");
   });
 
   it("shows fixed copy without a reference when there is no top-level correlation ID", () => {
@@ -388,6 +403,7 @@ describe("gatewayErrorFromResponse with the common error format", () => {
     );
 
     expect(error.message).toBe("Something went wrong.");
+    expect(error.reference).toBeNull();
   });
 
   it("keeps only the details support needs, from the original cause", () => {

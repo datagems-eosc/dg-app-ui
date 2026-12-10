@@ -3,10 +3,12 @@
 import { ArrowUpRight, CloudSun } from "lucide-react";
 import React, { useEffect, useImperativeHandle, useRef, useState } from "react";
 import { useFeatureFlag } from "@/contexts/FeatureFlagsContext";
+import type { ShownError } from "@/lib/gatewayError";
 import { cn } from "@/lib/utils";
 import type { ApiCollection, Collection } from "@/types/collection";
 import { Button } from "../Button";
 import { CollectionsDropdown } from "../CollectionsDropdown";
+import { ErrorMessage } from "../ErrorMessage";
 import SmartSwitch from "../SmartSwitch";
 
 interface ChatInputProps {
@@ -25,7 +27,7 @@ interface ChatInputProps {
   onSelectCollection?: (collection: Collection | null) => void;
   isLoading?: boolean;
   disabled?: boolean;
-  error?: string | null;
+  error?: ShownError | null;
   showAddDatasetsModal?: boolean;
   showCollectionsButton?: boolean;
   placeholder?: string;
@@ -290,7 +292,11 @@ export const ChatInput = React.forwardRef<ChatInputRef, ChatInputProps>(
             )}
           </div>
 
-          {error && <div className="text-red-500 text-sm mt-2">{error}</div>}
+          {error && (
+            <div className="text-red-500 text-sm mt-2">
+              <ErrorMessage error={error} />
+            </div>
+          )}
         </div>
       </div>
     );

@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { gatewayErrorFromResponse } from "@/lib/gatewayError";
 import {
+  CORRELATION_ID,
   commonErrorBody,
   QUESTION_UNANSWERABLE,
   serviceCause,
@@ -70,6 +71,9 @@ describe("LanguageQuestionPage failed analysis", () => {
 
     expect(await screen.findByText(QUESTION_UNANSWERABLE)).toBeInTheDocument();
     expect(screen.queryByText(/Try rephrasing it/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Show reference" }),
+    ).not.toBeInTheDocument();
   });
 
   it("shows the unavailable message for a service failure", async () => {
@@ -79,10 +83,13 @@ describe("LanguageQuestionPage failed analysis", () => {
     askAndStart();
 
     expect(
-      await screen.findByText(
-        "The service is temporarily unavailable. Reference: 50c7a41b-757f-440d-a4e8-eef5be144cb2",
-      ),
+      await screen.findByText("The service is temporarily unavailable."),
     ).toBeInTheDocument();
+    expect(screen.queryByText(CORRELATION_ID)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Show reference" }));
+
+    expect(screen.getByText(CORRELATION_ID)).toBeInTheDocument();
   });
 
   it("shows fixed copy, not the parser's text, when the answer is unreadable", async () => {
@@ -113,9 +120,10 @@ describe("LanguageQuestionPage failed analysis", () => {
     askAndStart();
 
     expect(
-      await screen.findByText(
-        "Something went wrong. Reference: 50c7a41b-757f-440d-a4e8-eef5be144cb2",
-      ),
+      await screen.findByText("Something went wrong."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Show reference" }),
     ).toBeInTheDocument();
     expect(screen.queryByText(/underpinning service/)).not.toBeInTheDocument();
     expect(api.getLinguisticFeatures).toHaveBeenCalledWith({

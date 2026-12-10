@@ -70,7 +70,7 @@ vi.mock("@/components/Browse", () => ({
     totalCount?: number;
     hasMore?: boolean;
     onLoadMore?: () => void;
-    error?: string | null;
+    error?: { text: string } | null;
     loadMoreError?: string | null;
     appliedSearchTerm?: string;
     onApplyFilters?: (filters: unknown) => void;
@@ -82,7 +82,7 @@ vi.mock("@/components/Browse", () => ({
     onChatWithData: () => void;
   }) => (
     <div>
-      {props.error && <p data-testid="error">{props.error}</p>}
+      {props.error && <p data-testid="error">{props.error.text}</p>}
       <span data-testid="applied">{props.appliedSearchTerm}</span>
       <button
         type="button"

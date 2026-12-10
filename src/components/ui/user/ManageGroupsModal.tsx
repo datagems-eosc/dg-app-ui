@@ -3,10 +3,12 @@
 import { Button } from "@ui/Button";
 import { Checkbox } from "@ui/Checkbox";
 import { Chip } from "@ui/Chip";
+import { ErrorMessage } from "@ui/ErrorMessage";
 import { Input } from "@ui/Input";
 import { Search, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useApi } from "@/hooks/useApi";
+import { type ShownError, shownError } from "@/lib/gatewayError";
 import { logError } from "@/lib/logger";
 
 type GroupItem = {
@@ -35,7 +37,7 @@ export function ManageGroupsModal({
   const [search, setSearch] = useState("");
   const [groups, setGroups] = useState<GroupItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<ShownError | null>(null);
   const [selectedGroups, setSelectedGroups] = useState<string[]>([]);
 
   useEffect(() => {
@@ -78,8 +80,10 @@ export function ManageGroupsModal({
           })) ?? [];
         setGroups(items.filter((group) => group.id && group.name));
       } catch (error) {
-        const message =
-          error instanceof Error ? error.message : "Failed to load groups";
+        const message = shownError(
+          error,
+          error instanceof Error ? error.message : "Failed to load groups",
+        );
         logError("Failed to load user groups", error);
         if (!cancelled) {
           setLoadError(message);
@@ -145,7 +149,9 @@ export function ManageGroupsModal({
           <div className="mt-4 border-t border-slate-200">
             {!isLoading && loadError && (
               <div className="py-8 text-center">
-                <p className="text-[14px] text-red-550 mb-2">{loadError}</p>
+                <p className="text-[14px] text-red-550 mb-2">
+                  <ErrorMessage error={loadError} />
+                </p>
                 <p className="text-[12px] text-gray-650">
                   Please check your connection and try again.
                 </p>

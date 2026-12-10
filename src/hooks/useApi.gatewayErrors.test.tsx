@@ -86,10 +86,10 @@ describe("useApi Gateway error messages", () => {
 
     const failure = result.current.searchInDataExplore({ question: "qwzx" });
 
-    await expect(failure).rejects.toHaveProperty(
-      "message",
-      "Something went wrong. Reference: 50c7a41b-757f-440d-a4e8-eef5be144cb2",
-    );
+    await expect(failure).rejects.toMatchObject({
+      message: "Something went wrong.",
+      reference: CORRELATION_ID,
+    });
   });
 
   it("shows the forwarded user message from a common-format body", async () => {
@@ -153,9 +153,10 @@ describe("useApi Gateway error messages", () => {
       .catch((reason: unknown) => reason);
 
     expect(error).toBeInstanceOf(Error);
-    expect((error as Error).message).toBe(
-      "The service is temporarily unavailable. Reference: 50c7a41b-757f-440d-a4e8-eef5be144cb2",
-    );
+    expect(error).toMatchObject({
+      message: "The service is temporarily unavailable.",
+      reference: CORRELATION_ID,
+    });
   });
 
   it("shows the generic copy for a rejected collection request", async () => {
@@ -263,10 +264,10 @@ describe("useApi Gateway error messages", () => {
 
       await expect(
         result.current.uploadDatasetFiles([file()]),
-      ).rejects.toHaveProperty(
-        "message",
-        "The service is temporarily unavailable. Reference: 50c7a41b-757f-440d-a4e8-eef5be144cb2",
-      );
+      ).rejects.toMatchObject({
+        message: "The service is temporarily unavailable.",
+        reference: CORRELATION_ID,
+      });
     });
 
     it("shows the unavailable copy when the upload gets no response", async () => {

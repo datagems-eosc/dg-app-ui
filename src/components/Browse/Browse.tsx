@@ -24,6 +24,7 @@ type DatasetWithCollections = Dataset & { collections?: Collection[] };
 import { Button } from "@ui/Button";
 import { ConfirmationModal } from "@ui/ConfirmationModal";
 import DatasetCardSkeleton from "@ui/datasets/DatasetCardSkeleton";
+import { ErrorMessage } from "@ui/ErrorMessage";
 import SmartSearch from "@ui/SmartSearch";
 import SmartSearchExamples from "@ui/SmartSearchExamples";
 import Switch from "@ui/Switch";
@@ -44,6 +45,7 @@ import { mockDatasets } from "@/data/dataset";
 import { filterPackagesBySearchTerm, mockPackages } from "@/data/package";
 import { useApi } from "@/hooks/useApi";
 import { useDatasetVocabularies } from "@/hooks/useDatasetVocabularies";
+import type { ShownError } from "@/lib/gatewayError";
 import logger, { logApiError } from "@/lib/logger";
 import { getNavigationUrl } from "@/lib/utils";
 import {
@@ -115,7 +117,7 @@ interface BrowseProps {
   /**
    * Error message for async dataset fetching (from parent).
    */
-  error?: string | null;
+  error?: ShownError | null;
   /**
    * Server total for the current list, when it is larger than what is shown.
    */
@@ -1236,7 +1238,9 @@ export default function Browse({
                 </div>
               </>
             ) : error ? (
-              <div className="text-red-600 text-center py-8">{error}</div>
+              <div className="text-red-600 text-center py-8">
+                <ErrorMessage error={error} />
+              </div>
             ) : (
               <div
                 className={

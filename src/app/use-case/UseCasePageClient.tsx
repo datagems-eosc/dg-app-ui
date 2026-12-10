@@ -49,7 +49,12 @@ export default function UseCasePageClient({
     scope: collectionId ? { kind: "collection", id: collectionId } : null,
   });
   const view = unavailable
-    ? { ...search, datasets: [], isLoading: false, error: unavailable }
+    ? {
+        ...search,
+        datasets: [],
+        isLoading: false,
+        error: { text: unavailable },
+      }
     : search;
 
   const [selectedDatasets, setSelectedDatasets] = useState<string[]>([]);

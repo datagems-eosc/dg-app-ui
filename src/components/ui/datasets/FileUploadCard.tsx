@@ -1,6 +1,8 @@
 "use client";
 
 import { HardDrive, RefreshCw, Upload, X } from "lucide-react";
+import type { ShownError } from "@/lib/gatewayError";
+import { ErrorMessage } from "../ErrorMessage";
 
 interface FileUploadCardProps {
   file: {
@@ -17,10 +19,10 @@ interface FileUploadCardProps {
      */
     error?: string;
     /**
-     * User copy for the failure, from a classified Gateway error (its message
-     * and reference). Shown in place of the generic guidance when present.
+     * User copy for the failure, from a classified Gateway error, with its
+     * reference when it has one. Shown in place of the generic guidance.
      */
-    failureMessage?: string;
+    failure?: ShownError;
   };
   onRemove: () => void;
   onRetry?: () => void;
@@ -76,13 +78,14 @@ export function FileUploadCard({
 
   // Points at the controls this card actually shows. Retry upload repeats only
   // this file's transfer; it is never offered for a submitted dataset.
-  const failureGuidance =
+  const failureGuidance: ShownError | null =
     file.status !== "error"
       ? null
-      : (file.failureMessage ??
-        (onRetry
-          ? "Retry the upload, or remove this file if you don't need it."
-          : "Remove this file, then add it again."));
+      : (file.failure ?? {
+          text: onRetry
+            ? "Retry the upload, or remove this file if you don't need it."
+            : "Remove this file, then add it again.",
+        });
 
   // Joined rather than merged through `cn`: tailwind-merge drops this
   // project's custom typography classes when a text colour is merged in the
@@ -128,7 +131,7 @@ export function FileUploadCard({
             // Wraps below the summary, so it is neither truncated nor pushes
             // the Retry/Remove controls out of the row.
             <p className="mt-1 break-words text-body-14-regular text-red-600">
-              {failureGuidance}
+              <ErrorMessage error={failureGuidance} />
             </p>
           )}
 

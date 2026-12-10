@@ -33,7 +33,9 @@ Some screens keep their own copy for specific cases: Smart search on the Dataset
 
 ## Support reference
 
-Fixed copy (rule 3) is shown for errors marked `system`, so users can report them: when the body has a top-level `correlationId`, the copy ends with `Reference:` and the whole ID, for example "Something went wrong. Reference: 4f0c2a9e-1111-2222-3333-444455556666". Messages written for users (rules 1 and 2) show no reference. The browser log keeps the ID next to the HTTP status, the Gateway code and the original cause's service and status. The `correlationId` of a cause is not used. Smart search shows its own message for any failure and adds the reference the same way.
+Fixed copy (rule 3) is shown for errors marked `system`, so users can report them: when the body has a top-level `correlationId`, the copy is followed by an info button ("Show reference"). Pressing it replaces the button with `Reference:` and the whole ID, for example "Something went wrong. Reference: 4f0c2a9e-1111-2222-3333-444455556666", and moves focus to that text. The ID wraps as a whole, never inside. Messages written for users (rules 1 and 2) show no reference. The browser log keeps the ID next to the HTTP status, the Gateway code and the original cause's service and status. The `correlationId` of a cause is not used. Smart search shows its own message for any failure and offers the reference the same way.
+
+The message and the reference travel apart (`GatewayError.message` and `GatewayError.reference`); screens keep them together as `{ text, reference }` and render them with `ui/ErrorMessage`.
 
 ## Responses without a readable body
 
@@ -41,7 +43,7 @@ Some errors arrive with an empty or non-JSON body, for example a 401 or 404 the 
 
 ## Earlier Gateway format
 
-Gateway versions before v2.0.0 return `message` as an object (`source`, `statusCode`, `correlationId`, `payload`) instead of a string. Until every environment runs v2.0.0 or later, the UI still reads that format: a failure from in-dataset discovery (upstream 400 or 422) shows the service's own message from the payload, an upstream 5xx or unreachable service shows the unavailable copy, and anything else the generic copy. The copy carries the reference as above; the service's message does not.
+Gateway versions before v2.0.0 return `message` as an object (`source`, `statusCode`, `correlationId`, `payload`) instead of a string. Until every environment runs v2.0.0 or later, the UI still reads that format: a failure from in-dataset discovery (upstream 400 or 422) shows the service's own message from the payload, an upstream 5xx or unreachable service shows the unavailable copy, and anything else the generic copy. The copy offers the reference as above; the service's message does not.
 
 ## No access versus an expired session
 
@@ -53,7 +55,8 @@ When onboarding is rejected with a validation error that names the `DataLocation
 
 ## Where the code lives
 
-- `src/lib/gatewayError.ts`: reads both formats, chooses the message and the kind, adds the reference to fixed copy and logs the details.
+- `src/lib/gatewayError.ts`: reads both formats, chooses the message and the kind, keeps the reference of fixed copy and logs the details; `shownError` turns any error into what a screen shows.
+- `src/components/ui/ErrorMessage.tsx`: the message with the reference behind its info button.
 - `src/hooks/useApi.ts`: every Gateway call turns a failed response into that error; onboarding's location retry.
 - `src/lib/utils.ts` (`fetchWithAuth`): the 401 handling, including the no-access case.
 - `src/lib/apiErrors.ts`: the fixed copy.

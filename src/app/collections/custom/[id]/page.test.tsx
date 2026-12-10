@@ -62,7 +62,7 @@ vi.mock("@/components/Browse", () => ({
     selectedDatasets = [],
   }: {
     datasets: { id: string; title: string }[];
-    error?: string;
+    error?: { text: string } | null;
     isModal?: boolean;
     onSelectedDatasetsChange: (ids: string[]) => void;
     onRemoveDataset?: (id: string) => void;
@@ -76,7 +76,7 @@ vi.mock("@/components/Browse", () => ({
     }[];
   }) => (
     <>
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{error.text}</p>}
       {isModal && onSearchTermSubmit && (
         <button
           type="button"

@@ -16,8 +16,8 @@
  * shown: the message is the in-data service's own payload text, else the copy
  * for its kind.
  *
- * Only the copy carries a reference, the whole `correlationId`; messages
- * written for users are shown as they are.
+ * Only the copy carries a reference, the whole `correlationId`, kept apart
+ * from the message; messages written for users are shown as they are.
  */
 
 import { ApiErrorMessage } from "./apiErrors";
@@ -41,17 +41,27 @@ export interface GatewayErrorDetails {
   readonly correlationId: string | null;
 }
 
+export interface ShownError {
+  readonly text: string;
+  readonly reference?: string;
+}
+
 export class GatewayError extends Error {
   readonly details: GatewayErrorDetails;
+  readonly reference: string | null;
 
   constructor(
     message: string,
     details: GatewayErrorDetails,
-    options?: ErrorOptions,
+    {
+      reference = null,
+      ...options
+    }: ErrorOptions & { reference?: string | null } = {},
   ) {
     super(message, options);
     this.name = "GatewayError";
     this.details = details;
+    this.reference = reference;
   }
 
   get kind(): GatewayErrorKind {
@@ -131,17 +141,22 @@ const classify = (
   return GatewayErrorKind.Generic;
 };
 
-export const withReference = (
-  text: string,
-  correlationId: string | null,
-): string => (correlationId ? `${text} Reference: ${correlationId}` : text);
+const shownOrCopy = (
+  shownText: string | null,
+  details: GatewayErrorDetails,
+): GatewayError =>
+  shownText === null
+    ? new GatewayError(COPY[details.kind], details, {
+        reference: details.correlationId,
+      })
+    : new GatewayError(shownText, details);
 
-/**
- * The text a classified Gateway failure may show the user; `undefined` for
- * any other error, whose own text is never shown.
- */
-export const gatewayMessage = (err: unknown): string | undefined =>
-  err instanceof GatewayError ? err.message : undefined;
+export const shownError = (err: unknown, fallback: string): ShownError =>
+  err instanceof GatewayError
+    ? err.reference === null
+      ? { text: err.message }
+      : { text: err.message, reference: err.reference }
+    : { text: fallback };
 
 /**
  * The message of an error entry written for users. Anything not marked
@@ -194,17 +209,14 @@ const fromCommonBody = (
     .findLast((text): text is string => text !== null);
   const shownUserText = causeText ?? userMessage(body);
 
-  return new GatewayError(
-    shownUserText ?? withReference(COPY[kind], correlationId),
-    {
-      kind,
-      status,
-      code: asNumber(body.code),
-      source: asString(original?.source),
-      upstreamStatus: asNumber(original?.statusCode),
-      correlationId,
-    },
-  );
+  return shownOrCopy(shownUserText, {
+    kind,
+    status,
+    code: asNumber(body.code),
+    source: asString(original?.source),
+    upstreamStatus: asNumber(original?.statusCode),
+    correlationId,
+  });
 };
 
 /**
@@ -232,17 +244,14 @@ export function gatewayErrorFromResponse(
       ? readServiceMessage(detail?.payload)
       : null;
 
-  return new GatewayError(
-    serviceText ?? withReference(COPY[kind], correlationId),
-    {
-      kind,
-      status,
-      code: asNumber(record?.code),
-      source,
-      upstreamStatus,
-      correlationId,
-    },
-  );
+  return shownOrCopy(serviceText, {
+    kind,
+    status,
+    code: asNumber(record?.code),
+    source,
+    upstreamStatus,
+    correlationId,
+  });
 }
 
 /**

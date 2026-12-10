@@ -195,9 +195,10 @@ describe("DatasetUpload Gateway failure message", () => {
 
     expect(await screen.findByText("Upload failed")).toBeInTheDocument();
     expect(
-      screen.getByText(
-        "The service is temporarily unavailable. Reference: 50c7a41b-757f-440d-a4e8-eef5be144cb2",
-      ),
+      screen.getByText("The service is temporarily unavailable."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Show reference" }),
     ).toBeInTheDocument();
     expect(screen.queryByText(/^Retry the upload/)).not.toBeInTheDocument();
     expect(container.textContent).not.toMatch(/underpinning/);
@@ -215,7 +216,9 @@ describe("DatasetUpload Gateway failure message", () => {
     expect(
       screen.getByText("The service is temporarily unavailable."),
     ).toBeInTheDocument();
-    expect(container.textContent).not.toMatch(/Reference:/);
+    expect(
+      screen.queryByRole("button", { name: "Show reference" }),
+    ).not.toBeInTheDocument();
   });
 
   it("drops the Gateway message when a retry fails for another reason", async () => {
@@ -232,7 +235,7 @@ describe("DatasetUpload Gateway failure message", () => {
     const { container } = render(<Harness onUpload={onUpload} />);
 
     await selectFile(container, csv());
-    await screen.findByText(/Reference: 50c7a41b/);
+    await screen.findByText("The service is temporarily unavailable.");
 
     await user.click(screen.getByRole("button", { name: "Retry upload" }));
 
@@ -259,7 +262,7 @@ describe("DatasetUpload Gateway failure message", () => {
     const { container } = render(<Harness onUpload={onUpload} />);
 
     await selectFile(container, csv());
-    await screen.findByText(/Reference: 50c7a41b/);
+    await screen.findByText("The service is temporarily unavailable.");
 
     await user.click(screen.getByRole("button", { name: "Retry upload" }));
 
@@ -289,13 +292,13 @@ describe("DatasetUpload Gateway failure message", () => {
     );
 
     await selectFile(container, csv());
-    await screen.findByText(/Reference: 50c7a41b/);
+    await screen.findByText("The service is temporarily unavailable.");
 
     await user.click(screen.getByRole("button", { name: "Retry upload" }));
 
     const retrying = changes.at(-1)?.[0];
     expect(retrying?.status).toBe("uploading");
-    expect(retrying?.failureMessage).toBeUndefined();
+    expect(retrying?.failure).toBeUndefined();
   });
 
   it("does not retry a failed file while another file is uploading", async () => {
@@ -312,7 +315,7 @@ describe("DatasetUpload Gateway failure message", () => {
     const { container } = render(<Harness onUpload={onUpload} />);
 
     await selectFile(container, csv());
-    await screen.findByText(/Reference: 50c7a41b/);
+    await screen.findByText("The service is temporarily unavailable.");
     await selectFile(
       container,
       new File(["x"], "notes.txt", { type: "text/plain" }),

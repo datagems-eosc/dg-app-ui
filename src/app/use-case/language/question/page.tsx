@@ -4,10 +4,11 @@ import { ArrowLeft, ArrowRight, ArrowUpRight } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import DGIcon from "@/components/ui/chat/DGIcon";
+import { ErrorMessage } from "@/components/ui/ErrorMessage";
 import { useFeatureFlags } from "@/contexts/FeatureFlagsContext";
 import { useApi } from "@/hooks/useApi";
 import { ApiErrorMessage } from "@/lib/apiErrors";
-import { GatewayError } from "@/lib/gatewayError";
+import { GatewayError, type ShownError, shownError } from "@/lib/gatewayError";
 
 /**
  * A Gateway failure shows its classified message, and messages the UI wrote
@@ -18,12 +19,15 @@ const UI_MESSAGES: ReadonlySet<string> = new Set(
   Object.values(ApiErrorMessage),
 );
 
-const analysisErrorMessage = (err: unknown): string => {
-  if (err instanceof GatewayError) return err.message;
-  return err instanceof Error && UI_MESSAGES.has(err.message)
-    ? err.message
-    : ApiErrorMessage.ANALYSIS_FAILED;
-};
+const analysisErrorMessage = (err: unknown): ShownError =>
+  shownError(
+    err,
+    !(err instanceof GatewayError) &&
+      err instanceof Error &&
+      UI_MESSAGES.has(err.message)
+      ? err.message
+      : ApiErrorMessage.ANALYSIS_FAILED,
+  );
 
 function Toggle({
   checked,
@@ -61,7 +65,7 @@ export default function LanguageQuestionPage() {
   const [sentimentProfile, setSentimentProfile] = useState(true);
   const [collocations, setCollocations] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<ShownError | null>(null);
 
   const handleSubmit = () => {
     if (!question.trim()) return;
@@ -170,7 +174,7 @@ export default function LanguageQuestionPage() {
 
           {submitError && (
             <p className="text-[14px] text-red-600 text-center">
-              {submitError}
+              <ErrorMessage error={submitError} />
             </p>
           )}
 

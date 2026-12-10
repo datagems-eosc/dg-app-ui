@@ -7,6 +7,11 @@ import {
 } from "@testing-library/react";
 import type React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { gatewayErrorFromResponse } from "@/lib/gatewayError";
+import {
+  CORRELATION_ID,
+  upstreamFailureBody,
+} from "@/lib/gatewayError.fixtures";
 
 const push = vi.fn();
 const router = { push, replace: vi.fn() };
@@ -49,12 +54,15 @@ vi.mock("@ui/chat/ChatInput", () => ({
     onSend: (e?: unknown) => void;
     onSelectCollection?: (c: unknown) => void;
     placeholder?: string;
-    error?: string | null;
+    error?: { text: string; reference?: string } | null;
     isLoading?: boolean;
     disabled?: boolean;
   }) => (
     <div>
-      {props.error ? <p>{props.error}</p> : null}
+      {props.error ? <p>{props.error.text}</p> : null}
+      {props.error?.reference ? (
+        <p>{`reference ${props.error.reference}`}</p>
+      ) : null}
       {props.isLoading ? <p>Sending...</p> : null}
       {props.disabled ? <p>Input locked</p> : null}
       <button
@@ -280,6 +288,19 @@ describe("Chat – working status", () => {
     expect(await screen.findByText("Working: discovery")).toBeInTheDocument();
     await act(async () => search.reject(new Error("unavailable")));
     expect(screen.queryByText(/^Working:/)).not.toBeInTheDocument();
+  });
+
+  it("passes the classified message and its reference to the input", async () => {
+    api.searchCrossDataset.mockRejectedValue(
+      gatewayErrorFromResponse(424, upstreamFailureBody(503)),
+    );
+    renderChat();
+    await send();
+
+    expect(
+      await screen.findByText("The service is temporarily unavailable."),
+    ).toBeInTheDocument();
+    expect(screen.getByText(`reference ${CORRELATION_ID}`)).toBeInTheDocument();
   });
 
   it("answers from the selected datasets in a new chat", async () => {

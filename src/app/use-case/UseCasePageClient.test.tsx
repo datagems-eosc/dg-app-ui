@@ -48,11 +48,11 @@ vi.mock("@/components/Browse", () => ({
     onApplyFilters?: (filters: unknown) => void;
     onLoadMore?: () => void;
     hasMore?: boolean;
-    error?: string | null;
+    error?: { text: string } | null;
     datasets: { id: string; access?: string }[];
   }) => (
     <div>
-      {props.error && <p data-testid="error">{props.error}</p>}
+      {props.error && <p data-testid="error">{props.error.text}</p>}
       <span data-testid="shown">{props.datasets.length}</span>
       <span data-testid="access">
         {props.datasets.map((d) => d.access ?? "none").join(",")}

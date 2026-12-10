@@ -10,7 +10,10 @@ import {
   gatewayErrorFromNetworkFailure,
   gatewayErrorFromResponse,
 } from "@/lib/gatewayError";
-import { upstreamFailureBody } from "@/lib/gatewayError.fixtures";
+import {
+  CORRELATION_ID,
+  upstreamFailureBody,
+} from "@/lib/gatewayError.fixtures";
 import { logError } from "@/lib/logger";
 import { clearVocabularyCache } from "@/lib/vocabularyService";
 import { type DatasetSearchScope, useDatasetSearch } from "./useDatasetSearch";
@@ -332,7 +335,9 @@ describe("useDatasetSearch", () => {
       const { result } = renderSearch({ kind: "collection", id: "col-1" });
 
       await waitFor(() =>
-        expect(result.current.error).toBe("Failed to fetch datasets"),
+        expect(result.current.error).toEqual({
+          text: "Failed to fetch datasets",
+        }),
       );
       expect(result.current.isLoading).toBe(false);
     });
@@ -347,9 +352,10 @@ describe("useDatasetSearch", () => {
       const { result } = renderSearch();
 
       await waitFor(() =>
-        expect(result.current.error).toBe(
-          "The service is temporarily unavailable. Reference: 50c7a41b-757f-440d-a4e8-eef5be144cb2",
-        ),
+        expect(result.current.error).toEqual({
+          text: "The service is temporarily unavailable.",
+          reference: CORRELATION_ID,
+        }),
       );
     });
 
@@ -367,7 +373,9 @@ describe("useDatasetSearch", () => {
       act(() => result.current.onSearchTermSubmit("rain"));
 
       await waitFor(() =>
-        expect(result.current.error).toBe("Failed to fetch datasets"),
+        expect(result.current.error).toEqual({
+          text: "Failed to fetch datasets",
+        }),
       );
       expect(result.current.datasets).toEqual([]);
     });
@@ -389,9 +397,10 @@ describe("useDatasetSearch", () => {
       act(() => result.current.onSmartSearchToggle(true));
 
       await waitFor(() =>
-        expect(result.current.error).toBe(
-          `${ApiErrorMessage.SMART_SEARCH_FAILED} Reference: 50c7a41b-757f-440d-a4e8-eef5be144cb2`,
-        ),
+        expect(result.current.error).toEqual({
+          text: ApiErrorMessage.SMART_SEARCH_FAILED,
+          reference: CORRELATION_ID,
+        }),
       );
       expect(result.current.datasets).toEqual([]);
     });
@@ -407,7 +416,9 @@ describe("useDatasetSearch", () => {
       act(() => result.current.onSmartSearchToggle(true));
 
       await waitFor(() =>
-        expect(result.current.error).toBe(ApiErrorMessage.SMART_SEARCH_FAILED),
+        expect(result.current.error).toEqual({
+          text: ApiErrorMessage.SMART_SEARCH_FAILED,
+        }),
       );
     });
 
@@ -441,7 +452,9 @@ describe("useDatasetSearch", () => {
       const { result } = renderSearch({ kind: "custom", id: "mine" });
 
       await waitFor(() =>
-        expect(result.current.error).toBe("Failed to fetch datasets"),
+        expect(result.current.error).toEqual({
+          text: "Failed to fetch datasets",
+        }),
       );
     });
 
@@ -456,7 +469,12 @@ describe("useDatasetSearch", () => {
       api.queryDatasets.mockRejectedValue(outage);
       const { result } = renderSearch({ kind: "custom", id: "mine" });
 
-      await waitFor(() => expect(result.current.error).toBe(outage.message));
+      await waitFor(() =>
+        expect(result.current.error).toEqual({
+          text: outage.message,
+          reference: CORRELATION_ID,
+        }),
+      );
     });
 
     it("says which step failed when a custom collection's details fail", async () => {
@@ -467,9 +485,9 @@ describe("useDatasetSearch", () => {
       const { result } = renderSearch({ kind: "custom", id: "mine" });
 
       await waitFor(() =>
-        expect(result.current.error).toBe(
-          ApiErrorMessage.FETCH_DATASET_DETAILS_FAILED,
-        ),
+        expect(result.current.error).toEqual({
+          text: ApiErrorMessage.FETCH_DATASET_DETAILS_FAILED,
+        }),
       );
       expect(result.current.datasets).toEqual([]);
     });
@@ -479,7 +497,9 @@ describe("useDatasetSearch", () => {
       const { result } = renderSearch();
 
       await waitFor(() =>
-        expect(result.current.error).toBe(ApiErrorMessage.NO_AUTH_TOKEN_FOUND),
+        expect(result.current.error).toEqual({
+          text: ApiErrorMessage.NO_AUTH_TOKEN_FOUND,
+        }),
       );
       expect(api.queryDatasets).not.toHaveBeenCalled();
     });
@@ -488,7 +508,9 @@ describe("useDatasetSearch", () => {
       api.queryDatasets.mockRejectedValueOnce(new Error("500"));
       const { result } = renderSearch();
       await waitFor(() =>
-        expect(result.current.error).toBe("Failed to fetch datasets"),
+        expect(result.current.error).toEqual({
+          text: "Failed to fetch datasets",
+        }),
       );
 
       // An empty box: the Smart toggle leaves the catalogue request as it was.
@@ -592,9 +614,9 @@ describe("useDatasetSearch", () => {
         );
 
         await waitFor(() =>
-          expect(result.current.error).toBe(
-            ApiErrorMessage.FETCH_FIELDS_OF_SCIENCE_FAILED,
-          ),
+          expect(result.current.error).toEqual({
+            text: ApiErrorMessage.FETCH_FIELDS_OF_SCIENCE_FAILED,
+          }),
         );
         expect(api.queryDatasets).toHaveBeenCalledTimes(1);
         expect(result.current.datasets).toEqual([]);
@@ -617,9 +639,10 @@ describe("useDatasetSearch", () => {
       );
 
       await waitFor(() =>
-        expect(result.current.error).toBe(
-          `${ApiErrorMessage.GATEWAY_UNAVAILABLE} Reference: 50c7a41b-757f-440d-a4e8-eef5be144cb2`,
-        ),
+        expect(result.current.error).toEqual({
+          text: ApiErrorMessage.GATEWAY_UNAVAILABLE,
+          reference: CORRELATION_ID,
+        }),
       );
       expect(api.queryDatasets).toHaveBeenCalledTimes(1);
     });
