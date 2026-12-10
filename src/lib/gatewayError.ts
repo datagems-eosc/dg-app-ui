@@ -17,7 +17,8 @@
  * for its kind.
  *
  * Only the copy carries a reference, the whole `correlationId`, kept apart
- * from the message; messages written for users are shown as they are.
+ * from the message; messages written for users are shown as they are, with
+ * every user message of the body kept as their chain.
  */
 
 import { ApiErrorMessage } from "./apiErrors";
@@ -44,24 +45,31 @@ export interface GatewayErrorDetails {
 export interface ShownError {
   readonly text: string;
   readonly reference?: string;
+  readonly chain?: readonly string[];
 }
 
 export class GatewayError extends Error {
   readonly details: GatewayErrorDetails;
   readonly reference: string | null;
+  readonly chain: readonly string[];
 
   constructor(
     message: string,
     details: GatewayErrorDetails,
     {
       reference = null,
+      chain = [],
       ...options
-    }: ErrorOptions & { reference?: string | null } = {},
+    }: ErrorOptions & {
+      reference?: string | null;
+      chain?: readonly string[];
+    } = {},
   ) {
     super(message, options);
     this.name = "GatewayError";
     this.details = details;
     this.reference = reference;
+    this.chain = chain;
   }
 
   get kind(): GatewayErrorKind {
@@ -144,19 +152,24 @@ const classify = (
 const shownOrCopy = (
   shownText: string | null,
   details: GatewayErrorDetails,
+  chain: readonly string[] = [],
 ): GatewayError =>
   shownText === null
     ? new GatewayError(COPY[details.kind], details, {
         reference: details.correlationId,
       })
-    : new GatewayError(shownText, details);
+    : new GatewayError(shownText, details, { chain });
+
+const shownGatewayError = (err: GatewayError): ShownError => {
+  if (err.reference !== null) {
+    return { text: err.message, reference: err.reference };
+  }
+  if (err.chain.length > 1) return { text: err.message, chain: err.chain };
+  return { text: err.message };
+};
 
 export const shownError = (err: unknown, fallback: string): ShownError =>
-  err instanceof GatewayError
-    ? err.reference === null
-      ? { text: err.message }
-      : { text: err.message, reference: err.reference }
-    : { text: fallback };
+  err instanceof GatewayError ? shownGatewayError(err) : { text: fallback };
 
 /**
  * The message of an error entry written for users. Anything not marked
@@ -193,7 +206,8 @@ const classifyCommon = (
  * `{ source, code, visibility, message, context?, correlationId?, causes? }`.
  * `causes` runs from the nearest service to the original failure. The shown
  * text is the last cause written for users, else the top level's when it is
- * written for users, else the copy for the kind. Cause sources, codes and
+ * written for users, else the copy for the kind. The chain is every message
+ * written for users, top level first, each once. Cause sources, codes and
  * `context` are never shown.
  */
 const fromCommonBody = (
@@ -208,15 +222,26 @@ const fromCommonBody = (
     .map(userMessage)
     .findLast((text): text is string => text !== null);
   const shownUserText = causeText ?? userMessage(body);
+  const chain = [
+    ...new Set(
+      [body, ...causes]
+        .map(userMessage)
+        .filter((text): text is string => text !== null),
+    ),
+  ];
 
-  return shownOrCopy(shownUserText, {
-    kind,
-    status,
-    code: asNumber(body.code),
-    source: asString(original?.source),
-    upstreamStatus: asNumber(original?.statusCode),
-    correlationId,
-  });
+  return shownOrCopy(
+    shownUserText,
+    {
+      kind,
+      status,
+      code: asNumber(body.code),
+      source: asString(original?.source),
+      upstreamStatus: asNumber(original?.statusCode),
+      correlationId,
+    },
+    chain,
+  );
 };
 
 /**

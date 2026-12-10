@@ -1,9 +1,10 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { gatewayErrorFromResponse } from "@/lib/gatewayError";
 import {
   CORRELATION_ID,
   commonErrorBody,
+  GATEWAY_UPSTREAM_FAILED,
   QUESTION_UNANSWERABLE,
   serviceCause,
   upstreamFailureBody,
@@ -58,9 +59,12 @@ describe("LanguageQuestionPage failed analysis", () => {
       await screen.findByText("No valid RAG results were provided."),
     ).toBeInTheDocument();
     expect(screen.queryByText(/Try rephrasing/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Show error details" }),
+    ).not.toBeInTheDocument();
   });
 
-  it("shows the service's user message in the common error format", async () => {
+  it("shows the service's user message in the common error format, with its chain in the details", async () => {
     api.getLinguisticFeatures.mockRejectedValue(
       gatewayErrorFromResponse(
         424,
@@ -71,9 +75,16 @@ describe("LanguageQuestionPage failed analysis", () => {
 
     expect(await screen.findByText(QUESTION_UNANSWERABLE)).toBeInTheDocument();
     expect(screen.queryByText(/Try rephrasing it/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Show error details" }));
+
+    const dialog = screen.getByRole("dialog", { name: "Error details" });
     expect(
-      screen.queryByRole("button", { name: "Show reference" }),
-    ).not.toBeInTheDocument();
+      within(dialog)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual([GATEWAY_UPSTREAM_FAILED, QUESTION_UNANSWERABLE]);
+    expect(within(dialog).queryByText(CORRELATION_ID)).not.toBeInTheDocument();
   });
 
   it("shows the unavailable message for a service failure", async () => {
@@ -87,9 +98,13 @@ describe("LanguageQuestionPage failed analysis", () => {
     ).toBeInTheDocument();
     expect(screen.queryByText(CORRELATION_ID)).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Show reference" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show error details" }));
 
-    expect(screen.getByText(CORRELATION_ID)).toBeInTheDocument();
+    const dialog = screen.getByRole("dialog", { name: "Error details" });
+    expect(
+      within(dialog).getByText("The service is temporarily unavailable."),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText(CORRELATION_ID)).toBeInTheDocument();
   });
 
   it("shows fixed copy, not the parser's text, when the answer is unreadable", async () => {
@@ -123,7 +138,7 @@ describe("LanguageQuestionPage failed analysis", () => {
       await screen.findByText("Something went wrong."),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Show reference" }),
+      screen.getByRole("button", { name: "Show error details" }),
     ).toBeInTheDocument();
     expect(screen.queryByText(/underpinning service/)).not.toBeInTheDocument();
     expect(api.getLinguisticFeatures).toHaveBeenCalledWith({

@@ -366,7 +366,7 @@ describe("ChatInput", () => {
       screen.queryByText("7c9e6679-7425-40de-944b-e07fc1f90ae7"),
     ).not.toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Show reference" }),
+      screen.getByRole("button", { name: "Show error details" }),
     ).toBeInTheDocument();
   });
 

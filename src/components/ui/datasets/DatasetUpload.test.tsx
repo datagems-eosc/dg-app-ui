@@ -198,7 +198,7 @@ describe("DatasetUpload Gateway failure message", () => {
       screen.getByText("The service is temporarily unavailable."),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Show reference" }),
+      screen.getByRole("button", { name: "Show error details" }),
     ).toBeInTheDocument();
     expect(screen.queryByText(/^Retry the upload/)).not.toBeInTheDocument();
     expect(container.textContent).not.toMatch(/underpinning/);
@@ -217,7 +217,7 @@ describe("DatasetUpload Gateway failure message", () => {
       screen.getByText("The service is temporarily unavailable."),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Show reference" }),
+      screen.queryByRole("button", { name: "Show error details" }),
     ).not.toBeInTheDocument();
   });
 

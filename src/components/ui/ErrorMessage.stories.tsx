@@ -29,6 +29,18 @@ export const SystemErrorWithReference: Story = {
   },
 };
 
+export const UserMessageWithChain: Story = {
+  args: {
+    error: {
+      text: "The question cannot be answered from this dataset.",
+      chain: [
+        "The request could not be completed because a platform service failed.",
+        "The question cannot be answered from this dataset.",
+      ],
+    },
+  },
+};
+
 export const UserMessage: Story = {
   args: {
     error: { text: "No valid RAG results were provided." },

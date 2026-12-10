@@ -1111,7 +1111,7 @@ describe("Browse list error", () => {
     ).toBeNull();
 
     await userEvent.click(
-      screen.getByRole("button", { name: "Show reference" }),
+      screen.getByRole("button", { name: "Show error details" }),
     );
 
     expect(

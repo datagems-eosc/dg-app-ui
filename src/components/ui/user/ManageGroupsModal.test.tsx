@@ -39,7 +39,7 @@ describe("ManageGroupsModal", () => {
     expect(screen.queryByText(CORRELATION_ID)).not.toBeInTheDocument();
 
     await userEvent.click(
-      screen.getByRole("button", { name: "Show reference" }),
+      screen.getByRole("button", { name: "Show error details" }),
     );
 
     expect(screen.getByText(CORRELATION_ID)).toBeInTheDocument();

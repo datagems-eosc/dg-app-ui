@@ -189,6 +189,21 @@ describe("shownError", () => {
     ).toEqual({ text: "Not found" });
   });
 
+  it("returns the chain of user messages when there is more than one", () => {
+    expect(
+      shownError(
+        gatewayErrorFromResponse(
+          424,
+          commonErrorBody({ causes: [serviceCause()] }),
+        ),
+        "Fallback.",
+      ),
+    ).toEqual({
+      text: QUESTION_UNANSWERABLE,
+      chain: [GATEWAY_UPSTREAM_FAILED, QUESTION_UNANSWERABLE],
+    });
+  });
+
   it("returns the fallback for any other error, so its own text is never shown", () => {
     expect(shownError(new Error("S3 bucket dg-staging"), "Fallback.")).toEqual({
       text: "Fallback.",
@@ -255,6 +270,52 @@ describe("gatewayErrorFromResponse with the common error format", () => {
     );
 
     expect(error.message).toBe(QUESTION_UNANSWERABLE);
+  });
+
+  it("keeps the user-visible messages as a chain, top level first, without system ones", () => {
+    const error = gatewayErrorFromResponse(
+      424,
+      commonErrorBody({
+        causes: [
+          serviceCause({ message: "Dataset search failed." }),
+          serviceCause({
+            visibility: "system",
+            message: "connection refused to db-7",
+          }),
+          serviceCause({ message: "The dataset is still being profiled." }),
+        ],
+      }),
+    );
+
+    expect(error.chain).toEqual([
+      GATEWAY_UPSTREAM_FAILED,
+      "Dataset search failed.",
+      "The dataset is still being profiled.",
+    ]);
+  });
+
+  it("keeps a repeated message once in the chain", () => {
+    const error = gatewayErrorFromResponse(
+      424,
+      commonErrorBody({
+        message: QUESTION_UNANSWERABLE,
+        causes: [serviceCause(), serviceCause()],
+      }),
+    );
+
+    expect(error.chain).toEqual([QUESTION_UNANSWERABLE]);
+  });
+
+  it("keeps no chain on fixed copy", () => {
+    const error = gatewayErrorFromResponse(
+      424,
+      commonErrorBody({
+        visibility: "system",
+        causes: [upstreamErrorCause(503)],
+      }),
+    );
+
+    expect(error.chain).toEqual([]);
   });
 
   it("skips a user cause without a readable message", () => {
