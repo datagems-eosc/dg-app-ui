@@ -12,7 +12,7 @@ const isFailedAnswer = (status: unknown): boolean =>
   status === 1 ||
   (typeof status === "string" && status.toLowerCase() === "error");
 
-/** A failed answer shows only the rephrase copy: no SQL, table or map. */
+/** A failed answer shows only the cannot-answer copy: no SQL, table or map. */
 const failedAnswerMessage = (
   id: string,
   timestamp: Message["timestamp"],
@@ -20,7 +20,7 @@ const failedAnswerMessage = (
 ): Message => ({
   id,
   type: "ai",
-  content: ApiErrorMessage.GATEWAY_UNANSWERABLE,
+  content: ApiErrorMessage.ANSWER_FAILED,
   timestamp,
   sources: datasetIds.length,
   relatedDatasetIds: datasetIds,

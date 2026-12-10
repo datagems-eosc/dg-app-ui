@@ -196,7 +196,7 @@ describe("DatasetUpload Gateway failure message", () => {
     expect(await screen.findByText("Upload failed")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "The service is temporarily unavailable. Please try again. Reference: 50c7a41b",
+        "The service is temporarily unavailable. Reference: 50c7a41b-757f-440d-a4e8-eef5be144cb2",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/^Retry the upload/)).not.toBeInTheDocument();
@@ -213,9 +213,7 @@ describe("DatasetUpload Gateway failure message", () => {
 
     expect(await screen.findByText("Upload failed")).toBeInTheDocument();
     expect(
-      screen.getByText(
-        "The service is temporarily unavailable. Please try again.",
-      ),
+      screen.getByText("The service is temporarily unavailable."),
     ).toBeInTheDocument();
     expect(container.textContent).not.toMatch(/Reference:/);
   });

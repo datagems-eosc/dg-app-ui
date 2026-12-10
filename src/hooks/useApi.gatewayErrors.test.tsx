@@ -80,14 +80,15 @@ describe("useApi Gateway error messages", () => {
     );
     expect(fetch).not.toHaveBeenCalled();
   });
-  it("shows the rephrase copy for an unanswerable in-data question", async () => {
+  it("shows the generic copy and whole reference for an in-data failure without a message", async () => {
     stubFetch(async () => upstreamFailure(422));
     const { result } = renderHook(() => useApi());
 
     const failure = result.current.searchInDataExplore({ question: "qwzx" });
 
-    await expect(failure).rejects.toThrow(
-      "This question can't be answered from the selected data. Try rephrasing it. Reference: 50c7a41b",
+    await expect(failure).rejects.toHaveProperty(
+      "message",
+      "Something went wrong. Reference: 50c7a41b-757f-440d-a4e8-eef5be144cb2",
     );
   });
 
@@ -107,8 +108,9 @@ describe("useApi Gateway error messages", () => {
 
     const failure = result.current.searchInDataExplore({ question: "qwzx" });
 
-    await expect(failure).rejects.toThrow(
-      `${QUESTION_UNANSWERABLE} Reference: 50c7a41b`,
+    await expect(failure).rejects.toHaveProperty(
+      "message",
+      QUESTION_UNANSWERABLE,
     );
     expect(logApiError).toHaveBeenCalledWith(
       expect.any(String),
@@ -136,8 +138,9 @@ describe("useApi Gateway error messages", () => {
 
     await expect(
       result.current.searchInDataExplore({ question: "qwzx vbnm plok" }),
-    ).rejects.toThrow(
-      "The question cannot be answered from this dataset. Reference: 50c7a41b",
+    ).rejects.toHaveProperty(
+      "message",
+      "The question cannot be answered from this dataset.",
     );
   });
 
@@ -151,7 +154,7 @@ describe("useApi Gateway error messages", () => {
 
     expect(error).toBeInstanceOf(Error);
     expect((error as Error).message).toBe(
-      "The service is temporarily unavailable. Please try again. Reference: 50c7a41b",
+      "The service is temporarily unavailable. Reference: 50c7a41b-757f-440d-a4e8-eef5be144cb2",
     );
   });
 
@@ -166,7 +169,7 @@ describe("useApi Gateway error messages", () => {
     const { result } = renderHook(() => useApi());
 
     await expect(result.current.createUserCollection("Rain")).rejects.toThrow(
-      /^Something went wrong\. Please try again\.$/,
+      /^Something went wrong\.$/,
     );
   });
 
@@ -178,9 +181,7 @@ describe("useApi Gateway error messages", () => {
 
     await expect(
       result.current.searchInDataExplore({ question: "rain" }),
-    ).rejects.toThrow(
-      /^The service is temporarily unavailable\. Please try again\.$/,
-    );
+    ).rejects.toThrow(/^The service is temporarily unavailable\.$/);
   });
 
   it("shows the unavailable copy on a timeout and logs which request failed", async () => {
@@ -191,9 +192,7 @@ describe("useApi Gateway error messages", () => {
 
     await expect(
       result.current.searchInDataExplore({ question: "rain" }),
-    ).rejects.toThrow(
-      /^The service is temporarily unavailable\. Please try again\.$/,
-    );
+    ).rejects.toThrow(/^The service is temporarily unavailable\.$/);
     expect(logApiError).toHaveBeenCalledWith(
       "request",
       expect.anything(),
@@ -262,8 +261,11 @@ describe("useApi Gateway error messages", () => {
       });
       const { result } = renderHook(() => useApi());
 
-      await expect(result.current.uploadDatasetFiles([file()])).rejects.toThrow(
-        "The service is temporarily unavailable. Please try again. Reference: 50c7a41b",
+      await expect(
+        result.current.uploadDatasetFiles([file()]),
+      ).rejects.toHaveProperty(
+        "message",
+        "The service is temporarily unavailable. Reference: 50c7a41b-757f-440d-a4e8-eef5be144cb2",
       );
     });
 
@@ -272,7 +274,7 @@ describe("useApi Gateway error messages", () => {
       const { result } = renderHook(() => useApi());
 
       await expect(result.current.uploadDatasetFiles([file()])).rejects.toThrow(
-        /^The service is temporarily unavailable\. Please try again\.$/,
+        /^The service is temporarily unavailable\.$/,
       );
     });
   });
@@ -497,8 +499,9 @@ describe("dataset onboarding location retry", () => {
     );
     vi.stubGlobal("fetch", fetch);
 
-    await expect(onboard()).rejects.toThrow(
-      `The request is not valid. Reference: ${CORRELATION_ID.slice(0, 8)}`,
+    await expect(onboard()).rejects.toHaveProperty(
+      "message",
+      "The request is not valid.",
     );
     expect(fetch).toHaveBeenCalledTimes(1);
   });

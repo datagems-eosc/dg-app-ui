@@ -46,9 +46,9 @@ describe("gatewayErrorFromResponse", () => {
       );
 
       expect(error).toBeInstanceOf(GatewayError);
-      expect(error.kind).toBe(GatewayErrorKind.Unanswerable);
+      expect(error.kind).toBe(GatewayErrorKind.Generic);
       expect(error.message).toBe(
-        "The question cannot be answered from this dataset. Reference: 50c7a41b",
+        "The question cannot be answered from this dataset.",
       );
       expect(error.message).not.toContain("underpinning service");
     },
@@ -64,14 +64,17 @@ describe("gatewayErrorFromResponse", () => {
       "400 with a payload without messages",
       upstreamFailure(400, undefined, JSON.stringify({ code: 102 })),
     ],
-  ])("uses the rephrase copy for an unanswerable question (%s)", (_, body) => {
-    const error = gatewayErrorFromResponse(424, body);
+  ])(
+    "uses the generic copy when the service gave no readable message (%s)",
+    (_, body) => {
+      const error = gatewayErrorFromResponse(424, body);
 
-    expect(error.kind).toBe(GatewayErrorKind.Unanswerable);
-    expect(error.message).toBe(
-      "This question can't be answered from the selected data. Try rephrasing it. Reference: 50c7a41b",
-    );
-  });
+      expect(error.kind).toBe(GatewayErrorKind.Generic);
+      expect(error.message).toBe(
+        "Something went wrong. Reference: 50c7a41b-757f-440d-a4e8-eef5be144cb2",
+      );
+    },
+  );
 
   it.each([
     ["an upstream 500", 424, upstreamFailure(500)],
@@ -95,7 +98,7 @@ describe("gatewayErrorFromResponse", () => {
 
     expect(error.kind).toBe(GatewayErrorKind.Unavailable);
     expect(error.message).toBe(
-      "The service is temporarily unavailable. Please try again. Reference: 50c7a41b",
+      "The service is temporarily unavailable. Reference: 50c7a41b-757f-440d-a4e8-eef5be144cb2",
     );
   });
 
@@ -119,7 +122,7 @@ describe("gatewayErrorFromResponse", () => {
 
     expect(error.kind).toBe(GatewayErrorKind.Generic);
     expect(error.message).toBe(
-      "Something went wrong. Please try again. Reference: 50c7a41b",
+      "Something went wrong. Reference: 50c7a41b-757f-440d-a4e8-eef5be144cb2",
     );
     expect(error.message).not.toContain("validation error");
     expect(error.message).not.toContain("cannot be answered");
@@ -133,7 +136,7 @@ describe("gatewayErrorFromResponse", () => {
     const error = gatewayErrorFromResponse(status, body);
 
     expect(error.kind).toBe(GatewayErrorKind.Generic);
-    expect(error.message).toBe("Something went wrong. Please try again.");
+    expect(error.message).toBe("Something went wrong.");
   });
 
   it("keeps the classification details for logging", () => {
@@ -159,9 +162,7 @@ describe("gatewayErrorFromNetworkFailure", () => {
     expect(error).toBeInstanceOf(GatewayError);
     expect(error.kind).toBe(GatewayErrorKind.Unavailable);
     expect(error.details.status).toBeNull();
-    expect(error.message).toBe(
-      "The service is temporarily unavailable. Please try again.",
-    );
+    expect(error.message).toBe("The service is temporarily unavailable.");
   });
 });
 
@@ -172,7 +173,7 @@ describe("gatewayMessage", () => {
         gatewayErrorFromResponse(424, upstreamFailure(503, "DataManagement")),
       ),
     ).toBe(
-      "The service is temporarily unavailable. Please try again. Reference: 50c7a41b",
+      "The service is temporarily unavailable. Reference: 50c7a41b-757f-440d-a4e8-eef5be144cb2",
     );
   });
 
@@ -184,7 +185,7 @@ describe("gatewayMessage", () => {
 });
 
 describe("gatewayErrorFromResponse with the common error format", () => {
-  it("shows the Gateway's user message with the top-level reference", () => {
+  it("shows the Gateway's user message without a reference", () => {
     const error = gatewayErrorFromResponse(
       404,
       commonErrorBody({
@@ -196,7 +197,7 @@ describe("gatewayErrorFromResponse with the common error format", () => {
 
     expect(error).toBeInstanceOf(GatewayError);
     expect(error.message).toBe(
-      "Item 00000000-0000-4000-8000-000000000000 of type Dataset not found Reference: 50c7a41b",
+      "Item 00000000-0000-4000-8000-000000000000 of type Dataset not found",
     );
   });
 
@@ -206,7 +207,7 @@ describe("gatewayErrorFromResponse with the common error format", () => {
       commonErrorBody({ causes: [serviceCause()] }),
     );
 
-    expect(error.message).toBe(`${QUESTION_UNANSWERABLE} Reference: 50c7a41b`);
+    expect(error.message).toBe(QUESTION_UNANSWERABLE);
     expect(error.message).not.toContain("in-dataset-discovery");
   });
 
@@ -221,9 +222,7 @@ describe("gatewayErrorFromResponse with the common error format", () => {
       }),
     );
 
-    expect(error.message).toBe(
-      "The dataset is still being profiled. Reference: 50c7a41b",
-    );
+    expect(error.message).toBe("The dataset is still being profiled.");
   });
 
   it("shows a user cause that comes before a system cause", () => {
@@ -240,7 +239,7 @@ describe("gatewayErrorFromResponse with the common error format", () => {
       }),
     );
 
-    expect(error.message).toBe(`${QUESTION_UNANSWERABLE} Reference: 50c7a41b`);
+    expect(error.message).toBe(QUESTION_UNANSWERABLE);
   });
 
   it("skips a user cause without a readable message", () => {
@@ -251,9 +250,7 @@ describe("gatewayErrorFromResponse with the common error format", () => {
       }),
     );
 
-    expect(error.message).toBe(
-      `${GATEWAY_UPSTREAM_FAILED} Reference: 50c7a41b`,
-    );
+    expect(error.message).toBe(GATEWAY_UPSTREAM_FAILED);
   });
 
   it("shows the Gateway's message for a service outside the format", () => {
@@ -262,9 +259,7 @@ describe("gatewayErrorFromResponse with the common error format", () => {
       commonErrorBody({ causes: [upstreamErrorCause(503)] }),
     );
 
-    expect(error.message).toBe(
-      `${GATEWAY_UPSTREAM_FAILED} Reference: 50c7a41b`,
-    );
+    expect(error.message).toBe(GATEWAY_UPSTREAM_FAILED);
     expect(error.message).not.toContain("InDataExploration");
   });
 
@@ -282,7 +277,7 @@ describe("gatewayErrorFromResponse with the common error format", () => {
       }),
     );
 
-    expect(error.message).toBe("The request is not valid. Reference: 50c7a41b");
+    expect(error.message).toBe("The request is not valid.");
     expect(error.message).not.toContain("paging");
   });
 
@@ -295,19 +290,19 @@ describe("gatewayErrorFromResponse with the common error format", () => {
         visibility: "system",
         message: "an unexpected system error occured",
       },
-      "The service is temporarily unavailable. Please try again. Reference: 50c7a41b",
+      "The service is temporarily unavailable. Reference: 50c7a41b-757f-440d-a4e8-eef5be144cb2",
     ],
     [
       "a message without visibility",
       400,
       { visibility: undefined, message: "NullReferenceException at Foo.Bar()" },
-      "Something went wrong. Please try again. Reference: 50c7a41b",
+      "Something went wrong. Reference: 50c7a41b-757f-440d-a4e8-eef5be144cb2",
     ],
     [
       "an unknown visibility",
       400,
       { visibility: "internal", message: "stack trace" },
-      "Something went wrong. Please try again. Reference: 50c7a41b",
+      "Something went wrong. Reference: 50c7a41b-757f-440d-a4e8-eef5be144cb2",
     ],
   ])("shows fixed copy for %s", (_, status, fields, expected) => {
     const error = gatewayErrorFromResponse(status, commonErrorBody(fields));
@@ -366,25 +361,33 @@ describe("gatewayErrorFromResponse with the common error format", () => {
     expect(error.message).not.toContain("DataManagement");
   });
 
-  it("takes the reference from the top level, not from a cause", () => {
+  it("adds the whole top-level correlation ID to fixed copy, not a cause's", () => {
     const error = gatewayErrorFromResponse(
       424,
       commonErrorBody({
+        visibility: "system",
         correlationId: "4f0c2a9e-1111-2222-3333-444455556666",
-        causes: [serviceCause({ correlationId: "aaaaaaaa-0000" })],
+        causes: [
+          {
+            ...upstreamErrorCause(503),
+            correlationId: "aaaaaaaa-0000-0000-0000-000000000000",
+          },
+        ],
       }),
     );
 
-    expect(error.message).toBe(`${QUESTION_UNANSWERABLE} Reference: 4f0c2a9e`);
+    expect(error.message).toBe(
+      "The service is temporarily unavailable. Reference: 4f0c2a9e-1111-2222-3333-444455556666",
+    );
   });
 
-  it("shows no reference without a top-level correlation ID", () => {
+  it("shows fixed copy without a reference when there is no top-level correlation ID", () => {
     const error = gatewayErrorFromResponse(
-      424,
-      commonErrorBody({ correlationId: undefined, causes: [serviceCause()] }),
+      400,
+      commonErrorBody({ visibility: "system", correlationId: undefined }),
     );
 
-    expect(error.message).toBe(QUESTION_UNANSWERABLE);
+    expect(error.message).toBe("Something went wrong.");
   });
 
   it("keeps only the details support needs, from the original cause", () => {
@@ -417,7 +420,7 @@ describe("gatewayErrorFromResponse with the common error format", () => {
       }),
     );
 
-    expect(error.message).toBe("No such dataset. Reference: 50c7a41b");
+    expect(error.message).toBe("No such dataset.");
   });
 
   it.each([
@@ -441,8 +444,8 @@ describe("gatewayErrorFromResponse with the common error format", () => {
     expect(error.kind).toBe(kind);
     expect(error.message).toBe(
       kind === GatewayErrorKind.Unavailable
-        ? "The service is temporarily unavailable. Please try again."
-        : "Something went wrong. Please try again.",
+        ? "The service is temporarily unavailable."
+        : "Something went wrong.",
     );
   });
 });

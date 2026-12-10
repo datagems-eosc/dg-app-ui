@@ -1,6 +1,6 @@
 # Error messages
 
-When a request to the DataGEMS Gateway fails, the UI shows one short message the user can act on, followed by a support reference. It never shows the raw response, a stack trace, an internal service name or other technical detail. The details stay in the browser logs for support.
+When a request to the DataGEMS Gateway fails, the UI shows one short message. It adds no advice such as "try again" or "rephrase", and it never shows the raw response, a stack trace, an internal service name or other technical detail. The details stay in the browser logs for support.
 
 ## Which message is shown
 
@@ -23,17 +23,17 @@ The Gateway returns errors in the common error format specified for all DataGEMS
 
 1. the **last** entry in `causes` with `visibility: "user"` and a message;
 2. otherwise the top-level `message`, when the top level has `visibility: "user"`;
-3. otherwise fixed copy: "The service is temporarily unavailable. Please try again." for a server or upstream failure (HTTP 5xx, or a 424 whose original cause is a `system` error, a 5xx or no answer at all), and "Something went wrong. Please try again." for anything else.
+3. otherwise fixed copy: "The service is temporarily unavailable." for a server or upstream failure (HTTP 5xx, or a 424 whose original cause is a `system` error, a 5xx or no answer at all), and "Something went wrong." for anything else.
 
 A missing or unknown `visibility` counts as `system`. Messages marked `system`, the `context` object (for example field-level validation errors) and the `source`, `code` and `statusCode` of a cause are never shown. Messages are rendered as plain text.
 
-In the example above the user sees "The question cannot be answered from this dataset. Reference: 4f0c2a9e".
+In the example above the user sees "The question cannot be answered from this dataset."
 
 Some screens keep their own copy for specific cases: Smart search on the Datasets page, the dataset page's "not found" and "no access" states, permission management and Home intent routing.
 
 ## Support reference
 
-When the body has a top-level `correlationId`, the message ends with `Reference:` and its first 8 characters. Users can quote it when reporting a problem; the full ID is in the browser log next to the HTTP status, the Gateway code and the original cause's service and status. The `correlationId` of a cause is not used.
+Fixed copy (rule 3) is shown for errors marked `system`, so users can report them: when the body has a top-level `correlationId`, the copy ends with `Reference:` and the whole ID, for example "Something went wrong. Reference: 4f0c2a9e-1111-2222-3333-444455556666". Messages written for users (rules 1 and 2) show no reference. The browser log keeps the ID next to the HTTP status, the Gateway code and the original cause's service and status. The `correlationId` of a cause is not used. Smart search shows its own message for any failure and adds the reference the same way.
 
 ## Responses without a readable body
 
@@ -41,7 +41,7 @@ Some errors arrive with an empty or non-JSON body, for example a 401 or 404 the 
 
 ## Earlier Gateway format
 
-Gateway versions before v2.0.0 return `message` as an object (`source`, `statusCode`, `correlationId`, `payload`) instead of a string. Until every environment runs v2.0.0 or later, the UI still reads that format with its earlier rules: an unanswerable question from in-dataset discovery (upstream 400 or 422) shows the service's message from the payload or "This question can't be answered from the selected data. Try rephrasing it." (always the latter on the Language question page), an upstream 5xx or unreachable service shows the unavailable copy, and anything else the generic copy.
+Gateway versions before v2.0.0 return `message` as an object (`source`, `statusCode`, `correlationId`, `payload`) instead of a string. Until every environment runs v2.0.0 or later, the UI still reads that format: a failure from in-dataset discovery (upstream 400 or 422) shows the service's own message from the payload, an upstream 5xx or unreachable service shows the unavailable copy, and anything else the generic copy. The copy carries the reference as above; the service's message does not.
 
 ## No access versus an expired session
 
@@ -53,7 +53,7 @@ When onboarding is rejected with a validation error that names the `DataLocation
 
 ## Where the code lives
 
-- `src/lib/gatewayError.ts`: reads both formats, chooses the message and the kind, adds the reference and logs the details.
+- `src/lib/gatewayError.ts`: reads both formats, chooses the message and the kind, adds the reference to fixed copy and logs the details.
 - `src/hooks/useApi.ts`: every Gateway call turns a failed response into that error; onboarding's location retry.
 - `src/lib/utils.ts` (`fetchWithAuth`): the 401 handling, including the no-access case.
 - `src/lib/apiErrors.ts`: the fixed copy.

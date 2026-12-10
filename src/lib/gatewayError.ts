@@ -13,16 +13,17 @@
  * (`message.statusCode`, null when it was unreachable), a `correlationId`, and
  * — only when the upstream answered 400 — the upstream body in
  * `message.payload`. That `error` text means nothing to a user, so it is never
- * shown: the failure is classified and the message is the copy for its kind.
+ * shown: the message is the in-data service's own payload text, else the copy
+ * for its kind.
  *
- * Either way the message ends with a short reference for support.
+ * Only the copy carries a reference, the whole `correlationId`; messages
+ * written for users are shown as they are.
  */
 
 import { ApiErrorMessage } from "./apiErrors";
 import { logApiError } from "./logger";
 
 export enum GatewayErrorKind {
-  Unanswerable = "unanswerable",
   Unavailable = "unavailable",
   Generic = "generic",
 }
@@ -111,7 +112,6 @@ const readServiceMessage = (payload: unknown): string | null => {
 };
 
 const COPY: Record<GatewayErrorKind, ApiErrorMessage> = {
-  [GatewayErrorKind.Unanswerable]: ApiErrorMessage.GATEWAY_UNANSWERABLE,
   [GatewayErrorKind.Unavailable]: ApiErrorMessage.GATEWAY_UNAVAILABLE,
   [GatewayErrorKind.Generic]: ApiErrorMessage.GATEWAY_GENERIC,
 };
@@ -119,15 +119,8 @@ const COPY: Record<GatewayErrorKind, ApiErrorMessage> = {
 /** First matching rule wins (spec: gateway-error-messages). */
 const classify = (
   status: number,
-  source: string | null,
   upstreamStatus: number | null,
 ): GatewayErrorKind => {
-  if (
-    source === IN_DATA_EXPLORATION &&
-    (upstreamStatus === 400 || upstreamStatus === 422)
-  ) {
-    return GatewayErrorKind.Unanswerable;
-  }
   if (
     (upstreamStatus !== null && upstreamStatus >= 500) ||
     (status === 424 && upstreamStatus === null) ||
@@ -141,12 +134,11 @@ const classify = (
 export const withReference = (
   text: string,
   correlationId: string | null,
-): string =>
-  correlationId ? `${text} Reference: ${correlationId.slice(0, 8)}` : text;
+): string => (correlationId ? `${text} Reference: ${correlationId}` : text);
 
 /**
- * The text a classified Gateway failure may show the user (its copy and
- * reference); `undefined` for any other error, whose own text is never shown.
+ * The text a classified Gateway failure may show the user; `undefined` for
+ * any other error, whose own text is never shown.
  */
 export const gatewayMessage = (err: unknown): string | undefined =>
   err instanceof GatewayError ? err.message : undefined;
@@ -160,9 +152,8 @@ const userMessage = (entry: Record<string, unknown> | null): string | null =>
   entry?.visibility === "user" ? asString(entry.message) : null;
 
 /**
- * Kinds for the common format. Never Unanswerable: there the service marks
- * its own text for users, so no screen replaces it with rephrase copy.
- * `original` is the last cause; `statusCode` -1 means it did not answer.
+ * Kinds for the common format. `original` is the last cause; `statusCode` -1
+ * means it did not answer.
  */
 const classifyCommon = (
   status: number,
@@ -201,16 +192,19 @@ const fromCommonBody = (
   const causeText = causes
     .map(userMessage)
     .findLast((text): text is string => text !== null);
-  const text = causeText ?? userMessage(body) ?? COPY[kind];
+  const shownUserText = causeText ?? userMessage(body);
 
-  return new GatewayError(withReference(text, correlationId), {
-    kind,
-    status,
-    code: asNumber(body.code),
-    source: asString(original?.source),
-    upstreamStatus: asNumber(original?.statusCode),
-    correlationId,
-  });
+  return new GatewayError(
+    shownUserText ?? withReference(COPY[kind], correlationId),
+    {
+      kind,
+      status,
+      code: asNumber(body.code),
+      source: asString(original?.source),
+      upstreamStatus: asNumber(original?.statusCode),
+      correlationId,
+    },
+  );
 };
 
 /**
@@ -231,20 +225,24 @@ export function gatewayErrorFromResponse(
   const upstreamStatus = asNumber(detail?.statusCode);
   const correlationId = asString(detail?.correlationId);
 
-  const kind = classify(status, source, upstreamStatus);
-  let text: string = COPY[kind];
-  if (kind === GatewayErrorKind.Unanswerable) {
-    text = readServiceMessage(detail?.payload) ?? text;
-  }
+  const kind = classify(status, upstreamStatus);
+  const serviceText =
+    source === IN_DATA_EXPLORATION &&
+    (upstreamStatus === 400 || upstreamStatus === 422)
+      ? readServiceMessage(detail?.payload)
+      : null;
 
-  return new GatewayError(withReference(text, correlationId), {
-    kind,
-    status,
-    code: asNumber(record?.code),
-    source,
-    upstreamStatus,
-    correlationId,
-  });
+  return new GatewayError(
+    serviceText ?? withReference(COPY[kind], correlationId),
+    {
+      kind,
+      status,
+      code: asNumber(record?.code),
+      source,
+      upstreamStatus,
+      correlationId,
+    },
+  );
 }
 
 /**

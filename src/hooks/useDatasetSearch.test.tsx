@@ -348,7 +348,7 @@ describe("useDatasetSearch", () => {
 
       await waitFor(() =>
         expect(result.current.error).toBe(
-          "The service is temporarily unavailable. Please try again. Reference: 50c7a41b",
+          "The service is temporarily unavailable. Reference: 50c7a41b-757f-440d-a4e8-eef5be144cb2",
         ),
       );
     });
@@ -390,7 +390,7 @@ describe("useDatasetSearch", () => {
 
       await waitFor(() =>
         expect(result.current.error).toBe(
-          `${ApiErrorMessage.SMART_SEARCH_FAILED} Reference: 50c7a41b`,
+          `${ApiErrorMessage.SMART_SEARCH_FAILED} Reference: 50c7a41b-757f-440d-a4e8-eef5be144cb2`,
         ),
       );
       expect(result.current.datasets).toEqual([]);
@@ -618,7 +618,7 @@ describe("useDatasetSearch", () => {
 
       await waitFor(() =>
         expect(result.current.error).toBe(
-          `${ApiErrorMessage.GATEWAY_UNAVAILABLE} Reference: 50c7a41b`,
+          `${ApiErrorMessage.GATEWAY_UNAVAILABLE} Reference: 50c7a41b-757f-440d-a4e8-eef5be144cb2`,
         ),
       );
       expect(api.queryDatasets).toHaveBeenCalledTimes(1);

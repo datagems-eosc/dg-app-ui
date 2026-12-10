@@ -37,7 +37,7 @@ describe("LanguageQuestionPage failed analysis", () => {
     vi.clearAllMocks();
   });
 
-  it("shows the rephrase message, not the service's technical text", async () => {
+  it("shows the service's own message with no suggestion", async () => {
     const payload = JSON.stringify({
       code: 102,
       error: "validation error",
@@ -54,11 +54,9 @@ describe("LanguageQuestionPage failed analysis", () => {
     askAndStart();
 
     expect(
-      await screen.findByText(
-        "This question can't be answered from the selected data. Try rephrasing it. Reference: 50c7a41b",
-      ),
+      await screen.findByText("No valid RAG results were provided."),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/No valid RAG results/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Try rephrasing/)).not.toBeInTheDocument();
   });
 
   it("shows the service's user message in the common error format", async () => {
@@ -70,9 +68,7 @@ describe("LanguageQuestionPage failed analysis", () => {
     );
     askAndStart();
 
-    expect(
-      await screen.findByText(`${QUESTION_UNANSWERABLE} Reference: 50c7a41b`),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(QUESTION_UNANSWERABLE)).toBeInTheDocument();
     expect(screen.queryByText(/Try rephrasing it/)).not.toBeInTheDocument();
   });
 
@@ -84,7 +80,7 @@ describe("LanguageQuestionPage failed analysis", () => {
 
     expect(
       await screen.findByText(
-        "The service is temporarily unavailable. Please try again. Reference: 50c7a41b",
+        "The service is temporarily unavailable. Reference: 50c7a41b-757f-440d-a4e8-eef5be144cb2",
       ),
     ).toBeInTheDocument();
   });
@@ -95,9 +91,7 @@ describe("LanguageQuestionPage failed analysis", () => {
     );
     askAndStart();
 
-    expect(
-      await screen.findByText("Analysis failed. Please try again."),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("Analysis failed.")).toBeInTheDocument();
     expect(screen.queryByText(/Unexpected token/)).not.toBeInTheDocument();
   });
 
@@ -112,7 +106,7 @@ describe("LanguageQuestionPage failed analysis", () => {
     ).toBeInTheDocument();
   });
 
-  it("shows the unanswerable message and reference, not the Gateway text", async () => {
+  it("shows the generic copy and whole reference, not the Gateway text", async () => {
     api.getLinguisticFeatures.mockRejectedValue(
       gatewayErrorFromResponse(424, upstreamFailureBody(422)),
     );
@@ -120,7 +114,7 @@ describe("LanguageQuestionPage failed analysis", () => {
 
     expect(
       await screen.findByText(
-        "This question can't be answered from the selected data. Try rephrasing it. Reference: 50c7a41b",
+        "Something went wrong. Reference: 50c7a41b-757f-440d-a4e8-eef5be144cb2",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/underpinning service/)).not.toBeInTheDocument();
