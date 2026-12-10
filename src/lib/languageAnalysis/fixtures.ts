@@ -8,6 +8,7 @@
 export const DATASET_ID = "5f0c1d2e-0000-4000-8000-000000000001";
 export const PASSAGE_OBJECT_ID = "5f0c1d2e-0000-4000-8000-0000000000a1";
 export const CONVERSATION_ID = "5f0c1d2e-0000-4000-8000-0000000000c1";
+export const ENTRY_ID = "article_Danube";
 
 export const analysisPayload = {
   rag_output: {
@@ -18,7 +19,15 @@ export const analysisPayload = {
         dataset_id: DATASET_ID,
         object_id: PASSAGE_OBJECT_ID,
         similarity: 0.71,
-        metadata: { source: "chunk-1" },
+        metadata: {
+          id: ENTRY_ID,
+          title: "Danube",
+          year: "1911",
+          language: "en",
+          file_name: "danube.xml",
+          file_object_id: "5f0c1d2e-0000-4000-8000-0000000000f1",
+          original_filename: "danube-original.xml",
+        },
       },
       {
         content: "The old town of Vienna is a heritage site.",
@@ -127,5 +136,62 @@ export const unrecognizedEnvelope = {
 
 export const wrongTypeFeatures = {
   result: { rag_output: null, features: "Vienna lies on the Danube." },
+  conversationId: null,
+};
+
+export const joinedPayload = {
+  query_time: 0.9,
+  results: [
+    {
+      content: "Vienna lies on the Danube.",
+      dataset_id: DATASET_ID,
+      object_id: PASSAGE_OBJECT_ID,
+      similarity: 0.71,
+      metadata: analysisPayload.rag_output.results[0].metadata,
+      term_frequency: analysisPayload.features[0].term_frequency,
+      sentiment_profile: analysisPayload.features[0].sentiment_profile,
+      collocations: analysisPayload.features[0].collocations,
+    },
+    {
+      content: "The old town of Vienna is a heritage site.",
+      dataset_id: DATASET_ID,
+      object_id: "5f0c1d2e-0000-4000-8000-0000000000a2",
+      similarity: 0.88,
+      metadata: {},
+      term_frequency: analysisPayload.features[1].term_frequency,
+      sentiment_profile: analysisPayload.features[1].sentiment_profile,
+      collocations: analysisPayload.features[1].collocations,
+    },
+  ],
+};
+
+export const joinedEnveloped = {
+  result: joinedPayload,
+  conversationId: CONVERSATION_ID,
+};
+
+export const joinedWithoutFeatures = {
+  result: {
+    query_time: 0.3,
+    results: [
+      {
+        content: "Vienna lies on the Danube.",
+        dataset_id: DATASET_ID,
+        object_id: PASSAGE_OBJECT_ID,
+        similarity: 0.71,
+        metadata: {},
+      },
+      {
+        content: "The old town of Vienna is a heritage site.",
+        dataset_id: DATASET_ID,
+        object_id: "5f0c1d2e-0000-4000-8000-0000000000a2",
+        similarity: 0.88,
+        metadata: {},
+        term_frequency: null,
+        sentiment_profile: null,
+        collocations: null,
+      },
+    ],
+  },
   conversationId: null,
 };

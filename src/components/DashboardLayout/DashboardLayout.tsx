@@ -12,6 +12,7 @@ import type React from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useCollections } from "@/contexts/CollectionsContext";
 import { useApi } from "@/hooks/useApi";
+import { clearLanguageRun } from "@/lib/languageAnalysis/runStore";
 import { logError } from "@/lib/logger";
 import CollectionSettingsModal from "../CollectionSettingsModal";
 
@@ -156,6 +157,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
   }, [refreshAllCollections]);
 
   const handleLogout = () => {
+    clearLanguageRun();
     signOut({ callbackUrl: "/" });
   };
 

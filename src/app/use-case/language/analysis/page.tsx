@@ -16,6 +16,7 @@ import {
   type UnrecognizedDiagnostic,
 } from "@/lib/languageAnalysis/parse";
 import { logWarn } from "@/lib/logger";
+import { useLanguageRun } from "../LanguageRunProvider";
 
 interface AnalysisState extends AnalysisPanels {
   features: {
@@ -24,8 +25,6 @@ interface AnalysisState extends AnalysisPanels {
     collocations: boolean;
   };
 }
-
-const STORAGE_KEY = "language_analysis";
 
 const reportUnreadable = (diagnostic: UnrecognizedDiagnostic) => {
   // Schema keys, a count of other keys and the value type: never response text.
@@ -97,37 +96,28 @@ export default function LanguageAnalysisPage() {
   const [unreadable, setUnreadable] = useState(false);
   const [query, setQuery] = useState("");
 
+  const { status, run } = useLanguageRun();
+
   useEffect(() => {
-    const stored = sessionStorage.getItem(STORAGE_KEY);
-    if (!stored) return;
-    let parsed: {
-      query?: string;
-      features?: AnalysisState["features"];
-      result?: unknown;
-    };
-    try {
-      parsed = JSON.parse(stored);
-    } catch {
-      reportUnreadable(INVALID_JSON_DIAGNOSTIC);
-      setUnreadable(true);
+    if (status !== "run" || !run) {
+      setState(null);
+      setQuery("");
+      setUnreadable(status === "unreadable");
+      if (status === "none") router.replace("/use-case/language/question");
+      if (status === "unreadable") reportUnreadable(INVALID_JSON_DIAGNOSTIC);
       return;
     }
-    setQuery(typeof parsed?.query === "string" ? parsed.query : "");
-    const outcome = parseLinguisticFeatures(parsed?.result);
+    setQuery(run.query);
+    const outcome = parseLinguisticFeatures(run.result);
     if (outcome.kind === "unrecognized") {
       reportUnreadable(outcome.diagnostic);
+      setState(null);
       setUnreadable(true);
       return;
     }
-    setState({
-      features: parsed.features ?? {
-        termFrequency: true,
-        sentimentProfile: true,
-        collocations: true,
-      },
-      ...toAnalysisPanels(outcome.result),
-    });
-  }, []);
+    setUnreadable(false);
+    setState({ features: run.features, ...toAnalysisPanels(outcome.result) });
+  }, [status, run]);
 
   const showTermFreq = state?.features.termFrequency ?? true;
   const showSentiment = state?.features.sentimentProfile ?? true;

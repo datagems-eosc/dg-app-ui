@@ -1,0 +1,41 @@
+import { render } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const signOut = vi.hoisted(() => vi.fn());
+vi.mock("next-auth/react", () => ({ signOut }));
+
+import LogoutPage from "./page";
+
+describe("LogoutPage", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    sessionStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("removes the stored Language run before signing out", () => {
+    sessionStorage.setItem("language_analysis", "{}");
+    let storedAtSignOut: string | null = "not called";
+    signOut.mockImplementation(() => {
+      storedAtSignOut = sessionStorage.getItem("language_analysis");
+    });
+
+    render(<LogoutPage />);
+
+    expect(signOut).toHaveBeenCalledTimes(1);
+    expect(storedAtSignOut).toBeNull();
+  });
+
+  it("still signs out when storage is blocked", () => {
+    vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
+      throw new Error("SecurityError");
+    });
+
+    render(<LogoutPage />);
+
+    expect(signOut).toHaveBeenCalledTimes(1);
+  });
+});

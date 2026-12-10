@@ -2,10 +2,12 @@
 
 import { signOut } from "next-auth/react";
 import { useEffect } from "react";
+import { clearLanguageRun } from "@/lib/languageAnalysis/runStore";
 import { getNavigationUrl } from "@/lib/utils";
 
 export default function LogoutPage() {
   useEffect(() => {
+    clearLanguageRun();
     signOut({ callbackUrl: getNavigationUrl("/") });
   }, []);
 

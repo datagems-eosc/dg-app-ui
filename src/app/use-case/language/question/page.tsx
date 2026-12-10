@@ -2,7 +2,7 @@
 
 import { ArrowLeft, ArrowRight, ArrowUpRight } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import DGIcon from "@/components/ui/chat/DGIcon";
 import { useFeatureFlags } from "@/contexts/FeatureFlagsContext";
 import { useApi } from "@/hooks/useApi";
@@ -12,6 +12,7 @@ import {
   GatewayErrorKind,
   withReference,
 } from "@/lib/gatewayError";
+import { useLanguageRun } from "../LanguageRunProvider";
 
 /**
  * The analysis service's own text for an unanswerable question is technical
@@ -58,19 +59,30 @@ function Toggle({
 export default function LanguageQuestionPage() {
   const router = useRouter();
   const api = useApi();
+  const { running, startRun, finishRun, failRun } = useLanguageRun();
   const { flags, datasetIds } = useFeatureFlags();
 
   const pinnedDatasetId =
     flags.pinnedDatasetLanguage && datasetIds.pinnedDatasetLanguage
       ? datasetIds.pinnedDatasetLanguage
       : null;
+  const [movingToAnalysis, setMovingToAnalysis] = useState(false);
+  const onPage = useRef(true);
+  const isSubmitting = running || movingToAnalysis;
+
+  useEffect(() => {
+    onPage.current = true;
+    return () => {
+      onPage.current = false;
+    };
+  }, []);
+
   const [question, setQuestion] = useState("");
   const [submittedQuestion, setSubmittedQuestion] = useState("");
   const [phase, setPhase] = useState<"input" | "analysis">("input");
   const [termFrequency, setTermFrequency] = useState(true);
   const [sentimentProfile, setSentimentProfile] = useState(true);
   const [collocations, setCollocations] = useState(true);
-  const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   const handleSubmit = () => {
@@ -105,8 +117,8 @@ export default function LanguageQuestionPage() {
   };
 
   const handleStartAnalysis = async () => {
-    setIsSubmitting(true);
     setSubmitError(null);
+    const ticket = startRun();
     try {
       const datasetIds = pinnedDatasetId
         ? [pinnedDatasetId]
@@ -115,18 +127,20 @@ export default function LanguageQuestionPage() {
         DatasetIds: datasetIds,
         Query: submittedQuestion,
       });
-      sessionStorage.setItem(
-        "language_analysis",
-        JSON.stringify({
-          query: submittedQuestion,
-          features: { termFrequency, sentimentProfile, collocations },
-          result,
-        }),
-      );
-      router.push("/use-case/language/analysis");
+      const saved = finishRun(ticket, {
+        query: submittedQuestion,
+        features: { termFrequency, sentimentProfile, collocations },
+        result,
+      });
+      if (!saved) {
+        setSubmitError(ApiErrorMessage.ANALYSIS_FAILED);
+      } else if (onPage.current) {
+        setMovingToAnalysis(true);
+        router.push("/use-case/language/analysis");
+      }
     } catch (err) {
+      failRun(ticket);
       setSubmitError(analysisErrorMessage(err));
-      setIsSubmitting(false);
     }
   };
 

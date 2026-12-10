@@ -4,8 +4,11 @@ import {
   bareWithData,
   envelopedEmpty,
   envelopedWithData,
+  joinedEnveloped,
   unrecognizedEnvelope,
 } from "@/lib/languageAnalysis/fixtures";
+import { saveRun } from "@/lib/languageAnalysis/runStore";
+import { LanguageRunProvider } from "../LanguageRunProvider";
 import LanguageAnalysisPage from "./page";
 
 /**
@@ -14,9 +17,20 @@ import LanguageAnalysisPage from "./page";
  * Gateway-shaped fixtures from `src/lib/languageAnalysis/fixtures.ts`.
  */
 
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), back: vi.fn() }),
+const router = vi.hoisted(() => ({
+  push: vi.fn(),
+  back: vi.fn(),
+  replace: vi.fn(),
 }));
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
+
+const session = vi.hoisted(() => ({
+  current: {
+    status: "authenticated",
+    data: { user: { id: "user-a" } } as { user: { id: string } } | null,
+  },
+}));
+vi.mock("next-auth/react", () => ({ useSession: () => session.current }));
 
 const mockLogWarn = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/logger", async (importOriginal) => ({
@@ -26,24 +40,33 @@ vi.mock("@/lib/logger", async (importOriginal) => ({
 
 const EMPTY_MESSAGE = "No results for this feature.";
 
-const store = (result: unknown) =>
-  sessionStorage.setItem(
-    "language_analysis",
-    JSON.stringify({
-      query: "Vienna",
-      features: {
-        termFrequency: true,
-        sentimentProfile: true,
-        collocations: true,
-      },
-      result,
-    }),
+const store = (result: unknown, principalId = "user-a") =>
+  saveRun(sessionStorage, principalId, {
+    query: "Vienna",
+    features: {
+      termFrequency: true,
+      sentimentProfile: true,
+      collocations: true,
+    },
+    result,
+  });
+
+const renderPage = () =>
+  render(
+    <LanguageRunProvider>
+      <LanguageAnalysisPage />
+    </LanguageRunProvider>,
   );
 
 describe("LanguageAnalysisPage", () => {
   beforeEach(() => {
     sessionStorage.clear();
     mockLogWarn.mockClear();
+    router.replace.mockClear();
+    session.current = {
+      status: "authenticated",
+      data: { user: { id: "user-a" } },
+    };
   });
 
   afterEach(() => {
@@ -52,7 +75,7 @@ describe("LanguageAnalysisPage", () => {
 
   it("shows panel data for the enveloped Gateway response", async () => {
     store(envelopedWithData);
-    render(<LanguageAnalysisPage />);
+    renderPage();
 
     expect(await screen.findByText("vienna")).toBeInTheDocument();
     expect(screen.getByText("old town")).toBeInTheDocument();
@@ -63,7 +86,7 @@ describe("LanguageAnalysisPage", () => {
 
   it("renders a result stored before the fix", async () => {
     store(bareWithData);
-    render(<LanguageAnalysisPage />);
+    renderPage();
 
     expect(await screen.findByText("vienna")).toBeInTheDocument();
     expect(screen.queryByText(EMPTY_MESSAGE)).not.toBeInTheDocument();
@@ -71,7 +94,7 @@ describe("LanguageAnalysisPage", () => {
 
   it("shows placeholders, not an error, for a valid empty result", async () => {
     store(envelopedEmpty);
-    render(<LanguageAnalysisPage />);
+    renderPage();
 
     expect(await screen.findAllByText(EMPTY_MESSAGE)).toHaveLength(4);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -80,7 +103,7 @@ describe("LanguageAnalysisPage", () => {
   it("shows an error instead of placeholders for an unrecognized response", async () => {
     const warn = vi.spyOn(console, "warn");
     store(unrecognizedEnvelope);
-    render(<LanguageAnalysisPage />);
+    renderPage();
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "We could not read this analysis",
@@ -94,15 +117,82 @@ describe("LanguageAnalysisPage", () => {
 
   it("keeps the question in the header above the error", async () => {
     store(unrecognizedEnvelope);
-    render(<LanguageAnalysisPage />);
+    renderPage();
 
     await screen.findByRole("alert");
     expect(screen.getByText("Vienna")).toBeInTheDocument();
   });
 
+  it("shows panel data for a joined response", async () => {
+    store(joinedEnveloped);
+    renderPage();
+
+    expect(await screen.findByText("vienna")).toBeInTheDocument();
+    expect(screen.getByText("old town")).toBeInTheDocument();
+    expect(screen.queryByText(EMPTY_MESSAGE)).not.toBeInTheDocument();
+  });
+
+  it("lands on Question when the user has no stored run", async () => {
+    renderPage();
+
+    await vi.waitFor(() =>
+      expect(router.replace).toHaveBeenCalledWith(
+        "/use-case/language/question",
+      ),
+    );
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("lands on Question instead of showing another user's run", async () => {
+    store(envelopedWithData, "user-b");
+    renderPage();
+
+    await vi.waitFor(() =>
+      expect(router.replace).toHaveBeenCalledWith(
+        "/use-case/language/question",
+      ),
+    );
+    expect(screen.queryByText("vienna")).not.toBeInTheDocument();
+  });
+
+  it("hides the previous user's panels once the run is gone", async () => {
+    store(envelopedWithData);
+    const view = renderPage();
+    expect(await screen.findByText("vienna")).toBeInTheDocument();
+
+    session.current = {
+      status: "authenticated",
+      data: { user: { id: "user-b" } },
+    };
+    view.rerender(
+      <LanguageRunProvider>
+        <LanguageAnalysisPage />
+      </LanguageRunProvider>,
+    );
+
+    await vi.waitFor(() =>
+      expect(router.replace).toHaveBeenCalledWith(
+        "/use-case/language/question",
+      ),
+    );
+    expect(screen.queryByText("vienna")).not.toBeInTheDocument();
+    expect(screen.queryByText("Vienna")).not.toBeInTheDocument();
+  });
+
+  it("waits without redirecting while the session loads", async () => {
+    store(envelopedWithData);
+    session.current = { status: "loading", data: null };
+    renderPage();
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(screen.queryByText("vienna")).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("shows the error for a stored entry that is not valid JSON", async () => {
     sessionStorage.setItem("language_analysis", "{not json");
-    render(<LanguageAnalysisPage />);
+    renderPage();
 
     expect(await screen.findByRole("alert")).toBeInTheDocument();
     expect(mockLogWarn).toHaveBeenCalledTimes(1);

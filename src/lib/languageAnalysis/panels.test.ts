@@ -4,6 +4,8 @@ import {
   bareWithData,
   envelopedEmpty,
   envelopedWithData,
+  joinedEnveloped,
+  joinedWithoutFeatures,
   passagesWithoutFeatures,
 } from "./fixtures";
 import { toAnalysisPanels } from "./panels";
@@ -90,6 +92,32 @@ describe("toAnalysisPanels", () => {
     });
     expect(panels.sentimentData?.avgSentiment).toBeCloseTo(0.4);
     expect(panels.sentimentData?.confidence).toBeCloseTo(0.3);
+  });
+
+  it("aggregates a joined response exactly like the same features in the current shape", () => {
+    expect(panelsFor(joinedEnveloped)).toEqual(panelsFor(envelopedWithData));
+  });
+
+  it("lists joined passages without features and leaves the feature panels empty", () => {
+    const panels = panelsFor(joinedWithoutFeatures);
+
+    expect(panels.retrievedTexts).toHaveLength(2);
+    expect(panels.termFreqData).toEqual([]);
+    expect(panels.sentimentData).toBeNull();
+    expect(panels.collocationData).toEqual([]);
+  });
+
+  it("lists at most ten joined passages, most similar first", () => {
+    const results = Array.from({ length: 12 }, (_, index) => ({
+      content: `passage ${index}`,
+      similarity: index / 100,
+      metadata: {},
+    }));
+    const panels = panelsFor({ result: { results } });
+
+    expect(panels.retrievedTexts).toHaveLength(10);
+    expect(panels.retrievedTexts[0]).toEqual({ content: "passage 11" });
+    expect(panels.retrievedTexts[9]).toEqual({ content: "passage 2" });
   });
 
   it("leaves every panel empty for an empty result", () => {

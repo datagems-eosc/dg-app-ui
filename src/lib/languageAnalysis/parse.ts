@@ -39,20 +39,25 @@ export interface FeatureMetric {
   collocations?: Collocation[] | null;
 }
 
-/** One retrieved passage (`CorpusAnalysisResponse.Result`). */
-export interface RetrievedPassage {
+export interface Passage {
   content?: string;
-  dataset_id?: string;
-  object_id?: string;
+  datasetId?: string;
+  objectId?: string;
   similarity?: number;
-  metadata?: Record<string, unknown> | null;
+  entryId?: string;
+  title?: string;
+  year?: string;
+  language?: string;
+  fileName?: string;
+  features: FeatureMetric | null;
 }
 
 export interface LinguisticFeaturesResult {
   features: FeatureMetric[];
-  passages: RetrievedPassage[];
+  passages: Passage[];
   /** Returned by the Gateway; kept for later use, never displayed. */
   conversationId: string | null;
+  queryTime: number | null;
 }
 
 /**
@@ -71,9 +76,11 @@ export type LinguisticFeaturesOutcome =
   | { kind: "unrecognized"; diagnostic: UnrecognizedDiagnostic };
 
 /** `LanguagePilotResponse` fields. */
-const PAYLOAD_KEYS = ["features", "rag_output", "used_chunks"];
+const CURRENT_SHAPE_KEYS = ["features", "rag_output", "used_chunks"];
+const JOINED_KEYS = ["results", "query_time"];
+const ANALYSIS_KEYS = [...CURRENT_SHAPE_KEYS, ...JOINED_KEYS];
 /** `SearchResult` fields plus the bare payload fields. */
-const TOP_LEVEL_KEYS = ["result", "conversationId", ...PAYLOAD_KEYS];
+const TOP_LEVEL_KEYS = ["result", "conversationId", ...ANALYSIS_KEYS];
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -88,6 +95,35 @@ const recordsOrEmpty = (
 ): Record<string, unknown>[] | undefined => {
   if (isAbsent(value)) return [];
   return Array.isArray(value) && value.every(isRecord) ? value : undefined;
+};
+
+const finiteNumber = (value: unknown): number | undefined =>
+  typeof value === "number" && Number.isFinite(value) ? value : undefined;
+
+const stringOf = (value: unknown): string | undefined => {
+  if (typeof value === "string") return value;
+  const number = finiteNumber(value);
+  return number === undefined ? undefined : String(number);
+};
+
+const toPassage = (
+  raw: Record<string, unknown>,
+  features: FeatureMetric | null,
+): Passage => {
+  const metadata = isRecord(raw.metadata) ? raw.metadata : {};
+  return {
+    content: typeof raw.content === "string" ? raw.content : undefined,
+    datasetId: typeof raw.dataset_id === "string" ? raw.dataset_id : undefined,
+    objectId: typeof raw.object_id === "string" ? raw.object_id : undefined,
+    similarity: finiteNumber(raw.similarity),
+    entryId: stringOf(metadata.id),
+    title: stringOf(metadata.title),
+    year: stringOf(metadata.year),
+    language: stringOf(metadata.language),
+    fileName:
+      stringOf(metadata.file_name) ?? stringOf(metadata.original_filename),
+    features,
+  };
 };
 
 const valueTypeOf = (value: unknown): string => {
@@ -120,19 +156,19 @@ const diagnose = (raw: unknown): UnrecognizedDiagnostic => {
     }
   };
   collect(raw, TOP_LEVEL_KEYS, "");
-  if (isRecord(raw.result)) collect(raw.result, PAYLOAD_KEYS, "result.");
+  if (isRecord(raw.result)) collect(raw.result, ANALYSIS_KEYS, "result.");
   return { keys: keys.sort(), unknownKeyCount, valueType: "object" };
 };
 
 /**
  * A payload is recognized when it is empty or carries a `LanguagePilotResponse`
- * field. Empty counts because the Gateway omits null fields, so an analysis with
- * nothing in it arrives as `{}`; an object with only foreign keys is a different
- * contract and must not pass as "no results".
+ * or joined-shape field. Empty counts because the Gateway omits null fields, so
+ * an analysis with nothing in it arrives as `{}`; an object with only foreign
+ * keys is a different contract and must not pass as "no results".
  */
 const isAnalysisPayload = (value: Record<string, unknown>): boolean => {
   const keys = Object.keys(value);
-  return keys.length === 0 || keys.some((key) => PAYLOAD_KEYS.includes(key));
+  return keys.length === 0 || keys.some((key) => ANALYSIS_KEYS.includes(key));
 };
 
 /** The analysis payload: the envelope's `result`, or the bare object. */
@@ -141,6 +177,56 @@ const payloadOf = (
 ): Record<string, unknown> | undefined => {
   const payload = "result" in raw ? raw.result : raw;
   return isRecord(payload) && isAnalysisPayload(payload) ? payload : undefined;
+};
+
+type PassagesAndFeatures = Pick<
+  LinguisticFeaturesResult,
+  "passages" | "features"
+>;
+
+const readCurrentShape = (
+  payload: Record<string, unknown>,
+): PassagesAndFeatures | undefined => {
+  const ragOutput = payload.rag_output;
+  if (!isAbsent(ragOutput) && !isRecord(ragOutput)) return undefined;
+  const features = recordsOrEmpty(payload.features);
+  const passages = recordsOrEmpty(ragOutput?.results);
+  if (!features || !passages) return undefined;
+  return {
+    passages: passages.map((passage) => toPassage(passage, null)),
+    features: features as FeatureMetric[],
+  };
+};
+
+const featuresOf = (raw: Record<string, unknown>): FeatureMetric | null => {
+  const { term_frequency, sentiment_profile, collocations } = raw;
+  if ([term_frequency, sentiment_profile, collocations].every(isAbsent)) {
+    return null;
+  }
+  return {
+    dataset_id: raw.dataset_id,
+    object_id: raw.object_id,
+    similarity: raw.similarity,
+    term_frequency,
+    sentiment_profile,
+    collocations,
+  } as FeatureMetric;
+};
+
+const readJoinedShape = (
+  payload: Record<string, unknown>,
+): PassagesAndFeatures | undefined => {
+  const results = recordsOrEmpty(payload.results);
+  if (!results) return undefined;
+  const passages = results.map((result) =>
+    toPassage(result, featuresOf(result)),
+  );
+  return {
+    passages,
+    features: passages.flatMap((passage) =>
+      passage.features ? [passage.features] : [],
+    ),
+  };
 };
 
 export function parseLinguisticFeatures(
@@ -155,19 +241,18 @@ export function parseLinguisticFeatures(
   const payload = payloadOf(raw);
   if (!payload) return unrecognized();
 
-  const ragOutput = payload.rag_output;
-  if (!isAbsent(ragOutput) && !isRecord(ragOutput)) return unrecognized();
-  const features = recordsOrEmpty(payload.features);
-  const passages = recordsOrEmpty(ragOutput?.results);
-  if (!features || !passages) return unrecognized();
+  const read = isAbsent(payload.results)
+    ? readCurrentShape(payload)
+    : readJoinedShape(payload);
+  if (!read) return unrecognized();
 
   return {
     kind: "ok",
     result: {
-      features: features as FeatureMetric[],
-      passages: passages as RetrievedPassage[],
+      ...read,
       conversationId:
         typeof raw.conversationId === "string" ? raw.conversationId : null,
+      queryTime: finiteNumber(payload.query_time) ?? null,
     },
   };
 }

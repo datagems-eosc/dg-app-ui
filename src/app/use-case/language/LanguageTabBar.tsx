@@ -1,40 +1,77 @@
 "use client";
 
-import { ChartColumn, Database, House, MessageCircle } from "lucide-react";
+import {
+  ChartColumn,
+  Database,
+  House,
+  MessageCircle,
+  MessageSquareQuote,
+} from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useLanguageRun } from "./LanguageRunProvider";
+import { type LanguageTab, tabOffReason } from "./tabOffReason";
 
-const TABS = [
-  { label: "Home", href: "/use-case/language/home", Icon: House },
+const TABS: ReadonlyArray<{
+  id: LanguageTab;
+  label: string;
+  href: string;
+  Icon: typeof House;
+}> = [
+  { id: "home", label: "Home", href: "/use-case/language/home", Icon: House },
   {
+    id: "question",
     label: "Question",
     href: "/use-case/language/question",
     Icon: MessageCircle,
   },
-  { label: "Analysis", href: "/use-case/language/analysis", Icon: ChartColumn },
-  { label: "Datasets", href: "/use-case/language/datasets", Icon: Database },
-] as const;
+  {
+    id: "analysis",
+    label: "Analysis",
+    href: "/use-case/language/analysis",
+    Icon: ChartColumn,
+  },
+  {
+    id: "answer",
+    label: "Answer",
+    href: "/use-case/language/answer",
+    Icon: MessageSquareQuote,
+  },
+  {
+    id: "datasets",
+    label: "Datasets",
+    href: "/use-case/language/datasets",
+    Icon: Database,
+  },
+];
+
+const TAB_CLASS = "relative flex h-[55px] items-end justify-center shrink-0";
+
+const TONES = {
+  active: { icon: "text-[#2b7fff]", label: "text-[#314158]" },
+  off: { icon: "text-[#cad5e2]", label: "text-[#90a1b9]" },
+  idle: { icon: "text-[#5b708f]", label: "text-[#5b708f]" },
+} as const;
 
 export default function LanguageTabBar() {
   const pathname = usePathname();
+  const { status, running } = useLanguageRun();
   return (
-    <div className="bg-white border-b border-[#e2e8f0] flex h-14 items-start justify-center px-5 w-full shrink-0">
-      <div className="flex gap-4 items-center w-full max-w-[900px]">
-        {TABS.map(({ label, href, Icon }) => {
+    <nav
+      aria-label="Language"
+      className="bg-white border-b border-[#e2e8f0] flex h-14 items-start justify-center px-5 w-full shrink-0"
+    >
+      <div className="flex gap-4 items-center w-full max-w-[900px] min-w-0 overflow-x-auto">
+        {TABS.map(({ id, label, href, Icon }) => {
           const isActive = pathname === href;
-          return (
-            <Link
-              key={href}
-              href={href}
-              className="relative flex h-[55px] items-end justify-center"
-            >
+          const offReason = tabOffReason(id, { status, running });
+          const tone = TONES[isActive ? "active" : offReason ? "off" : "idle"];
+          const content = (
+            <>
               <div className="flex gap-1.5 items-center h-full justify-center px-2">
-                <Icon
-                  size={16}
-                  className={isActive ? "text-[#2b7fff]" : "text-[#5b708f]"}
-                />
+                <Icon size={16} className={tone.icon} />
                 <span
-                  className={`text-base font-medium leading-[1.5] whitespace-nowrap ${isActive ? "text-[#314158]" : "text-[#5b708f]"}`}
+                  className={`text-base font-medium leading-[1.5] whitespace-nowrap ${tone.label}`}
                 >
                   {label}
                 </span>
@@ -42,10 +79,34 @@ export default function LanguageTabBar() {
               {isActive && (
                 <div className="absolute bottom-0 left-0 right-0 h-[3px] bg-[#2b7fff] rounded-tl-sm rounded-tr-sm" />
               )}
+            </>
+          );
+          if (offReason) {
+            return (
+              <span
+                key={href}
+                role="link"
+                aria-disabled="true"
+                aria-current={isActive ? "page" : undefined}
+                title={offReason}
+                className={`${TAB_CLASS} cursor-not-allowed`}
+              >
+                {content}
+              </span>
+            );
+          }
+          return (
+            <Link
+              key={href}
+              href={href}
+              aria-current={isActive ? "page" : undefined}
+              className={TAB_CLASS}
+            >
+              {content}
             </Link>
           );
         })}
       </div>
-    </div>
+    </nav>
   );
 }
