@@ -141,11 +141,24 @@ describe("ErrorMessage", () => {
     ).toHaveFocus();
   });
 
-  it("closes the dialog on Escape", async () => {
+  it("closes the dialog on Escape and returns focus to the details button", async () => {
     render(<ErrorMessage error={CHAINED_ERROR} />);
 
     await openDetails();
     await userEvent.keyboard("{Escape}");
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Show error details" }),
+    ).toHaveFocus();
+  });
+
+  it("does not reopen the details by itself after an error without details replaced the open one", async () => {
+    const { rerender } = render(<ErrorMessage error={SYSTEM_ERROR} />);
+    await openDetails();
+
+    rerender(<ErrorMessage error={{ text: "No valid RAG results." }} />);
+    rerender(<ErrorMessage error={CHAINED_ERROR} />);
 
     expect(screen.queryByRole("dialog")).toBeNull();
   });

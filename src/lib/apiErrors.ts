@@ -21,3 +21,10 @@ export enum ApiErrorMessage {
   GATEWAY_UNAVAILABLE = "The service is temporarily unavailable.",
   GATEWAY_GENERIC = "Something went wrong.",
 }
+
+const UI_MESSAGES: ReadonlySet<string> = new Set(
+  Object.values(ApiErrorMessage),
+);
+
+export const uiMessageOr = (err: unknown, fallback: string): string =>
+  err instanceof Error && UI_MESSAGES.has(err.message) ? err.message : fallback;

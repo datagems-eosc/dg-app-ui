@@ -7,27 +7,11 @@ import DGIcon from "@/components/ui/chat/DGIcon";
 import { ErrorMessage } from "@/components/ui/ErrorMessage";
 import { useFeatureFlags } from "@/contexts/FeatureFlagsContext";
 import { useApi } from "@/hooks/useApi";
-import { ApiErrorMessage } from "@/lib/apiErrors";
-import { GatewayError, type ShownError, shownError } from "@/lib/gatewayError";
-
-/**
- * A Gateway failure shows its classified message, and messages the UI wrote
- * itself (a missing session token) stay as they are; anything else gets fixed
- * copy, never its own text.
- */
-const UI_MESSAGES: ReadonlySet<string> = new Set(
-  Object.values(ApiErrorMessage),
-);
+import { ApiErrorMessage, uiMessageOr } from "@/lib/apiErrors";
+import { type ShownError, shownError } from "@/lib/gatewayError";
 
 const analysisErrorMessage = (err: unknown): ShownError =>
-  shownError(
-    err,
-    !(err instanceof GatewayError) &&
-      err instanceof Error &&
-      UI_MESSAGES.has(err.message)
-      ? err.message
-      : ApiErrorMessage.ANALYSIS_FAILED,
-  );
+  shownError(err, uiMessageOr(err, ApiErrorMessage.ANALYSIS_FAILED));
 
 function Toggle({
   checked,

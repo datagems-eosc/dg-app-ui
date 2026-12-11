@@ -10,7 +10,7 @@ const meta: Meta<typeof ErrorMessage> = {
   tags: ["autodocs"],
   decorators: [
     (Story) => (
-      <p className="text-[14px] text-red-600 text-center">
+      <p className="text-sm text-red-600 text-center">
         <Story />
       </p>
     ),

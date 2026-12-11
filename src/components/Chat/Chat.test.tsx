@@ -303,6 +303,19 @@ describe("Chat – working status", () => {
     expect(screen.getByText(`reference ${CORRELATION_ID}`)).toBeInTheDocument();
   });
 
+  it("shows fixed copy, not the text of an error the UI did not write", async () => {
+    api.searchCrossDataset.mockRejectedValue(
+      new SyntaxError("Unexpected token '<', \"<html>\" is not valid JSON"),
+    );
+    renderChat();
+    await send();
+
+    expect(
+      await screen.findByText("An unexpected error occurred"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Unexpected token/)).not.toBeInTheDocument();
+  });
+
   it("answers from the selected datasets in a new chat", async () => {
     const answer = pending();
     api.searchInDataExplore.mockReturnValue(answer.promise);

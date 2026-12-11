@@ -175,14 +175,6 @@ class ListFailure extends Error {
 }
 
 /**
- * What the page shows for a failed request: a classified Gateway failure
- * carries its own user copy; anything else gets the step's fixed message, so
- * a raw error text never reaches the page.
- */
-const shownFor = (err: unknown, fallback: ApiErrorMessage): ShownError =>
-  shownError(err, fallback);
-
-/**
  * Smart search keeps its own message, which tells the user to turn it off and
  * search by name, and only adds the reference of a classified failure.
  */
@@ -272,7 +264,7 @@ async function loadCustom(
         page: { Offset: 0, Size: batchSize },
       }),
       "Failed to fetch dataset details",
-      (err) => shownFor(err, ApiErrorMessage.FETCH_DATASET_DETAILS_FAILED),
+      (err) => shownError(err, ApiErrorMessage.FETCH_DATASET_DETAILS_FAILED),
     );
     const found: unknown[] = Array.isArray(details.items) ? details.items : [];
     const members = new Set(ids);
@@ -300,7 +292,7 @@ async function withFieldOfScienceNames(
   const categories = await orFail(
     loadFieldsOfScience(api.getFieldsOfScience),
     "Failed to load fields of science for the filter",
-    (err) => shownFor(err, ApiErrorMessage.FETCH_FIELDS_OF_SCIENCE_FAILED),
+    (err) => shownError(err, ApiErrorMessage.FETCH_FIELDS_OF_SCIENCE_FAILED),
   );
   if (categories.length === 0) {
     throw new ListFailure(
@@ -481,7 +473,7 @@ export function useDatasetSearch({
           err instanceof ListFailure
             ? err
             : new ListFailure(
-                shownFor(err, ApiErrorMessage.FETCH_DATASETS_FAILED),
+                shownError(err, ApiErrorMessage.FETCH_DATASETS_FAILED),
                 "Failed to list datasets",
                 err,
               );

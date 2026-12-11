@@ -145,8 +145,26 @@ async function sendRequest(
 export const isFetchRejection = (error: unknown): boolean =>
   typeof error === "object" && error !== null && fetchRejections.has(error);
 
+const GATEWAY_NO_ACCESS = 101;
+
+const reportsNoAccess = async (response: Response): Promise<boolean> => {
+  let body: unknown;
+  try {
+    body = await response.clone().json();
+  } catch {
+    return false;
+  }
+  return (
+    body !== null &&
+    typeof body === "object" &&
+    (body as { code?: unknown }).code === GATEWAY_NO_ACCESS
+  );
+};
+
 /**
  * Wrapper for fetch that handles auth on 401 responses:
+ *   0. A 401 whose JSON body has top-level `code` 101 (no access) is handed
+ *      back as it is: no refresh, no retry, no sign-out.
  *   1. Forces a session refresh via getSession() — NextAuth's JWT callback
  *      runs and exchanges the refresh_token for a new access_token if the
  *      current one has just expired.
@@ -162,27 +180,6 @@ export const isFetchRejection = (error: unknown): boolean =>
  * signal honoured at each await boundary, so no existing caller's timing
  * changes.
  */
-/** Gateway error code for "no access to the item or action". */
-const GATEWAY_NO_ACCESS = 101;
-
-/**
- * True when a 401's body is a Gateway error with top-level `code` 101. Any
- * other body, including an empty or unreadable one, is false.
- */
-const reportsNoAccess = async (response: Response): Promise<boolean> => {
-  let body: unknown;
-  try {
-    body = await response.clone().json();
-  } catch {
-    return false;
-  }
-  return (
-    body !== null &&
-    typeof body === "object" &&
-    (body as { code?: unknown }).code === GATEWAY_NO_ACCESS
-  );
-};
-
 export async function fetchWithAuth(
   input: RequestInfo,
   init?: RequestInit,

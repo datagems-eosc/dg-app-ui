@@ -17,7 +17,7 @@ import { UI_CONSTANTS } from "@/config/uiConstants";
 import { useCollections } from "@/contexts/CollectionsContext";
 import { useApi } from "@/hooks/useApi";
 import { useDatasetDetails } from "@/hooks/useDatasetDetails";
-import { ApiErrorMessage } from "@/lib/apiErrors";
+import { ApiErrorMessage, uiMessageOr } from "@/lib/apiErrors";
 import { type ShownError, shownError } from "@/lib/gatewayError";
 import { handoffStore } from "@/lib/intentRouting/handoffStore";
 import { logError } from "@/lib/logger";
@@ -881,10 +881,9 @@ export default function Chat({
 
       setInputValue("");
     } catch (err: unknown) {
-      let message: string = ApiErrorMessage.UNEXPECTED_ERROR;
-      if (err instanceof Error) message = err.message;
-      else if (typeof err === "string") message = err;
-      setError(shownError(err, message));
+      setError(
+        shownError(err, uiMessageOr(err, ApiErrorMessage.UNEXPECTED_ERROR)),
+      );
       setIsGeneratingAIResponse(false);
     } finally {
       setIsLoading(false);
@@ -1071,10 +1070,9 @@ export default function Chat({
         return aiMessage ? [...updated, aiMessage] : updated;
       });
     } catch (err: unknown) {
-      let message: string = ApiErrorMessage.UNEXPECTED_ERROR;
-      if (err instanceof Error) message = err.message;
-      else if (typeof err === "string") message = err;
-      setError(shownError(err, message));
+      setError(
+        shownError(err, uiMessageOr(err, ApiErrorMessage.UNEXPECTED_ERROR)),
+      );
       setMessages((prev) =>
         prev.map((m) =>
           m.id === proposalMessageId

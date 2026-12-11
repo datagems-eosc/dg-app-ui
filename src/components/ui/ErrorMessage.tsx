@@ -142,7 +142,7 @@ function ErrorDetailsModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60"
+      className="fixed inset-0 z-[10001] flex items-center justify-center bg-black/60"
       onClick={(event) => event.target === event.currentTarget && onClose()}
       role="presentation"
     >
@@ -176,10 +176,8 @@ function ErrorDetailsModal({
   );
 }
 
-export function ErrorMessage({ error }: { error: ShownError }) {
+function ErrorWithDetails({ error }: { error: ShownError }) {
   const [open, setOpen] = useState(false);
-
-  if (!hasDetails(error)) return <>{error.text}</>;
 
   return (
     <>
@@ -197,5 +195,13 @@ export function ErrorMessage({ error }: { error: ShownError }) {
         <ErrorDetailsModal error={error} onClose={() => setOpen(false)} />
       )}
     </>
+  );
+}
+
+export function ErrorMessage({ error }: { error: ShownError }) {
+  return hasDetails(error) ? (
+    <ErrorWithDetails error={error} />
+  ) : (
+    <>{error.text}</>
   );
 }
