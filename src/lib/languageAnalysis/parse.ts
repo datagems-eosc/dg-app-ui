@@ -1,12 +1,3 @@
-/**
- * Language pilot — pure reader for the `POST /pilot/language/linguistic-features`
- * response (`dg-app-api` `LanguagePilot.cs`).
- *
- * Since dg-app-api #80 the Gateway wraps the analysis as
- * `{ result: { rag_output, features, used_chunks }, conversationId }`.
- * The bare form (no `result` wrapper) is still accepted for an older Gateway.
- */
-
 export interface TermFrequencyEntry {
   term?: string;
   frequency?: number;
@@ -29,7 +20,6 @@ export interface Collocation {
   association_score?: number;
 }
 
-/** One analysed chunk (`LanguagePilotResponse.Metric`). */
 export interface FeatureMetric {
   dataset_id?: string;
   object_id?: string;
@@ -39,27 +29,26 @@ export interface FeatureMetric {
   collocations?: Collocation[] | null;
 }
 
-/** One retrieved passage (`CorpusAnalysisResponse.Result`). */
-export interface RetrievedPassage {
+export interface Passage {
   content?: string;
-  dataset_id?: string;
-  object_id?: string;
+  datasetId?: string;
+  objectId?: string;
   similarity?: number;
-  metadata?: Record<string, unknown> | null;
+  entryId?: string;
+  title?: string;
+  year?: string;
+  language?: string;
+  fileName?: string;
+  features: FeatureMetric | null;
 }
 
 export interface LinguisticFeaturesResult {
   features: FeatureMetric[];
-  passages: RetrievedPassage[];
-  /** Returned by the Gateway; kept for later use, never displayed. */
+  passages: Passage[];
   conversationId: string | null;
+  queryTime: number | null;
 }
 
-/**
- * Safe description of a response the reader could not use. Only keys from the
- * Gateway schema are named; any other key is counted, never named, because a
- * drifted response could carry corpus terms or identifiers as keys.
- */
 export interface UnrecognizedDiagnostic {
   keys: string[];
   unknownKeyCount: number;
@@ -70,24 +59,61 @@ export type LinguisticFeaturesOutcome =
   | { kind: "ok"; result: LinguisticFeaturesResult }
   | { kind: "unrecognized"; diagnostic: UnrecognizedDiagnostic };
 
-/** `LanguagePilotResponse` fields. */
-const PAYLOAD_KEYS = ["features", "rag_output", "used_chunks"];
-/** `SearchResult` fields plus the bare payload fields. */
-const TOP_LEVEL_KEYS = ["result", "conversationId", ...PAYLOAD_KEYS];
+const RESULT_KEYS = ["query_time", "results"];
+const ENVELOPE_KEYS = ["conversationId", "result"];
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** `null` or absent: the Gateway omits null fields (`NullValueHandling.Ignore`); explicit `null` is accepted defensively. */
 const isAbsent = (value: unknown): value is null | undefined =>
   value === null || value === undefined;
 
-/** A list of objects, or empty when absent; `undefined` signals the wrong type. */
 const recordsOrEmpty = (
   value: unknown,
 ): Record<string, unknown>[] | undefined => {
   if (isAbsent(value)) return [];
   return Array.isArray(value) && value.every(isRecord) ? value : undefined;
+};
+
+const finiteNumber = (value: unknown): number | undefined =>
+  typeof value === "number" && Number.isFinite(value) ? value : undefined;
+
+const stringOf = (value: unknown): string | undefined => {
+  if (typeof value === "string") return value;
+  const number = finiteNumber(value);
+  return number === undefined ? undefined : String(number);
+};
+
+const featuresOf = (raw: Record<string, unknown>): FeatureMetric | null => {
+  const { term_frequency, sentiment_profile, collocations } = raw;
+  if ([term_frequency, sentiment_profile, collocations].every(isAbsent)) {
+    return null;
+  }
+  return {
+    dataset_id: raw.dataset_id,
+    object_id: raw.object_id,
+    similarity: raw.similarity,
+    term_frequency,
+    sentiment_profile,
+    collocations,
+  } as FeatureMetric;
+};
+
+const toPassage = (raw: Record<string, unknown>): Passage => {
+  const metadata = isRecord(raw.metadata) ? raw.metadata : {};
+  return {
+    content: typeof raw.content === "string" ? raw.content : undefined,
+    datasetId: typeof raw.dataset_id === "string" ? raw.dataset_id : undefined,
+    objectId: typeof raw.object_id === "string" ? raw.object_id : undefined,
+    similarity: finiteNumber(raw.similarity),
+    entryId: stringOf(metadata.id),
+    title: stringOf(metadata.title),
+    year: stringOf(metadata.year),
+    language: stringOf(metadata.language),
+    fileName:
+      stringOf(metadata.file_name) ?? stringOf(metadata.original_filename),
+    features: featuresOf(raw),
+  };
 };
 
 const valueTypeOf = (value: unknown): string => {
@@ -96,14 +122,13 @@ const valueTypeOf = (value: unknown): string => {
   return typeof value;
 };
 
-/** Diagnostic for a stored entry that is not valid JSON. */
 export const INVALID_JSON_DIAGNOSTIC: UnrecognizedDiagnostic = {
   keys: [],
   unknownKeyCount: 0,
   valueType: "invalid-json",
 };
 
-const diagnose = (raw: unknown): UnrecognizedDiagnostic => {
+const diagnoseByKnownKeysOnly = (raw: unknown): UnrecognizedDiagnostic => {
   if (!isRecord(raw)) {
     return { keys: [], unknownKeyCount: 0, valueType: valueTypeOf(raw) };
   }
@@ -119,55 +144,48 @@ const diagnose = (raw: unknown): UnrecognizedDiagnostic => {
       else unknownKeyCount += 1;
     }
   };
-  collect(raw, TOP_LEVEL_KEYS, "");
-  if (isRecord(raw.result)) collect(raw.result, PAYLOAD_KEYS, "result.");
+  collect(raw, ENVELOPE_KEYS, "");
+  if (isRecord(raw.result)) collect(raw.result, RESULT_KEYS, "result.");
   return { keys: keys.sort(), unknownKeyCount, valueType: "object" };
 };
 
-/**
- * A payload is recognized when it is empty or carries a `LanguagePilotResponse`
- * field. Empty counts because the Gateway omits null fields, so an analysis with
- * nothing in it arrives as `{}`; an object with only foreign keys is a different
- * contract and must not pass as "no results".
- */
-const isAnalysisPayload = (value: Record<string, unknown>): boolean => {
+const isEmptyOrHasResultKey = (value: Record<string, unknown>): boolean => {
   const keys = Object.keys(value);
-  return keys.length === 0 || keys.some((key) => PAYLOAD_KEYS.includes(key));
+  return keys.length === 0 || keys.some((key) => RESULT_KEYS.includes(key));
 };
 
-/** The analysis payload: the envelope's `result`, or the bare object. */
-const payloadOf = (
+const resultOf = (
   raw: Record<string, unknown>,
-): Record<string, unknown> | undefined => {
-  const payload = "result" in raw ? raw.result : raw;
-  return isRecord(payload) && isAnalysisPayload(payload) ? payload : undefined;
-};
+): Record<string, unknown> | undefined =>
+  isRecord(raw.result) && isEmptyOrHasResultKey(raw.result)
+    ? raw.result
+    : undefined;
 
 export function parseLinguisticFeatures(
   raw: unknown,
 ): LinguisticFeaturesOutcome {
   const unrecognized = (): LinguisticFeaturesOutcome => ({
     kind: "unrecognized",
-    diagnostic: diagnose(raw),
+    diagnostic: diagnoseByKnownKeysOnly(raw),
   });
 
   if (!isRecord(raw)) return unrecognized();
-  const payload = payloadOf(raw);
-  if (!payload) return unrecognized();
+  const result = resultOf(raw);
+  if (!result) return unrecognized();
+  const results = recordsOrEmpty(result.results);
+  if (!results) return unrecognized();
 
-  const ragOutput = payload.rag_output;
-  if (!isAbsent(ragOutput) && !isRecord(ragOutput)) return unrecognized();
-  const features = recordsOrEmpty(payload.features);
-  const passages = recordsOrEmpty(ragOutput?.results);
-  if (!features || !passages) return unrecognized();
-
+  const passages = results.map(toPassage);
   return {
     kind: "ok",
     result: {
-      features: features as FeatureMetric[],
-      passages: passages as RetrievedPassage[],
+      passages,
+      features: passages.flatMap((passage) =>
+        passage.features ? [passage.features] : [],
+      ),
       conversationId:
         typeof raw.conversationId === "string" ? raw.conversationId : null,
+      queryTime: finiteNumber(result.query_time) ?? null,
     },
   };
 }

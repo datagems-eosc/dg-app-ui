@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   analysisPayload,
-  bareWithData,
   envelopedEmpty,
   envelopedWithData,
   passagesWithoutFeatures,
@@ -16,7 +15,7 @@ const panelsFor = (raw: unknown) => {
 };
 
 describe("toAnalysisPanels", () => {
-  it("fills all four panels from the enveloped response", () => {
+  it("fills all four panels from the passages and their features", () => {
     const panels = panelsFor(envelopedWithData);
 
     expect(panels.termFreqData).toEqual([
@@ -41,11 +40,7 @@ describe("toAnalysisPanels", () => {
     ]);
   });
 
-  it("gives the bare payload the same panel data", () => {
-    expect(panelsFor(bareWithData)).toEqual(panelsFor(envelopedWithData));
-  });
-
-  it("keeps retrieved texts when features are empty", () => {
+  it("lists passages without features and leaves the feature panels empty", () => {
     const panels = panelsFor(passagesWithoutFeatures);
 
     expect(panels.retrievedTexts).toHaveLength(2);
@@ -57,8 +52,8 @@ describe("toAnalysisPanels", () => {
   it("shows no sentiment when no chunk carries a sentiment profile", () => {
     const withoutProfiles = {
       result: {
-        features: analysisPayload.features.map(
-          ({ sentiment_profile: _omitted, ...feature }) => feature,
+        results: analysisPayload.results.map(
+          ({ sentiment_profile: _omitted, ...passage }) => passage,
         ),
       },
     };
@@ -68,13 +63,13 @@ describe("toAnalysisPanels", () => {
     expect(panels.termFreqData).not.toEqual([]);
   });
 
-  it("averages sentiment over the chunks that carry a profile", () => {
+  it("averages sentiment over the passages that carry a profile", () => {
     const mixed = {
       result: {
-        features: [
-          ...analysisPayload.features,
+        results: [
+          ...analysisPayload.results,
           {
-            object_id: "chunk-without-profile",
+            content: "Vienna has many bridges.",
             term_frequency: [{ term: "vienna", count: 1 }],
           },
         ],
@@ -90,6 +85,19 @@ describe("toAnalysisPanels", () => {
     });
     expect(panels.sentimentData?.avgSentiment).toBeCloseTo(0.4);
     expect(panels.sentimentData?.confidence).toBeCloseTo(0.3);
+  });
+
+  it("lists at most ten passages, most similar first", () => {
+    const results = Array.from({ length: 12 }, (_, index) => ({
+      content: `passage ${index}`,
+      similarity: index / 100,
+      metadata: {},
+    }));
+    const panels = panelsFor({ result: { results } });
+
+    expect(panels.retrievedTexts).toHaveLength(10);
+    expect(panels.retrievedTexts[0]).toEqual({ content: "passage 11" });
+    expect(panels.retrievedTexts[9]).toEqual({ content: "passage 2" });
   });
 
   it("leaves every panel empty for an empty result", () => {

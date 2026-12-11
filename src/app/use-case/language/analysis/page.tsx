@@ -2,9 +2,15 @@
 
 import { FeatureEmptyState } from "@ui/FeatureEmptyState";
 import { NoData } from "@ui/NoData";
-import { ArrowLeft, Download, TriangleAlert } from "lucide-react";
+import { ArrowLeft, TriangleAlert } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { DownloadMenu } from "@/components/LanguageAnalysis/DownloadMenu";
+import { saveOriginalFile } from "@/lib/fileDownload";
+import {
+  type AnalysisFileFormat,
+  analysisFile,
+} from "@/lib/languageAnalysis/export";
 import {
   type AnalysisPanels,
   type SentimentData,
@@ -12,20 +18,18 @@ import {
 } from "@/lib/languageAnalysis/panels";
 import {
   INVALID_JSON_DIAGNOSTIC,
+  type Passage,
   parseLinguisticFeatures,
   type UnrecognizedDiagnostic,
 } from "@/lib/languageAnalysis/parse";
+import type { AnalysisComponents } from "@/lib/languageAnalysis/runStore";
 import { logWarn } from "@/lib/logger";
+import { useLanguageRun } from "../LanguageRunProvider";
 
 interface AnalysisState extends AnalysisPanels {
-  features: {
-    termFrequency: boolean;
-    sentimentProfile: boolean;
-    collocations: boolean;
-  };
+  features: AnalysisComponents;
+  passages: Passage[];
 }
-
-const STORAGE_KEY = "language_analysis";
 
 const reportUnreadable = (diagnostic: UnrecognizedDiagnostic) => {
   // Schema keys, a count of other keys and the value type: never response text.
@@ -97,37 +101,50 @@ export default function LanguageAnalysisPage() {
   const [unreadable, setUnreadable] = useState(false);
   const [query, setQuery] = useState("");
 
+  const { status, run, markAnalysisSeen } = useLanguageRun();
+
   useEffect(() => {
-    const stored = sessionStorage.getItem(STORAGE_KEY);
-    if (!stored) return;
-    let parsed: {
-      query?: string;
-      features?: AnalysisState["features"];
-      result?: unknown;
-    };
-    try {
-      parsed = JSON.parse(stored);
-    } catch {
-      reportUnreadable(INVALID_JSON_DIAGNOSTIC);
-      setUnreadable(true);
+    if (run) markAnalysisSeen();
+  }, [run, markAnalysisSeen]);
+
+  useEffect(() => {
+    if (status !== "run" || !run) {
+      setState(null);
+      setQuery("");
+      setUnreadable(status === "unreadable");
+      if (status === "none") router.replace("/use-case/language/question");
+      if (status === "unreadable") reportUnreadable(INVALID_JSON_DIAGNOSTIC);
       return;
     }
-    setQuery(typeof parsed?.query === "string" ? parsed.query : "");
-    const outcome = parseLinguisticFeatures(parsed?.result);
+    setQuery(run.query);
+    const outcome = parseLinguisticFeatures(run.result);
     if (outcome.kind === "unrecognized") {
       reportUnreadable(outcome.diagnostic);
+      setState(null);
       setUnreadable(true);
       return;
     }
+    setUnreadable(false);
     setState({
-      features: parsed.features ?? {
-        termFrequency: true,
-        sentimentProfile: true,
-        collocations: true,
-      },
+      features: run.features,
+      passages: outcome.result.passages,
       ...toAnalysisPanels(outcome.result),
     });
-  }, []);
+  }, [status, run]);
+
+  const download = (format: AnalysisFileFormat) => {
+    if (!state) return;
+    const file = analysisFile(
+      {
+        query,
+        components: state.features,
+        passages: state.passages,
+        exportedAt: new Date(),
+      },
+      format,
+    );
+    saveOriginalFile(new Blob([file.content], { type: file.type }), file.name);
+  };
 
   const showTermFreq = state?.features.termFrequency ?? true;
   const showSentiment = state?.features.sentimentProfile ?? true;
@@ -151,12 +168,10 @@ export default function LanguageAnalysisPage() {
             <ArrowLeft size={16} />
             Back
           </button>
-          <button
-            type="button"
-            className="inline-flex items-center justify-center bg-white border border-[#cad5e2] text-[#314158] w-10 h-10 rounded-[40px] shadow-[0px_1px_0.5px_rgba(213,218,227,0.3)]"
-          >
-            <Download size={16} />
-          </button>
+          <DownloadMenu
+            onDownload={download}
+            disabled={!state?.passages.length}
+          />
         </div>
 
         {/* Title */}

@@ -264,10 +264,6 @@ export const useDatasetOnboardingRoute = ({
     // Only an explicit signed-out session clears the reference. Loading and a
     // temporary session error are not a sign-out, and destroying the reference
     // on either would lose a running process the user can still return to.
-    //
-    // This is cleanup by a mounted controller, not proof that sign-out is
-    // covered everywhere: the full application lifecycle is group 6 and final
-    // integration work.
     if (auth !== "unauthenticated") return;
     clearSessionRecord(storage);
   }, [auth, storage]);

@@ -2,7 +2,7 @@
 
 import { Button } from "@ui/Button";
 import { signIn, signOut, useSession } from "next-auth/react";
-import { clearTabSelections } from "@/lib/chatSelection/tabSelections";
+import { clearSignedInSessionData } from "@/lib/clearSignedInSessionData";
 import { getBasePath } from "@/lib/utils";
 
 export default function LoginScreen() {
@@ -30,7 +30,7 @@ export default function LoginScreen() {
             <Button
               className="w-full flex items-center justify-center gap-2 group bg-blue-700 hover:bg-blue-800 text-white"
               onClick={() => {
-                clearTabSelections();
+                clearSignedInSessionData();
                 signOut();
               }}
             >
