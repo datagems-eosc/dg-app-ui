@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { tabbableWithin } from "@/hooks/useModalFocus";
+import { SESSION_RECORD_KEY } from "@/lib/datasetOnboarding/recovery";
 import DashboardLayout from "./DashboardLayout";
 
 let session: { user: { name: string } } | null = { user: { name: "Test" } };
@@ -75,6 +76,19 @@ describe("DashboardLayout", () => {
       fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
 
       expect(signOut).toHaveBeenCalledWith({ callbackUrl: "/" });
+      expect(storedAtSignOut).toBeNull();
+    });
+
+    it("removes the dataset onboarding record before the session ends", () => {
+      sessionStorage.setItem(SESSION_RECORD_KEY, "{}");
+      let storedAtSignOut: string | null = "not called";
+      signOut.mockImplementation(() => {
+        storedAtSignOut = sessionStorage.getItem(SESSION_RECORD_KEY);
+      });
+      render(<DashboardLayout>page</DashboardLayout>);
+
+      fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+
       expect(storedAtSignOut).toBeNull();
     });
 

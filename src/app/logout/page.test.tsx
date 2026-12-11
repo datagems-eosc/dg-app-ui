@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const signOut = vi.hoisted(() => vi.fn());
 vi.mock("next-auth/react", () => ({ signOut }));
 
+import { SESSION_RECORD_KEY } from "@/lib/datasetOnboarding/recovery";
 import LogoutPage from "./page";
 
 describe("LogoutPage", () => {
@@ -26,6 +27,18 @@ describe("LogoutPage", () => {
     render(<LogoutPage />);
 
     expect(signOut).toHaveBeenCalledTimes(1);
+    expect(storedAtSignOut).toBeNull();
+  });
+
+  it("removes the dataset onboarding record before signing out", () => {
+    sessionStorage.setItem(SESSION_RECORD_KEY, "{}");
+    let storedAtSignOut: string | null = "not called";
+    signOut.mockImplementation(() => {
+      storedAtSignOut = sessionStorage.getItem(SESSION_RECORD_KEY);
+    });
+
+    render(<LogoutPage />);
+
     expect(storedAtSignOut).toBeNull();
   });
 

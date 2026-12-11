@@ -323,9 +323,9 @@ persists no server response; writing the accepted-start reference is submission
 ownership in group 6. Its one storage mutation is a best-effort *removal* when
 the session is explicitly `unauthenticated`. Loading and a temporary session
 error are not a sign-out, and clearing on either would lose a running process
-the user can still return to. This is cleanup by a mounted controller, not
-proof that sign-out is covered application-wide — that belongs to group 6 and
-final integration.
+the user can still return to. An explicit sign-out (account menu, logout page,
+login screen) removes the record through `clearSignedInSessionData` whether or
+not a controller is mounted.
 
 Every auth-unavailable state hides previous data and stops reads on the render
 that changes scope, because the monitoring hook clears synchronously; the
@@ -378,8 +378,8 @@ of browser navigation behaviour; the page's own navigation is observed in the
 task 5.3 browser evidence below, and real sign-out behaviour remains group 7.
 
 What none of these tests establishes: deployed Gateway behaviour, whether a
-contributor can actually start or read a process, or that sign-out is handled
-outside a mounted controller. Page, layout, focus and browser behaviour are
+contributor can actually start or read a process, or the explicit sign-out
+clearing, which the sign-out points' own tests cover. Page, layout, focus and browser behaviour are
 covered by the page tests and the browser evidence described under
 [The page and the availability reader](#the-page-and-the-availability-reader-task-53),
 not by the selection above.
