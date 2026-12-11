@@ -4,8 +4,17 @@ import type { Message } from "@/types/chat";
 import ChatMessages from "../ChatMessages";
 
 vi.mock("../MessageItem", () => ({
-  default: ({ message }: { message: Message }) => (
-    <div data-testid={`message-${message.id}`}>
+  default: ({
+    message,
+    isLatestProposal,
+  }: {
+    message: Message;
+    isLatestProposal?: boolean;
+  }) => (
+    <div
+      data-testid={`message-${message.id}`}
+      data-latest-proposal={String(Boolean(isLatestProposal))}
+    >
       {message.type}: {message.content}
     </div>
   ),
@@ -403,5 +412,43 @@ describe("ChatMessages", () => {
     const messageElements = screen.getAllByTestId(/message-/);
     expect(messageElements[0]).toHaveAttribute("data-testid", "message-2");
     expect(messageElements[1]).toHaveAttribute("data-testid", "message-1");
+  });
+
+  it("marks only the latest dataset proposal, by time, even with an answer after it", () => {
+    const proposal = (id: string, timestamp: string): Message => ({
+      id,
+      type: "ai",
+      content: "",
+      timestamp,
+      datasetProposal: [{ id: "d1", title: "Rainfall" }],
+    });
+    render(
+      <ChatMessages
+        {...defaultProps}
+        messages={[
+          proposal("later", "2026-12-08T10:03:00.000Z"),
+          proposal("earlier", "2026-12-08T10:01:00.000Z"),
+          {
+            id: "answer",
+            type: "ai",
+            content: "Answer",
+            timestamp: "2026-12-08T10:04:00.000Z",
+          },
+        ]}
+      />,
+    );
+
+    expect(screen.getByTestId("message-later")).toHaveAttribute(
+      "data-latest-proposal",
+      "true",
+    );
+    expect(screen.getByTestId("message-earlier")).toHaveAttribute(
+      "data-latest-proposal",
+      "false",
+    );
+    expect(screen.getByTestId("message-answer")).toHaveAttribute(
+      "data-latest-proposal",
+      "false",
+    );
   });
 });

@@ -3,10 +3,9 @@
 import { Toast } from "@ui/Toast";
 import { Edit3, Plus, Save, Trash2 } from "lucide-react";
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import AddDatasetsModal from "@/components/AddDatasetsModal";
 import Browse from "@/components/Browse";
-import CreateCollectionModal from "@/components/CreateCollectionModal";
 import DashboardLayout from "@/components/DashboardLayout";
 import { FeatureFlagGuard } from "@/components/FeatureFlagGuard";
 import { APP_ROUTES } from "@/config/appUrls";
@@ -14,6 +13,7 @@ import { TOAST_MESSAGES } from "@/constants/toastMessages.mjs";
 import { useCollections } from "@/contexts/CollectionsContext";
 import type { DatasetWithCollections } from "@/data/dataset";
 import { useApi } from "@/hooks/useApi";
+import { useChatWithDatasets } from "@/hooks/useChatWithDatasets";
 import { useDatasetSearch } from "@/hooks/useDatasetSearch";
 import { logError } from "@/lib/logger";
 import { getNavigationUrl } from "@/lib/utils";
@@ -53,7 +53,6 @@ function CustomCollection({ collectionId }: { collectionId: string | null }) {
     collections,
     extraCollections,
     isLoadingExtraCollections,
-    addCollection,
     updateCollection,
     removeCollection,
     notifyCollectionModified,
@@ -62,8 +61,6 @@ function CustomCollection({ collectionId }: { collectionId: string | null }) {
   // All useState and useEffect hooks must be called before any early return
   const [selectedDatasets, setSelectedDatasets] = useState<string[]>([]);
   const [showSelectedPanel, setShowSelectedPanel] = useState(false);
-  const [showCreateCollectionModal, setShowCreateCollectionModal] =
-    useState(false);
   const [showAddDatasetsModal, setShowAddDatasetsModal] = useState(false);
   const [isEditMode, setIsEditMode] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
@@ -77,6 +74,7 @@ function CustomCollection({ collectionId }: { collectionId: string | null }) {
   const [toastMessage, setToastMessage] = useState("");
   const [toastType, setToastType] = useState<"success" | "error">("success");
   const api = useApi();
+  const chatWithDatasets = useChatWithDatasets();
 
   const customCollection = extraCollections.find(
     (entry) => entry.id === collectionId,
@@ -99,13 +97,6 @@ function CustomCollection({ collectionId }: { collectionId: string | null }) {
 
   useLayoutEffect(() => () => activeSave.current?.abort(), []);
 
-  useEffect(() => {
-    // Non-chat page: always clear saved selection to avoid leakage
-    localStorage.removeItem("chatSelectedDatasets");
-  }, []);
-
-  // Do not persist selections by default on this page
-
   if (!collection && isLoadingExtraCollections && collectionId) {
     return (
       <DashboardLayout>
@@ -126,12 +117,7 @@ function CustomCollection({ collectionId }: { collectionId: string | null }) {
   );
 
   const handleChatWithData = () => {
-    // Persist only when user explicitly opts to chat
-    localStorage.setItem(
-      "chatSelectedDatasets",
-      JSON.stringify(availableSelection),
-    );
-    router.push(getNavigationUrl("/chat"));
+    chatWithDatasets(availableSelection);
   };
 
   const handleReopenSidebar = () => {
@@ -140,18 +126,6 @@ function CustomCollection({ collectionId }: { collectionId: string | null }) {
 
   const handleCloseSidebar = () => {
     setShowSelectedPanel(false);
-  };
-
-  // Browse asks for a selection first.
-  const handleAddToCollection = () => {
-    setShowCreateCollectionModal(true);
-  };
-
-  const handleCreateCollection = (name: string) => {
-    addCollection(name, availableSelection);
-    alert(
-      `Collection "${name}" created successfully with ${availableSelection.length} datasets!`,
-    );
   };
 
   const handleEditClick = () => {
@@ -451,6 +425,7 @@ function CustomCollection({ collectionId }: { collectionId: string | null }) {
       <div className="relative p-6">
         <Browse
           datasets={collectionDatasets}
+          collectionListShownOnly
           title={collection.name}
           subtitle={`Custom collection • ${collectionDatasets.length} datasets`}
           isLoading={members.isLoading}
@@ -462,7 +437,6 @@ function CustomCollection({ collectionId }: { collectionId: string | null }) {
           onCloseSidebar={handleCloseSidebar}
           onReopenSidebar={handleReopenSidebar}
           onChatWithData={!isEditMode ? handleChatWithData : undefined}
-          onAddToCollection={handleAddToCollection}
           isEditMode={isEditMode}
           onRemoveDataset={isEditMode ? handleRemoveDataset : undefined}
           onBulkRemoveDatasets={handleBulkRemoveSelectedDatasets}
@@ -470,14 +444,6 @@ function CustomCollection({ collectionId }: { collectionId: string | null }) {
           isCustomCollection={true}
           collectionName={collection.name}
           collectionId={collection.id}
-        />
-
-        <CreateCollectionModal
-          isVisible={showCreateCollectionModal}
-          onClose={() => setShowCreateCollectionModal(false)}
-          onCreateCollection={handleCreateCollection}
-          selectedDatasets={availableSelection}
-          datasets={collectionDatasets}
         />
 
         {showAddDatasetsModal && (
@@ -513,6 +479,7 @@ function CollectionDatasetPicker({
       onClose={onClose}
       search={search}
       onRecordsSelected={onAdd}
+      selectsForChat={false}
     />
   );
 }

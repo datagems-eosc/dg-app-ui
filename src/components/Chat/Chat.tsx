@@ -8,6 +8,7 @@ import { ChatMessagesSkeleton } from "@ui/chat/ChatMessagesSkeleton";
 import type { ChatWorkingStep } from "@ui/chat/chatWorkingStatus";
 import DatasetChangeWarning from "@ui/chat/DatasetChangeWarning";
 import { datasetProposalPrompt } from "@ui/chat/DatasetProposalBlock";
+import { InlineNotice } from "@ui/Notice";
 import { Database } from "lucide-react";
 import { useRouter } from "next/navigation";
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -18,6 +19,15 @@ import { useCollections } from "@/contexts/CollectionsContext";
 import { useApi } from "@/hooks/useApi";
 import { useDatasetDetails } from "@/hooks/useDatasetDetails";
 import { ApiErrorMessage } from "@/lib/apiErrors";
+import { collectionSelection } from "@/lib/chatSelection/collection";
+import { loadGlobalPermissions } from "@/lib/chatSelection/globalPermissions";
+import { canChatWithDataset } from "@/lib/chatSelection/permission";
+import {
+  COLLECTION_EMPTY_NOTICE,
+  COLLECTION_FAILED_NOTICE,
+  dropNotice,
+  type ResolvedHandover,
+} from "@/lib/chatSelection/resolve";
 import { handoffStore } from "@/lib/intentRouting/handoffStore";
 import { logError } from "@/lib/logger";
 import { detectNewAIMessages, mergeMessages } from "@/lib/messageMergeUtils";
@@ -36,7 +46,11 @@ import { useChatPowerSearch } from "./useChatPowerSearch";
 
 interface ChatProps {
   selectedDatasets: string[];
+  selectedDatasetNames?: Record<string, string>;
+  selectionNotice?: string;
+  isSelectionLoading?: boolean;
   onSelectedDatasetsChange: (selected: string[]) => void;
+  followSelection?: (selected: readonly string[]) => void;
   conversationId?: string | null;
   initialMessages?: ConversationMessage[]; // undefined while loading, [] when loaded and empty
   showConversationName?: boolean;
@@ -44,14 +58,19 @@ interface ChatProps {
   initialCollectionId?: string | null; // Collection ID from URL parameter
   /** A pending Home question handoff (UI #352), submitted at most once. */
   initialHandoff?: { id: string; originalQuery: string };
+  saveSelection?: (
+    conversationId: string,
+    datasetIds: string[],
+  ) => Promise<unknown>;
 }
 
 // Add type for cross-dataset search result
 interface CrossDatasetSearchResult {
-  dataset: {
+  dataset?: {
     id: string;
-    code: string;
+    code?: string;
     name: string;
+    permissions?: string[];
   };
 }
 
@@ -66,13 +85,18 @@ function chatInputPlaceholder(selectedCount: number): string {
 
 export default function Chat({
   selectedDatasets,
+  selectedDatasetNames,
+  selectionNotice,
+  isSelectionLoading = false,
   onSelectedDatasetsChange,
+  followSelection,
   conversationId,
   initialMessages,
   showConversationName = true,
   hideCollectionActions = false,
   initialCollectionId = null,
   initialHandoff,
+  saveSelection,
 }: ChatProps) {
   // Store only Message[] for UI rendering
   const [messages, setMessages] = useState<Message[]>([]);
@@ -269,6 +293,24 @@ export default function Chat({
     }
   }, []);
 
+  const [localNotice, setLocalNotice] = useState<{
+    text: string;
+    selection: string;
+  }>();
+  const raiseNotice = useCallback(
+    (text: string | undefined, selection: string[]) =>
+      setLocalNotice(text ? { text, selection: selection.join() } : undefined),
+    [],
+  );
+  const notice =
+    (localNotice?.selection === selectedDatasets.join()
+      ? localNotice.text
+      : undefined) ?? selectionNotice;
+
+  useEffect(() => {
+    if (notice) setShowSelectedPanel(true);
+  }, [notice]);
+
   // Keep isTablet updated on resize
   useEffect(() => {
     const onResize = () => {
@@ -280,134 +322,71 @@ export default function Chat({
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
+  const openSelectionPanel = useCallback(() => {
+    setIsSourcesPanel(false);
+    if (showSelectedPanel) return;
+    setShowSelectedPanel(true);
+    setIsPanelAnimating(true);
+    setTimeout(() => setIsPanelAnimating(false), 50);
+    if (isTablet) {
+      window.dispatchEvent(new CustomEvent("requestCloseSidebarForTablet"));
+    }
+  }, [showSelectedPanel, isTablet]);
+
+  const changeSelection = useCallback(
+    (ids: string[]) => {
+      onSelectedDatasetsChange(ids);
+      followSelection?.(ids);
+    },
+    [onSelectedDatasetsChange, followSelection],
+  );
+
+  const collectionPickRef = useRef(0);
+  const [isCollectionLoading, setIsCollectionLoading] = useState(false);
+
   const handleSelectCollection = useCallback(
     async (collection: Collection | null) => {
       setPreviousDatasets([...selectedDatasets]);
-
       setSelectedCollection(collection);
+      const pick = ++collectionPickRef.current;
 
-      // If a collection is selected, get all dataset IDs from it and update selected datasets
-      if (collection) {
-        let datasetIds: string[] = [];
-
-        // Check if collection has datasets array (API collections)
-        if (
-          "datasets" in collection &&
-          collection.datasets &&
-          Array.isArray(collection.datasets) &&
-          collection.datasets.length > 0
-        ) {
-          datasetIds = collection.datasets
-            .map((dataset) => dataset.id)
-            .filter((id): id is string => !!id);
-        }
-        // Check if collection has datasetIds array (user collections)
-        else if (
-          collection.datasetIds &&
-          Array.isArray(collection.datasetIds) &&
-          collection.datasetIds.length > 0
-        ) {
-          datasetIds = collection.datasetIds.filter((id): id is string => !!id);
-        }
-        // If collection doesn't have datasets, fetch them from API
-        else if (collection.id && api.hasToken) {
-          try {
-            const payload = {
-              project: {
-                fields: [
-                  "id",
-                  "code",
-                  "name",
-                  "description",
-                  "size",
-                  "datePublished",
-                  "collections.id",
-                  "collections.code",
-                  "collections.name",
-                  "collections.datasetCount",
-                  "permissions.browseDataset",
-                  "permissions.editDataset",
-                ],
-              },
-              collectionIds: [collection.id],
-              page: {
-                Offset: 0,
-                Size: 100,
-              },
-              Order: {
-                Items: ["+code"],
-              },
-              Metadata: {
-                CountAll: true,
-              },
-            };
-            const data = await api.queryDatasets(payload);
-            if (Array.isArray(data.items)) {
-              datasetIds = data.items
-                .map((dataset: { id?: string }) => dataset.id)
-                .filter((id: string | undefined): id is string => !!id);
-            }
-          } catch (error) {
-            logError("Failed to fetch datasets for collection", error);
-          }
-        }
-
-        // Update selected datasets with collection datasets
-        if (datasetIds.length > 0) {
-          onSelectedDatasetsChange(datasetIds);
-
-          // Build names map for the selected datasets
-          const namesMap: Record<string, string> = {};
-          datasetIds.forEach((id) => {
-            const dataset = datasets.find((d) => d.id === id);
-            if (dataset) {
-              namesMap[id] = dataset.title;
-            } else {
-              if ("datasets" in collection && collection.datasets) {
-                const apiCollection = collection as ApiCollection;
-                const datasetItem = apiCollection.datasets?.find(
-                  (item) => item.id === id,
-                );
-                if (datasetItem?.name) {
-                  namesMap[id] = datasetItem.name;
-                } else {
-                  namesMap[id] = `${collection.name} Dataset`;
-                }
-              } else {
-                // Fallback: use collection name if dataset not found
-                namesMap[id] = `${collection.name} Dataset`;
-              }
-            }
-          });
-          setSelectedDatasetNamesMap(namesMap);
-
-          // Open the selected datasets panel if it's not already open
-          if (!showSelectedPanel) {
-            setShowSelectedPanel(true);
-            setIsSourcesPanel(false);
-            setIsPanelAnimating(true);
-            setTimeout(() => setIsPanelAnimating(false), 50);
-            if (isTablet) {
-              window.dispatchEvent(
-                new CustomEvent("requestCloseSidebarForTablet"),
-              );
-            }
-          }
-        }
-      } else {
-        // If no collection is selected, clear selected datasets
-        onSelectedDatasetsChange([]);
+      if (!collection) {
+        setIsCollectionLoading(false);
+        changeSelection([]);
         setSelectedDatasetNamesMap({});
+        return;
       }
+
+      setIsCollectionLoading(true);
+      let resolved: ResolvedHandover | undefined;
+      try {
+        resolved = await collectionSelection(
+          api,
+          collection,
+          await loadGlobalPermissions(api, api.sessionPrincipalId),
+        );
+      } catch (error) {
+        logError("Failed to load datasets for collection", error);
+      }
+      if (pick !== collectionPickRef.current) return;
+      setIsCollectionLoading(false);
+
+      const ids = resolved?.ids ?? [];
+      if (ids.length === 0) setSelectedCollection(null);
+      setSelectedDatasetNamesMap(resolved?.names ?? {});
+      raiseNotice(
+        !resolved
+          ? COLLECTION_FAILED_NOTICE
+          : ids.length === 0 && resolved.dropped === 0
+            ? COLLECTION_EMPTY_NOTICE
+            : dropNotice("collection", resolved.dropped),
+        ids,
+      );
+      changeSelection(ids);
+
+      if (ids.length > 0) openSelectionPanel();
     },
-    [
-      selectedDatasets,
-      datasets,
-      api,
-      onSelectedDatasetsChange,
-      showSelectedPanel,
-      isTablet,
-    ],
+    [selectedDatasets, api, changeSelection, openSelectionPanel, raiseNotice],
   );
 
   // Close right-side panel when sidebar opens on tablets
@@ -431,30 +410,26 @@ export default function Chat({
     };
   }, [isTablet, showSelectedPanel, handleClosePanel]);
 
-  // Handle initial collection selection from URL parameter
+  const appliedInitialCollectionRef = useRef<string | null>(null);
   useEffect(() => {
     if (
-      initialCollectionId &&
-      (apiCollections.length > 0 || extraCollections.length > 0)
+      !initialCollectionId ||
+      appliedInitialCollectionRef.current === initialCollectionId
     ) {
-      // Find the collection by ID in API and extra collections
-      const allCollections = [...apiCollections, ...extraCollections];
-      const targetCollection = allCollections.find(
-        (collection) => collection.id === initialCollectionId,
-      );
-
-      // Always set the collection if it's different from current selection
-      if (
-        targetCollection &&
-        (!selectedCollection || selectedCollection.id !== targetCollection.id)
-      ) {
-        handleSelectCollection(targetCollection);
-      }
+      return;
+    }
+    const targetCollection = [...apiCollections, ...extraCollections].find(
+      (collection) => collection.id === initialCollectionId,
+    );
+    if (!targetCollection) return;
+    appliedInitialCollectionRef.current = initialCollectionId;
+    if (selectedCollection?.id !== targetCollection.id) {
+      handleSelectCollection(targetCollection);
     }
   }, [
     initialCollectionId,
     apiCollections,
-    extraCollections, // If no collection in URL but we have a selected collection, clear it
+    extraCollections,
     handleSelectCollection,
     selectedCollection,
   ]);
@@ -587,6 +562,29 @@ export default function Chat({
     }
   }, [selectedDatasets, previousDatasets, messages.length, conversationId]);
 
+  const saveBeforeAsking = async (id: string, datasetIds: string[]) => {
+    if (!api.hasToken) return;
+    try {
+      await saveSelection?.(id, datasetIds);
+    } catch {}
+  };
+
+  const askInData = async (id: string, query: string, datasetIds: string[]) => {
+    await saveBeforeAsking(id, datasetIds);
+    return api.searchInDataExplore({
+      conversationOptions: {
+        conversationId: id,
+        autoCreateConversation: false,
+      },
+      project: {
+        fields: ["question", "data", "status", "entries"],
+      },
+      query,
+      resultCount: 100,
+      datasetIds,
+    });
+  };
+
   const sendMessage = async (text: string) => {
     if (!text.trim()) return;
     setError(null);
@@ -626,20 +624,11 @@ export default function Chat({
           return;
         }
 
-        const payload = {
-          conversationOptions: {
-            conversationId: conversationId,
-            autoCreateConversation: false,
-          },
-          project: {
-            fields: ["question", "data", "status", "entries"],
-          },
-          query: userMessage.content,
-          resultCount: 100,
-          datasetIds: selectedDatasets,
-        };
-
-        const apiResponse = await api.searchInDataExplore(payload);
+        const apiResponse = await askInData(
+          conversationId,
+          userMessage.content,
+          selectedDatasets,
+        );
 
         // Process the API response directly to create AI message
         const aiMessage = parseSearchInDataExploreResponse(
@@ -667,15 +656,10 @@ export default function Chat({
           setIsGeneratingAIResponse(false);
           return;
         }
-        // Step 1: Create conversation
-        const persistPayload = {
-          name: text,
-        };
-        const persistData = await api.persistConversation(
-          persistPayload,
-          "?f=id&f=etag",
-        );
-        const conversationIdFromPersist = persistData.id;
+        if (conversationId) await saveBeforeAsking(conversationId, []);
+        const conversationIdFromPersist =
+          conversationId ??
+          (await api.persistConversation({ name: text }, "?f=id&f=etag")).id;
         if (!conversationIdFromPersist) {
           setError(ApiErrorMessage.NO_CONVERSATION_ID);
           setIsLoading(false);
@@ -696,6 +680,7 @@ export default function Chat({
               "dataset.id",
               "dataset.code",
               "dataset.name",
+              "dataset.permissions.searchDataset",
               "sourceId",
               "chunkId",
               "language",
@@ -705,12 +690,36 @@ export default function Chat({
           query: text,
           resultCount: 100,
         };
-        const data = await api.searchCrossDataset(payload);
-        if (Array.isArray(data.result)) {
-          const results = data.result as CrossDatasetSearchResult[];
-          newSelectedDatasets = results
+        const [data, globalPermissions] = await Promise.all([
+          api.searchCrossDataset(payload),
+          loadGlobalPermissions(api, api.sessionPrincipalId),
+        ]);
+        const found = Array.isArray(data.result)
+          ? (data.result as CrossDatasetSearchResult[])
+          : [];
+        const results = found.filter((item) =>
+          canChatWithDataset(
+            { permissions: item.dataset?.permissions },
+            globalPermissions,
+          ),
+        );
+        const kept = new Set(results.map((item) => item.dataset?.id));
+        const leftOut = new Set(
+          found
             .map((item) => item.dataset?.id)
-            .filter((id: string | undefined) => typeof id === "string");
+            .filter((id) => typeof id === "string" && !kept.has(id)),
+        );
+        newSelectedDatasets = results
+          .map((item) => item.dataset?.id)
+          .filter((id: string | undefined) => typeof id === "string");
+        raiseNotice(dropNotice("proposal", leftOut.size), newSelectedDatasets);
+        const userMessage: Message = {
+          id: Date.now().toString(),
+          type: "user",
+          content: text,
+          timestamp: new Date(),
+        };
+        if (results.length > 0) {
           foundDatasetNames = results
             .map((item) => item.dataset?.name)
             .filter((name: string | undefined) => typeof name === "string");
@@ -723,13 +732,6 @@ export default function Chat({
           });
           setSelectedDatasetNamesMap(namesMap);
           onSelectedDatasetsChange(newSelectedDatasets);
-
-          const userMessage: Message = {
-            id: Date.now().toString(),
-            type: "user",
-            content: text,
-            timestamp: new Date(),
-          };
 
           const datasetProposal: Array<{ id: string; title: string }> = results
             .map((item) => ({
@@ -751,7 +753,11 @@ export default function Chat({
             datasetProposal,
           };
 
-          setMessages([userMessage, proposalMessage]);
+          if (conversationId) {
+            setMessages((prev) => [...prev, userMessage, proposalMessage]);
+          } else {
+            setMessages([userMessage, proposalMessage]);
+          }
           setInputValue("");
           setIsLoading(false);
           setIsGeneratingAIResponse(false);
@@ -761,6 +767,10 @@ export default function Chat({
           }
           return;
         } else {
+          if (conversationId) {
+            setMessages((prev) => [...prev, userMessage]);
+            setInputValue("");
+          }
           setError("No datasets found for your query.");
           setIsLoading(false);
           setIsGeneratingAIResponse(false);
@@ -964,6 +974,11 @@ export default function Chat({
 
   const chatInputRef = React.useRef<ChatInputRef>(null);
 
+  const handleDeselectAll = () => {
+    changeSelection([]);
+    setSelectedCollection(null);
+  };
+
   const handleRecommendationClick = (recommendation: string) => {
     setInputValue(recommendation);
     setTimeout(() => {
@@ -1011,7 +1026,7 @@ export default function Chat({
       return;
     }
 
-    const datasetIds = proposalMessage.datasetProposal.map((d) => d.id);
+    const datasetIds = [...selectedDatasets];
 
     if (!conversationId || datasetIds.length === 0) {
       setError("Conversation or dataset context is missing.");
@@ -1035,26 +1050,19 @@ export default function Chat({
     };
 
     setMessages((prev) => [...prev, simulatedUserMessage]);
+    setPreviousDatasets(datasetIds);
+    setShowDatasetChangeWarning(false);
     setIsLoading(true);
     setIsGeneratingAIResponse(true);
     setWorkingStep("in-dataset");
     setError(null);
 
     try {
-      const payload = {
-        conversationOptions: {
-          conversationId,
-          autoCreateConversation: false,
-        },
-        project: {
-          fields: ["question", "data", "status", "entries"],
-        },
-        query: previousUserQuestion,
-        resultCount: 100,
+      const apiResponse = await askInData(
+        conversationId,
+        previousUserQuestion,
         datasetIds,
-      };
-
-      const apiResponse = await api.searchInDataExplore(payload);
+      );
       const aiMessage = parseSearchInDataExploreResponse(
         apiResponse,
         datasetIds,
@@ -1088,6 +1096,39 @@ export default function Chat({
       setIsLoading(false);
       setIsGeneratingAIResponse(false);
     }
+  };
+
+  const handleDatasetProposalReselect = (proposalMessageId: string) => {
+    const proposal = messages.find(
+      (m) => m.id === proposalMessageId,
+    )?.datasetProposal;
+    if (!proposal || proposal.length === 0) return;
+    setSelectedCollection(null);
+    setSelectedDatasetNamesMap(
+      Object.fromEntries(proposal.map((d) => [d.id, d.title])),
+    );
+    changeSelection(proposal.map((d) => d.id));
+    openSelectionPanel();
+  };
+
+  const handleRemoveSelectedDataset = (id: string) => {
+    const newSelectedDatasets = selectedDatasets.filter(
+      (datasetId) => datasetId !== id,
+    );
+    changeSelection(newSelectedDatasets);
+
+    if (newSelectedDatasets.length === 0) {
+      setSelectedCollection(null);
+    }
+  };
+
+  const handleDatasetProposalToggle = (id: string, title: string) => {
+    if (selectedDatasets.includes(id)) {
+      handleRemoveSelectedDataset(id);
+      return;
+    }
+    setSelectedDatasetNamesMap((prev) => ({ ...prev, [id]: title }));
+    changeSelection([...selectedDatasets, id]);
   };
 
   const fetchRecommendationsForMessage = async (
@@ -1171,9 +1212,14 @@ export default function Chat({
   };
 
   // Helper: Only disable input when loading or generating AI response
-  const isInputDisabled = isLoading || isGeneratingAIResponse;
+  const isInputDisabled =
+    isLoading ||
+    isGeneratingAIResponse ||
+    isSelectionLoading ||
+    isCollectionLoading;
   // The working status is the waiting indicator; the input only shows its own while none is up
   const isInputSending = isLoading && !isGeneratingAIResponse;
+  const selectionReadOnly = hideCollectionActions || isSourcesPanel;
 
   // Add scroll-to-bottom for messages
   const messagesEndRef = React.useRef<HTMLDivElement>(null);
@@ -1245,6 +1291,10 @@ export default function Chat({
                     onSourcesClick={handleSourcesClick}
                     onRecommendationClick={handleRecommendationClick}
                     onDatasetProposalConfirm={handleDatasetProposalConfirm}
+                    onDatasetProposalReselect={handleDatasetProposalReselect}
+                    onDatasetProposalToggle={handleDatasetProposalToggle}
+                    selectedDatasetIds={selectedDatasets}
+                    isRequestPending={isInputDisabled}
                     showSelectedPanel={showSelectedPanel}
                   />
                 </PowerSearchProvider>
@@ -1268,7 +1318,9 @@ export default function Chat({
             }}
           >
             <div className="pointer-events-auto">
-              <ChatInitialView />
+              <ChatInitialView
+                hasSelectedDatasets={selectedDatasets.length > 0}
+              />
             </div>
           </div>
         )}
@@ -1365,22 +1417,20 @@ export default function Chat({
                 isSourcesPanel ? messageRelatedDatasets : selectedDatasets
               }
               datasets={datasets}
-              onRemoveDataset={(id) => {
-                const newSelectedDatasets = selectedDatasets.filter(
-                  (datasetId) => datasetId !== id,
-                );
-                onSelectedDatasetsChange(newSelectedDatasets);
-
-                // If all datasets are removed and a collection was selected, clear the collection
-                if (newSelectedDatasets.length === 0 && selectedCollection) {
-                  setSelectedCollection(null);
-                }
-              }}
-              onAddToCollection={() => setShowAddDatasetsModal(true)}
+              onRemoveDataset={handleRemoveSelectedDataset}
+              onDeselectAll={selectionReadOnly ? undefined : handleDeselectAll}
               onClose={handleClosePanel}
-              selectedDatasetNamesMap={selectedDatasetNamesMap}
-              hideAddToCollection={true}
-              hideRemoveDataset={hideCollectionActions}
+              selectedDatasetNamesMap={{
+                ...selectedDatasetNames,
+                ...selectedDatasetNamesMap,
+              }}
+              hideRemoveDataset={selectionReadOnly}
+              isRemoveDisabled={isInputDisabled}
+              notice={
+                notice && !isSourcesPanel ? (
+                  <InlineNotice tone="caution" title={notice} />
+                ) : undefined
+              }
               customHeaderTitle={
                 isSourcesPanel
                   ? `Sources (${messageRelatedDatasets.length})`
@@ -1396,7 +1446,7 @@ export default function Chat({
         isVisible={showAddDatasetsModal}
         onClose={() => setShowAddDatasetsModal(false)}
         datasets={datasets}
-        onSelectedDatasetsChange={onSelectedDatasetsChange}
+        onSelectedDatasetsChange={changeSelection}
       />
     </div>
   );

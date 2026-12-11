@@ -6,10 +6,18 @@ import {
   waitFor,
 } from "@testing-library/react";
 import type React from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { useState } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const push = vi.fn();
+const address = vi.hoisted(() => ({ params: new URLSearchParams() }));
+const picker = vi.hoisted(() => ({
+  collection: { id: "col-7", name: "Weather" } as Record<string, unknown>,
+}));
 const router = { push, replace: vi.fn() };
+const collectionsState = vi.hoisted(() => ({
+  apiCollections: [] as Record<string, unknown>[],
+}));
 
 const api: Record<string, unknown> & {
   persistConversation: ReturnType<typeof vi.fn>;
@@ -17,6 +25,7 @@ const api: Record<string, unknown> & {
   searchInDataExplore: ReturnType<typeof vi.fn>;
 } = {
   hasToken: true,
+  sessionPrincipalId: null,
   persistConversation: vi.fn(),
   searchCrossDataset: vi.fn(),
   searchInDataExplore: vi.fn(),
@@ -31,7 +40,7 @@ const apiProxy = new Proxy(api, {
 vi.mock("next/navigation", () => ({
   useRouter: () => router,
   usePathname: () => "/chat",
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => address.params,
 }));
 vi.mock("@/contexts/FeatureFlagsContext", () => ({
   useFeatureFlag: () => false,
@@ -39,7 +48,7 @@ vi.mock("@/contexts/FeatureFlagsContext", () => ({
 vi.mock("@/hooks/useApi", () => ({ useApi: () => apiProxy }));
 vi.mock("@/contexts/CollectionsContext", () => ({
   useCollections: () => ({
-    apiCollections: [],
+    apiCollections: collectionsState.apiCollections,
     collections: [],
     extraCollections: [],
     isLoading: false,
@@ -51,6 +60,7 @@ vi.mock("@ui/chat/ChatInput", () => ({
     onChange: (v: string) => void;
     onSend: (e?: unknown) => void;
     onSelectCollection?: (c: unknown) => void;
+    selectedCollection?: { name?: string } | null;
     placeholder?: string;
     error?: string | null;
     isLoading?: boolean;
@@ -60,11 +70,12 @@ vi.mock("@ui/chat/ChatInput", () => ({
       {props.error ? <p>{props.error}</p> : null}
       {props.isLoading ? <p>Sending...</p> : null}
       {props.disabled ? <p>Input locked</p> : null}
+      {props.selectedCollection ? (
+        <p>Collection: {props.selectedCollection.name}</p>
+      ) : null}
       <button
         type="button"
-        onClick={() =>
-          props.onSelectCollection?.({ id: "col-7", name: "Weather" })
-        }
+        onClick={() => props.onSelectCollection?.(picker.collection)}
       >
         Pick collection
       </button>
@@ -85,17 +96,31 @@ vi.mock("@ui/chat/ChatMessages", () => ({
     messages,
     pendingStep,
     onDatasetProposalConfirm,
+    onDatasetProposalReselect,
+    onDatasetProposalToggle,
+    selectedDatasetIds,
+    isRequestPending,
+    onSourcesClick,
   }: {
     messages: {
       id: string;
       content: string;
+      sources?: number;
       recommendations?: string[];
-      datasetProposal?: unknown[];
+      datasetProposal?: { id: string; title: string }[];
+      datasetProposalSubmitting?: boolean;
+      datasetProposalResolved?: boolean;
     }[];
     pendingStep?: string;
     onDatasetProposalConfirm?: (id: string) => void;
+    onDatasetProposalReselect?: (id: string) => void;
+    onDatasetProposalToggle?: (id: string, title: string) => void;
+    selectedDatasetIds?: string[];
+    isRequestPending?: boolean;
+    onSourcesClick?: (id: string) => void;
   }) => (
     <ul>
+      <li>Selected: {selectedDatasetIds?.join(", ")}</li>
       {messages.map((m) => (
         <li key={m.id}>
           {m.content}
@@ -103,12 +128,43 @@ vi.mock("@ui/chat/ChatMessages", () => ({
             <span key={r}>Suggestion: {r}</span>
           ))}
           {m.recommendations ? <span>Suggestions settled</span> : null}
+          {m.datasetProposal?.map((d) => (
+            <span key={d.id}>Proposed: {d.title}</span>
+          ))}
+          {m.datasetProposal?.map((d) => (
+            <button
+              key={`toggle-${d.id}`}
+              type="button"
+              onClick={() => onDatasetProposalToggle?.(d.id, d.title)}
+            >
+              Toggle {d.title}
+            </button>
+          ))}
           {m.datasetProposal ? (
             <button
               type="button"
+              disabled={
+                m.datasetProposalSubmitting ||
+                m.datasetProposalResolved ||
+                isRequestPending
+              }
               onClick={() => onDatasetProposalConfirm?.(m.id)}
             >
               Use these datasets
+            </button>
+          ) : null}
+          {m.datasetProposal ? (
+            <button
+              type="button"
+              disabled={isRequestPending}
+              onClick={() => onDatasetProposalReselect?.(m.id)}
+            >
+              Put proposal back
+            </button>
+          ) : null}
+          {m.sources ? (
+            <button type="button" onClick={() => onSourcesClick?.(m.id)}>
+              Sources
             </button>
           ) : null}
         </li>
@@ -117,34 +173,100 @@ vi.mock("@ui/chat/ChatMessages", () => ({
     </ul>
   ),
 }));
-vi.mock("@ui/chat/ChatInitialView", () => ({ default: () => null }));
+vi.mock("@ui/chat/ChatInitialView", () => ({
+  default: ({ hasSelectedDatasets }: { hasSelectedDatasets?: boolean }) =>
+    hasSelectedDatasets ? <p>Empty view with datasets</p> : null,
+}));
 vi.mock("@ui/chat/ChatMessagesSkeleton", () => ({
   ChatMessagesSkeleton: () => null,
 }));
-vi.mock("@ui/chat/DatasetChangeWarning", () => ({ default: () => null }));
+vi.mock("@ui/chat/DatasetChangeWarning", () => ({
+  default: ({ isVisible }: { isVisible: boolean }) =>
+    isVisible ? <p>Selected datasets changed</p> : null,
+}));
 vi.mock("../SelectedDatasetsPanel", () => ({
   default: ({
     selectedDatasetIds,
     datasets,
+    selectedDatasetNamesMap = {},
+    notice,
+    onDeselectAll,
+    onRemoveDataset,
+    hideRemoveDataset,
+    isRemoveDisabled,
   }: {
     selectedDatasetIds: string[];
     datasets: { id: string; name?: string; title?: string }[];
+    selectedDatasetNamesMap?: Record<string, string>;
+    notice?: React.ReactNode;
+    onDeselectAll?: () => void;
+    onRemoveDataset?: (id: string) => void;
+    hideRemoveDataset?: boolean;
+    isRemoveDisabled?: boolean;
   }) => (
-    <ul aria-label="Selected datasets panel">
-      {selectedDatasetIds.map((id) => {
-        const found = datasets.find((d) => d.id === id);
-        return <li key={id}>{found ? `Details: ${id}` : `Missing: ${id}`}</li>;
-      })}
-    </ul>
+    <>
+      {notice == null ? null : <div role="status">{notice}</div>}
+      <ul aria-label="Selected datasets panel">
+        {selectedDatasetIds.map((id) => {
+          const found = datasets.find((d) => d.id === id);
+          return (
+            <li key={id}>
+              {found ? `Details: ${id}` : `Missing: ${id}`}
+              {selectedDatasetNamesMap[id]
+                ? ` Named: ${selectedDatasetNamesMap[id]}`
+                : null}
+              {onRemoveDataset && !hideRemoveDataset ? (
+                <button
+                  type="button"
+                  disabled={isRemoveDisabled}
+                  onClick={() => onRemoveDataset(id)}
+                >
+                  Remove {id}
+                </button>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+      {onDeselectAll ? (
+        <button
+          type="button"
+          disabled={isRemoveDisabled}
+          onClick={onDeselectAll}
+        >
+          Deselect All
+        </button>
+      ) : null}
+    </>
   ),
 }));
-vi.mock("../AddDatasetsModal", () => ({ default: () => null }));
+vi.mock("../AddDatasetsModal", () => ({
+  default: ({
+    onSelectedDatasetsChange,
+  }: {
+    onSelectedDatasetsChange: (ids: string[]) => void;
+  }) => (
+    <button type="button" onClick={() => onSelectedDatasetsChange(["ds-m"])}>
+      Add from modal
+    </button>
+  ),
+}));
 
+import { forgetGlobalPermissions } from "@/lib/chatSelection/globalPermissions";
 import { handoffStore } from "@/lib/intentRouting/handoffStore";
 import Chat from "./Chat";
 
 const crossDatasetResult = {
-  result: [{ dataset: { id: "ds-1", code: "c", name: "Basel weather" } }],
+  result: [
+    {
+      dataset: {
+        id: "ds-1",
+        code: "c",
+        name: "Basel weather",
+        permissions: ["searchdataset"],
+      },
+    },
+  ],
 };
 
 const renderChat = (props: Partial<React.ComponentProps<typeof Chat>> = {}) =>
@@ -157,6 +279,21 @@ const renderChat = (props: Partial<React.ComponentProps<typeof Chat>> = {}) =>
       {...props}
     />,
   );
+
+function StatefulChat(props: Partial<React.ComponentProps<typeof Chat>>) {
+  const [selected, setSelected] = useState<string[]>(
+    props.selectedDatasets ?? [],
+  );
+  return (
+    <Chat
+      conversationId={null}
+      initialMessages={undefined}
+      {...props}
+      selectedDatasets={selected}
+      onSelectedDatasetsChange={setSelected}
+    />
+  );
+}
 
 describe("Chat – first question without datasets", () => {
   beforeEach(() => {
@@ -193,6 +330,277 @@ describe("Chat – first question without datasets", () => {
       },
     });
     expect(screen.getByText("average rainfall in Basel")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "This dataset looks relevant to your question. Use it to answer?",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  const ask = async (text = "average rainfall in Basel") => {
+    fireEvent.change(screen.getByLabelText("Message"), {
+      target: { value: text },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    });
+  };
+
+  it("asks discovery for the caller's search grant on each proposed dataset", async () => {
+    renderChat();
+    await ask();
+
+    await waitFor(() => expect(api.searchCrossDataset).toHaveBeenCalled());
+    const fields: string[] =
+      api.searchCrossDataset.mock.calls[0][0].project.fields;
+    expect(fields).toContain("dataset.permissions.searchDataset");
+    expect(fields.filter((f) => f.includes("permissions"))).toEqual([
+      "dataset.permissions.searchDataset",
+    ]);
+  });
+
+  it("proposes and selects only the datasets the user may search", async () => {
+    const onSelectedDatasetsChange = vi.fn();
+    api.searchCrossDataset.mockResolvedValue({
+      result: [
+        {
+          dataset: {
+            id: "ds-browse",
+            name: "Browse only",
+            permissions: ["browsedataset"],
+          },
+        },
+        {
+          dataset: {
+            id: "ds-1",
+            name: "Basel weather",
+            permissions: ["searchdataset"],
+          },
+        },
+        { dataset: { id: "ds-none", name: "No grant data" } },
+      ],
+    });
+    renderChat({ onSelectedDatasetsChange });
+    await ask();
+
+    expect(await screen.findByText("Proposed: Basel weather")).toBeVisible();
+    expect(screen.queryByText("Proposed: Browse only")).toBeNull();
+    expect(screen.queryByText("Proposed: No grant data")).toBeNull();
+    expect(onSelectedDatasetsChange).toHaveBeenLastCalledWith(["ds-1"]);
+  });
+
+  it("proposes datasets without own grant when the user may search globally", async () => {
+    forgetGlobalPermissions();
+    api.sessionPrincipalId = "user-1";
+    api.getPrincipalPermissions = vi.fn().mockResolvedValue(["SearchDataset"]);
+    api.searchCrossDataset.mockResolvedValue({
+      result: [
+        { dataset: { id: "ds-none", name: "No grant data" } },
+        {
+          dataset: {
+            id: "ds-browse",
+            name: "Browse only",
+            permissions: ["browsedataset"],
+          },
+        },
+      ],
+    });
+    const onSelectedDatasetsChange = vi.fn();
+    try {
+      renderChat({ onSelectedDatasetsChange });
+      await ask();
+
+      expect(await screen.findByText("Proposed: No grant data")).toBeVisible();
+      expect(screen.getByText("Proposed: Browse only")).toBeVisible();
+      expect(onSelectedDatasetsChange).toHaveBeenLastCalledWith([
+        "ds-none",
+        "ds-browse",
+      ]);
+    } finally {
+      api.sessionPrincipalId = null;
+    }
+  });
+
+  it("counts each dataset left out of the proposal once", async () => {
+    const browseOnly = {
+      dataset: {
+        id: "ds-browse",
+        name: "Browse only",
+        permissions: ["browsedataset"],
+      },
+    };
+    api.searchCrossDataset.mockResolvedValue({
+      result: [
+        browseOnly,
+        crossDatasetResult.result[0],
+        browseOnly,
+        { dataset: { id: "ds-none", name: "No grant data" } },
+      ],
+    });
+    render(<StatefulChat />);
+    await ask();
+
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "2 datasets found for your question weren't proposed because you can't search them.",
+    );
+  });
+
+  it("has no proposal notice when every found dataset may be searched", async () => {
+    render(<StatefulChat />);
+    await ask();
+
+    await screen.findByText("Proposed: Basel weather");
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("says no datasets were found when none of them may be searched", async () => {
+    api.searchCrossDataset.mockResolvedValue({
+      result: [
+        {
+          dataset: {
+            id: "ds-browse",
+            name: "Browse only",
+            permissions: ["browsedataset"],
+          },
+        },
+      ],
+    });
+    renderChat();
+    await ask();
+
+    expect(
+      await screen.findByText("No datasets found for your query."),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Use these datasets" }),
+    ).toBeNull();
+  });
+});
+
+describe("Chat – a question without datasets in an open conversation", () => {
+  const history = [
+    {
+      kind: 0,
+      data: { payload: { query: "average rainfall in Basel" } },
+      createdAt: "2026-11-20T10:00:00Z",
+    },
+    {
+      kind: 1,
+      data: {
+        payload: [
+          { dataset: { id: "ds-1", name: "Basel weather" } },
+          { dataset: { id: "ds-2", name: "Basel rain" } },
+        ],
+      },
+      createdAt: "2026-11-20T10:00:01Z",
+    },
+  ] as unknown as React.ComponentProps<typeof Chat>["initialMessages"];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.matchMedia = vi.fn().mockReturnValue({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+    api.queryDatasets = vi.fn().mockReturnValue(new Promise(() => {}));
+    api.persistConversation.mockResolvedValue({ id: "conv-new" });
+    api.searchCrossDataset.mockResolvedValue(crossDatasetResult);
+  });
+
+  const askAfterDeselectAll = async (
+    text: string,
+    props: Partial<React.ComponentProps<typeof Chat>> = {},
+  ) => {
+    render(
+      <StatefulChat
+        selectedDatasets={["ds-1", "ds-2"]}
+        conversationId="conv-1"
+        initialMessages={history}
+        {...props}
+      />,
+    );
+    await act(async () => {
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Deselect All" }),
+      );
+    });
+    fireEvent.change(screen.getByLabelText("Message"), {
+      target: { value: text },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    });
+  };
+
+  it("discovers in the same conversation instead of creating a new one", async () => {
+    await askAfterDeselectAll("rainfall in Zurich");
+
+    await waitFor(() => expect(api.searchCrossDataset).toHaveBeenCalledOnce());
+    expect(api.persistConversation).not.toHaveBeenCalled();
+    expect(api.searchCrossDataset.mock.calls[0][0]).toMatchObject({
+      query: "rainfall in Zurich",
+      conversationOptions: {
+        conversationId: "conv-1",
+        autoCreateConversation: false,
+      },
+    });
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("saves the emptied selection before discovering", async () => {
+    const saveSelection = vi.fn().mockResolvedValue(true);
+    await askAfterDeselectAll("rainfall in Zurich", { saveSelection });
+
+    await waitFor(() => expect(api.searchCrossDataset).toHaveBeenCalledOnce());
+    expect(saveSelection).toHaveBeenCalledExactlyOnceWith("conv-1", []);
+    expect(saveSelection.mock.invocationCallOrder[0]).toBeLessThan(
+      api.searchCrossDataset.mock.invocationCallOrder[0],
+    );
+  });
+
+  it("discovers only once the emptied selection is saved", async () => {
+    let saved: (ok: boolean) => void = () => {};
+    const saveSelection = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          saved = resolve;
+        }),
+    );
+    await askAfterDeselectAll("rainfall in Zurich", { saveSelection });
+
+    expect(saveSelection).toHaveBeenCalledOnce();
+    expect(api.searchCrossDataset).not.toHaveBeenCalled();
+
+    await act(async () => saved(true));
+    await waitFor(() => expect(api.searchCrossDataset).toHaveBeenCalledOnce());
+  });
+
+  it("still discovers when saving the emptied selection fails", async () => {
+    const saveSelection = vi.fn().mockRejectedValue(new Error("offline"));
+    await askAfterDeselectAll("rainfall in Zurich", { saveSelection });
+
+    await waitFor(() => expect(api.searchCrossDataset).toHaveBeenCalledOnce());
+  });
+
+  it("keeps the question in the thread when nothing is found", async () => {
+    api.searchCrossDataset.mockResolvedValue({ result: [] });
+    await askAfterDeselectAll("rainfall on Mars");
+
+    expect(await screen.findByText("rainfall on Mars")).toBeInTheDocument();
+    expect(
+      screen.getByText("No datasets found for your query."),
+    ).toBeInTheDocument();
+  });
+
+  it("adds the question and its proposal below the earlier messages", async () => {
+    await askAfterDeselectAll("rainfall in Zurich");
+
+    const asked = await screen.findByText("rainfall in Zurich");
+    const earlier = screen.getAllByText("average rainfall in Basel")[0];
+    expect(
+      earlier.compareDocumentPosition(asked) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(
       screen.getByText(
         "This dataset looks relevant to your question. Use it to answer?",
@@ -315,7 +723,11 @@ describe("Chat – working status", () => {
   it("answers from the offered datasets once the user confirms them", async () => {
     const answer = pending();
     api.searchInDataExplore.mockReturnValue(answer.promise);
-    renderChat({ conversationId: "conv-1", initialMessages: proposalHistory });
+    renderChat({
+      selectedDatasets: ["ds-1"],
+      conversationId: "conv-1",
+      initialMessages: proposalHistory,
+    });
     const confirm = await screen.findByRole("button", {
       name: "Use these datasets",
     });
@@ -362,7 +774,11 @@ describe("Chat – working status", () => {
   it("removes the working status when answering from confirmed datasets fails", async () => {
     const answer = pending();
     api.searchInDataExplore.mockReturnValue(answer.promise);
-    renderChat({ conversationId: "conv-1", initialMessages: proposalHistory });
+    renderChat({
+      selectedDatasets: ["ds-1"],
+      conversationId: "conv-1",
+      initialMessages: proposalHistory,
+    });
     const confirm = await screen.findByRole("button", {
       name: "Use these datasets",
     });
@@ -592,6 +1008,7 @@ describe("Chat – Home handoff", () => {
 describe("Chat – collection selection", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    collectionsState.apiCollections = [];
     window.matchMedia = vi.fn().mockReturnValue({
       matches: false,
       addEventListener: vi.fn(),
@@ -599,9 +1016,18 @@ describe("Chat – collection selection", () => {
     });
   });
 
+  const pick = async () => {
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Pick collection" }));
+    });
+  };
+
   it("asks the Gateway for the collection's datasets with collectionIds", async () => {
     const queryDatasets = vi.fn().mockResolvedValue({
-      items: [{ id: "ds-a" }, { id: "ds-b" }],
+      items: [
+        { id: "ds-a", name: "A", permissions: ["searchdataset"] },
+        { id: "ds-b", name: "B", permissions: ["searchdataset"] },
+      ],
       count: 2,
     });
     api.queryDatasets = queryDatasets;
@@ -619,5 +1045,898 @@ describe("Chat – collection selection", () => {
     await waitFor(() =>
       expect(onSelectedDatasetsChange).toHaveBeenCalledWith(["ds-a", "ds-b"]),
     );
+  });
+
+  it.each([
+    ["has no datasets to select", () => Promise.resolve({ items: [] })],
+    ["can't be read", () => Promise.reject(new Error("offline"))],
+  ])(
+    "asks once for the address's collection when it %s",
+    async (_case, answer) => {
+      collectionsState.apiCollections = [{ id: "col-9", name: "Empty" }];
+      const queryDatasets = vi.fn(answer);
+      api.queryDatasets = queryDatasets;
+      render(<StatefulChat initialCollectionId="col-9" />);
+
+      await waitFor(() =>
+        expect(screen.getByRole("status")).toHaveTextContent(/collection/i),
+      );
+      for (let round = 0; round < 5; round += 1) {
+        await act(async () => {});
+      }
+
+      expect(queryDatasets).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText("Input locked")).toBeNull();
+    },
+  );
+
+  it("says so when the collection has no datasets to select", async () => {
+    api.queryDatasets = vi.fn().mockResolvedValue({ items: [], count: 0 });
+    render(<StatefulChat selectedDatasets={["ds-old"]} />);
+
+    await pick();
+
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "This collection has no datasets you can search right now.",
+      ),
+    );
+    expect(screen.queryByText(/ds-old/)).toBeNull();
+    expect(screen.queryByText("Input locked")).toBeNull();
+  });
+
+  describe("for a collection that lists its datasets", () => {
+    beforeEach(() => {
+      picker.collection = {
+        id: "col-meteo",
+        name: "Meteo",
+        datasets: [
+          { id: "ds-era", code: "era", name: "Era5land" },
+          { id: "ds-rain", code: "rain", name: "Rainfall" },
+        ],
+      };
+    });
+    afterEach(() => {
+      picker.collection = { id: "col-7", name: "Weather" };
+    });
+
+    it("selects only the datasets the user may search, named by the lookup, and says how many were left out", async () => {
+      api.queryDatasets = vi.fn().mockResolvedValue({
+        items: [
+          { id: "ds-era", name: "Era5land" },
+          {
+            id: "ds-rain",
+            name: "Rainfall (daily)",
+            permissions: ["searchdataset"],
+          },
+        ],
+      });
+      render(<StatefulChat />);
+
+      await pick();
+
+      expect(
+        (await screen.findAllByText(/ds-rain Named: Rainfall \(daily\)/))[0],
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/ds-era/)).toBeNull();
+      expect(screen.getAllByRole("status")[0]).toHaveTextContent(
+        "1 dataset from this collection wasn't added because you can't search it or it's no longer available.",
+      );
+    });
+
+    it("locks the question box until the collection's datasets are checked", async () => {
+      let answer: (value: unknown) => void = () => {};
+      api.queryDatasets = vi.fn().mockReturnValue(
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+      );
+      render(<StatefulChat />);
+
+      await pick();
+      expect(screen.getByText("Input locked")).toBeInTheDocument();
+
+      await act(async () =>
+        answer({
+          items: [
+            { id: "ds-rain", name: "Rainfall", permissions: ["searchdataset"] },
+          ],
+        }),
+      );
+      expect(screen.queryByText("Input locked")).toBeNull();
+    });
+
+    it("selects nothing and explains it when none may be searched", async () => {
+      api.queryDatasets = vi.fn().mockResolvedValue({
+        items: [{ id: "ds-era", name: "Era5land" }],
+      });
+      render(<StatefulChat selectedDatasets={["ds-old"]} />);
+
+      await pick();
+
+      await waitFor(() =>
+        expect(screen.getByRole("status")).toHaveTextContent(
+          "2 datasets from this collection weren't added because you can't search them or they're no longer available.",
+        ),
+      );
+      expect(screen.queryByText(/ds-old/)).toBeNull();
+    });
+
+    it("selects nothing and says so when the lookup fails", async () => {
+      api.queryDatasets = vi.fn().mockRejectedValue(new Error("502"));
+      render(<StatefulChat selectedDatasets={["ds-old"]} />);
+
+      await pick();
+
+      await waitFor(() =>
+        expect(screen.getByRole("status")).toHaveTextContent(
+          "We couldn't load this collection's datasets. Pick it again to retry.",
+        ),
+      );
+      expect(screen.queryByText(/ds-old/)).toBeNull();
+      expect(screen.queryByText("Input locked")).toBeNull();
+    });
+  });
+});
+
+describe("Chat – handed-over selection", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.matchMedia = vi.fn().mockReturnValue({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+    api.queryDatasets = vi.fn().mockReturnValue(new Promise(() => {}));
+  });
+
+  it("names the handed-over datasets in the panel before their details load", () => {
+    renderChat({
+      selectedDatasets: ["ds-a"],
+      selectedDatasetNames: { "ds-a": "Air quality" },
+    });
+
+    expect(
+      screen.getByText("Missing: ds-a Named: Air quality"),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the hand-over notice in the panel", () => {
+    renderChat({
+      selectionNotice: "The selected datasets could not be loaded.",
+    });
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "The selected datasets could not be loaded.",
+    );
+  });
+
+  it("shows no notice without one", () => {
+    renderChat();
+
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  describe("on a screen where the panel starts closed", () => {
+    const width = window.innerWidth;
+    beforeEach(() => {
+      window.innerWidth = 800;
+    });
+    afterEach(() => {
+      window.innerWidth = width;
+    });
+
+    it("opens the panel to show the hand-over notice", () => {
+      renderChat({ selectionNotice: "2 datasets were removed." });
+
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "2 datasets were removed.",
+      );
+    });
+
+    it("keeps the panel closed without a notice", () => {
+      renderChat({ selectedDatasets: ["ds-a"] });
+
+      expect(
+        screen.queryByRole("list", { name: "Selected datasets panel" }),
+      ).not.toBeInTheDocument();
+    });
+  });
+
+  it("locks the input while the handed-over selection loads", () => {
+    renderChat({ isSelectionLoading: true });
+
+    expect(screen.getByText("Input locked")).toBeInTheDocument();
+  });
+
+  it.each([
+    [["ds-a"], true],
+    [[], false],
+  ])(
+    "with selection %j the empty view mentions datasets: %s",
+    (selectedDatasets, shown) => {
+      renderChat({ selectedDatasets });
+
+      expect(screen.queryByText("Empty view with datasets") !== null).toBe(
+        shown,
+      );
+    },
+  );
+});
+
+describe("Chat – clearing the selection", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.matchMedia = vi.fn().mockReturnValue({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+    api.queryDatasets = vi.fn().mockReturnValue(new Promise(() => {}));
+  });
+  afterEach(() => {
+    address.params = new URLSearchParams();
+  });
+
+  const click = async (name: string) => {
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole("button", { name })[0]);
+    });
+  };
+
+  it("Deselect All empties the selection and passes the empty selection on", async () => {
+    const followSelection = vi.fn();
+    render(
+      <StatefulChat
+        selectedDatasets={["ds-a", "ds-b"]}
+        followSelection={followSelection}
+      />,
+    );
+
+    await click("Deselect All");
+
+    expect(screen.queryByText(/ds-a/)).toBeNull();
+    expect(followSelection).toHaveBeenCalledExactlyOnceWith([]);
+  });
+
+  it("Deselect All clears the picked collection", async () => {
+    api.queryDatasets = vi.fn().mockResolvedValue({
+      items: [{ id: "ds-a", name: "A", permissions: ["searchdataset"] }],
+    });
+    render(<StatefulChat />);
+    await click("Pick collection");
+    await screen.findAllByText("Collection: Weather");
+
+    await click("Deselect All");
+
+    expect(screen.queryByText("Collection: Weather")).toBeNull();
+  });
+
+  it("removing the last dataset of a picked collection clears the collection, but not before", async () => {
+    api.queryDatasets = vi.fn().mockResolvedValue({
+      items: [
+        { id: "ds-a", name: "A", permissions: ["searchdataset"] },
+        { id: "ds-b", name: "B", permissions: ["searchdataset"] },
+      ],
+    });
+    render(<StatefulChat />);
+    await click("Pick collection");
+    await screen.findAllByText("Collection: Weather");
+
+    await click("Remove ds-a");
+    expect(screen.getAllByText("Collection: Weather")).not.toHaveLength(0);
+
+    await click("Remove ds-b");
+    expect(screen.queryByText("Collection: Weather")).toBeNull();
+  });
+
+  describe("each selection change made here is passed on", () => {
+    it("passes on what remains after each removal", async () => {
+      const followSelection = vi.fn();
+      render(
+        <StatefulChat
+          selectedDatasets={["ds-a", "ds-b"]}
+          followSelection={followSelection}
+        />,
+      );
+
+      await click("Remove ds-a");
+      await click("Remove ds-b");
+
+      expect(followSelection.mock.calls).toEqual([[["ds-b"]], [[]]]);
+    });
+
+    it("passes on a picked collection's datasets", async () => {
+      api.queryDatasets = vi.fn().mockResolvedValue({
+        items: [{ id: "ds-b", name: "B", permissions: ["searchdataset"] }],
+      });
+      const followSelection = vi.fn();
+      render(
+        <StatefulChat
+          selectedDatasets={["ds-a"]}
+          followSelection={followSelection}
+        />,
+      );
+
+      await click("Pick collection");
+
+      await waitFor(() =>
+        expect(followSelection).toHaveBeenLastCalledWith(["ds-b"]),
+      );
+    });
+
+    it("passes on datasets added in the Add datasets dialog", async () => {
+      const followSelection = vi.fn();
+      render(<StatefulChat followSelection={followSelection} />);
+
+      await click("Add from modal");
+
+      expect(screen.getAllByText(/ds-m/)).not.toHaveLength(0);
+      expect(followSelection).toHaveBeenCalledExactlyOnceWith(["ds-m"]);
+    });
+  });
+
+  it("offers no Deselect All for a pinned selection (Weather or Math)", () => {
+    render(<StatefulChat selectedDatasets={["ds-a"]} hideCollectionActions />);
+
+    expect(screen.queryByRole("button", { name: "Deselect All" })).toBeNull();
+  });
+
+  it("offers no Deselect All in the Sources view", async () => {
+    api.persistConversation.mockResolvedValue({ id: "conv-1" });
+    api.searchCrossDataset.mockResolvedValue(crossDatasetResult);
+    render(<StatefulChat />);
+    fireEvent.change(screen.getByLabelText("Message"), {
+      target: { value: "rain" },
+    });
+    await click("Send");
+    expect(
+      screen.getAllByRole("button", { name: "Deselect All" }),
+    ).not.toHaveLength(0);
+
+    await click("Sources");
+
+    expect(screen.queryByRole("button", { name: "Deselect All" })).toBeNull();
+  });
+
+  it("offers no per-dataset remove in the Sources view", async () => {
+    api.persistConversation.mockResolvedValue({ id: "conv-1" });
+    api.searchCrossDataset.mockResolvedValue(crossDatasetResult);
+    render(<StatefulChat />);
+    fireEvent.change(screen.getByLabelText("Message"), {
+      target: { value: "rain" },
+    });
+    await click("Send");
+    expect(
+      screen.getAllByRole("button", { name: /^Remove / }),
+    ).not.toHaveLength(0);
+
+    await click("Sources");
+
+    expect(screen.queryByRole("button", { name: /^Remove / })).toBeNull();
+  });
+
+  it("offers no per-dataset remove where the page hides it (Weather and Math chats)", () => {
+    render(<StatefulChat selectedDatasets={["ds-a"]} hideCollectionActions />);
+
+    expect(screen.queryByRole("button", { name: /^Remove / })).toBeNull();
+  });
+});
+
+describe("Chat – proposal follows the selection", () => {
+  const proposalHistory = [
+    {
+      kind: 0,
+      data: { payload: { query: "average rainfall in Basel" } },
+      createdAt: "2026-11-20T10:00:00Z",
+    },
+    {
+      kind: 1,
+      data: {
+        payload: [
+          { dataset: { id: "ds-1", name: "Basel weather" } },
+          { dataset: { id: "ds-2", name: "Basel rain" } },
+        ],
+      },
+      createdAt: "2026-11-20T10:00:01Z",
+    },
+  ] as unknown as React.ComponentProps<typeof Chat>["initialMessages"];
+
+  const width = window.innerWidth;
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.matchMedia = vi.fn().mockReturnValue({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+    api.queryDatasets = vi.fn().mockReturnValue(new Promise(() => {}));
+    api.searchInDataExplore.mockReturnValue(new Promise(() => {}));
+  });
+  afterEach(() => {
+    window.innerWidth = width;
+  });
+
+  const click = async (name: string) => {
+    await act(async () => {
+      fireEvent.click(await screen.findByRole("button", { name }));
+    });
+  };
+
+  it("a proposal chip deselects a selected dataset", async () => {
+    render(
+      <StatefulChat
+        selectedDatasets={["ds-1", "ds-2"]}
+        conversationId="conv-1"
+        initialMessages={proposalHistory}
+      />,
+    );
+
+    await click("Toggle Basel weather");
+
+    expect(screen.getByText("Selected: ds-2")).toBeInTheDocument();
+    expect(api.searchInDataExplore).not.toHaveBeenCalled();
+  });
+
+  it("a proposal chip selects a dataset with its name", async () => {
+    render(
+      <StatefulChat
+        selectedDatasets={["ds-1"]}
+        conversationId="conv-1"
+        initialMessages={proposalHistory}
+      />,
+    );
+
+    await click("Toggle Basel rain");
+
+    expect(screen.getByText("Selected: ds-1, ds-2")).toBeInTheDocument();
+    const panel = screen.getAllByRole("list", {
+      name: "Selected datasets panel",
+    })[0];
+    expect(panel).toHaveTextContent("ds-2 Named: Basel rain");
+  });
+
+  it.each([
+    ["deselects", ["ds-1"], "Toggle Basel weather", []],
+    ["selects", ["ds-1"], "Toggle Basel rain", ["ds-1", "ds-2"]],
+    ["puts back", [], "Put proposal back", ["ds-1", "ds-2"]],
+  ])("passes on what a proposal %s", async (_, selected, button, expected) => {
+    const followSelection = vi.fn();
+    render(
+      <StatefulChat
+        selectedDatasets={selected}
+        conversationId="conv-1"
+        initialMessages={proposalHistory}
+        followSelection={followSelection}
+      />,
+    );
+
+    await click(button);
+
+    expect(followSelection).toHaveBeenCalledExactlyOnceWith(expected);
+  });
+
+  it("tells the proposal which datasets are selected", async () => {
+    render(
+      <StatefulChat
+        selectedDatasets={["ds-9"]}
+        conversationId="conv-1"
+        initialMessages={proposalHistory}
+      />,
+    );
+
+    expect(await screen.findByText("Selected: ds-9")).toBeInTheDocument();
+  });
+
+  it("answers from the current selection, not the proposal", async () => {
+    render(
+      <StatefulChat
+        selectedDatasets={["ds-9"]}
+        conversationId="conv-1"
+        initialMessages={proposalHistory}
+      />,
+    );
+
+    await click("Use these datasets");
+
+    expect(api.searchInDataExplore).toHaveBeenCalledOnce();
+    expect(api.searchInDataExplore.mock.calls[0][0].datasetIds).toEqual([
+      "ds-9",
+    ]);
+  });
+
+  it("puts the proposal's datasets back, named, and opens the panel without answering", async () => {
+    window.innerWidth = 800;
+    render(
+      <StatefulChat
+        selectedDatasets={[]}
+        conversationId="conv-1"
+        initialMessages={proposalHistory}
+      />,
+    );
+    expect(
+      screen.queryByRole("list", { name: "Selected datasets panel" }),
+    ).toBeNull();
+
+    await click("Put proposal back");
+
+    expect(screen.getByText("Selected: ds-1, ds-2")).toBeInTheDocument();
+    const panel = screen.getAllByRole("list", {
+      name: "Selected datasets panel",
+    })[0];
+    expect(panel).toHaveTextContent("ds-1 Named: Basel weather");
+    expect(panel).toHaveTextContent("ds-2 Named: Basel rain");
+    expect(api.searchInDataExplore).not.toHaveBeenCalled();
+  });
+
+  it("keeps the clicked proposal disabled while it answers", async () => {
+    render(
+      <StatefulChat
+        selectedDatasets={["ds-9"]}
+        conversationId="conv-1"
+        initialMessages={proposalHistory}
+      />,
+    );
+
+    await click("Use these datasets");
+
+    expect(
+      screen.getByRole("button", { name: "Use these datasets" }),
+    ).toBeDisabled();
+  });
+
+  it("keeps the proposal disabled once answered", async () => {
+    api.searchInDataExplore.mockResolvedValue({
+      status: 0,
+      entries: [{ result: { table: { columns: [], rows: [] } } }],
+    });
+    render(
+      <StatefulChat
+        selectedDatasets={["ds-9"]}
+        conversationId="conv-1"
+        initialMessages={proposalHistory}
+      />,
+    );
+
+    await click("Use these datasets");
+    await waitFor(() => expect(screen.queryByText(/^Working:/)).toBeNull());
+
+    expect(
+      screen.getByRole("button", { name: "Use these datasets" }),
+    ).toBeDisabled();
+  });
+
+  it("lets a proposal be used again when its answer fails", async () => {
+    api.searchInDataExplore.mockRejectedValue(new Error("Gateway down"));
+    render(
+      <StatefulChat
+        selectedDatasets={["ds-9"]}
+        conversationId="conv-1"
+        initialMessages={proposalHistory}
+      />,
+    );
+
+    await click("Use these datasets");
+    await waitFor(() => expect(screen.queryByText(/^Working:/)).toBeNull());
+
+    expect(
+      screen.getByRole("button", { name: "Use these datasets" }),
+    ).toBeEnabled();
+  });
+
+  it("locks removing from the selection while the proposal answers, and unlocks after", async () => {
+    let answer: (value: unknown) => void = () => {};
+    api.searchInDataExplore.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    render(
+      <StatefulChat
+        selectedDatasets={["ds-9"]}
+        conversationId="conv-1"
+        initialMessages={proposalHistory}
+      />,
+    );
+    expect(
+      (await screen.findAllByRole("button", { name: "Remove ds-9" }))[0],
+    ).toBeEnabled();
+
+    await click("Use these datasets");
+
+    expect(
+      screen.getAllByRole("button", { name: "Remove ds-9" })[0],
+    ).toBeDisabled();
+    expect(
+      screen.getAllByRole("button", { name: "Deselect All" })[0],
+    ).toBeDisabled();
+
+    await act(async () => {
+      answer({
+        status: 0,
+        entries: [{ result: { table: { columns: [], rows: [] } } }],
+      });
+    });
+
+    expect(
+      screen.getAllByRole("button", { name: "Remove ds-9" })[0],
+    ).toBeEnabled();
+    expect(
+      screen.getAllByRole("button", { name: "Deselect All" })[0],
+    ).toBeEnabled();
+  });
+
+  it("warns that the datasets changed when one is removed after answering", async () => {
+    api.searchInDataExplore.mockResolvedValue({
+      status: 0,
+      entries: [{ result: { table: { columns: [], rows: [] } } }],
+    });
+    render(
+      <StatefulChat
+        selectedDatasets={["ds-9", "ds-8"]}
+        conversationId="conv-1"
+        initialMessages={proposalHistory}
+      />,
+    );
+    await click("Use these datasets");
+    await waitFor(() => expect(screen.queryByText(/^Working:/)).toBeNull());
+    expect(screen.queryByText("Selected datasets changed")).toBeNull();
+
+    await act(async () => {
+      fireEvent.click(
+        screen.getAllByRole("button", { name: "Remove ds-8" })[0],
+      );
+    });
+
+    expect(
+      screen.getAllByText("Selected datasets changed").length,
+    ).toBeGreaterThan(0);
+  });
+
+  it("disables the proposal's buttons while another request is pending", async () => {
+    render(
+      <StatefulChat
+        selectedDatasets={["ds-9"]}
+        conversationId="conv-1"
+        initialMessages={proposalHistory}
+      />,
+    );
+    expect(
+      await screen.findByRole("button", { name: "Use these datasets" }),
+    ).toBeEnabled();
+
+    fireEvent.change(screen.getAllByLabelText("Message")[0], {
+      target: { value: "and in August?" },
+    });
+    await click("Send");
+
+    expect(
+      screen.getByRole("button", { name: "Use these datasets" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Put proposal back" }),
+    ).toBeDisabled();
+  });
+});
+
+describe("Chat – saves the selection before asking (D18)", () => {
+  const history = [
+    {
+      kind: 0,
+      data: { payload: { query: "average rainfall in Basel" } },
+      createdAt: "2026-11-20T10:00:00Z",
+    },
+    {
+      kind: 1,
+      data: {
+        payload: [
+          { dataset: { id: "ds-1", name: "Basel weather" } },
+          { dataset: { id: "ds-2", name: "Basel rain" } },
+        ],
+      },
+      createdAt: "2026-11-20T10:00:01Z",
+    },
+  ] as unknown as React.ComponentProps<typeof Chat>["initialMessages"];
+
+  const answer = {
+    result: {
+      question: "and in Zurich?",
+      status: 0,
+      entries: [{ result: { table: { columns: [], rows: [] } } }],
+    },
+  };
+
+  const send = async (text = "and in Zurich?") => {
+    fireEvent.change(await screen.findByLabelText("Message"), {
+      target: { value: text },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    });
+  };
+
+  const click = async (name: string) => {
+    await act(async () => {
+      fireEvent.click(await screen.findByRole("button", { name }));
+    });
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.matchMedia = vi.fn().mockReturnValue({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+    api.queryDatasets = vi.fn().mockReturnValue(new Promise(() => {}));
+    api.persistConversationDeep = vi.fn().mockResolvedValue({ id: "conv-2" });
+    api.searchInDataExplore.mockResolvedValue(answer);
+  });
+
+  afterEach(() => {
+    api.hasToken = true;
+  });
+
+  const inConversation = (
+    selectedDatasets: string[],
+    saveSelection: React.ComponentProps<typeof Chat>["saveSelection"],
+  ) =>
+    render(
+      <StatefulChat
+        selectedDatasets={selectedDatasets}
+        conversationId="conv-1"
+        initialMessages={history}
+        saveSelection={saveSelection}
+      />,
+    );
+
+  const firstCall = (mock: { mock: { invocationCallOrder: number[] } }) =>
+    mock.mock.invocationCallOrder[0];
+
+  it("shows a typed question while its selection is still saving", async () => {
+    let saved: (ok: boolean) => void = () => {};
+    const saveSelection = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          saved = resolve;
+        }),
+    );
+    inConversation(["ds-1", "ds-2"], saveSelection);
+
+    await send("and in Geneva?");
+
+    expect(screen.getByText("and in Geneva?")).toBeInTheDocument();
+    expect(saveSelection).toHaveBeenCalledOnce();
+    expect(api.searchInDataExplore).not.toHaveBeenCalled();
+
+    await act(async () => saved(true));
+    await waitFor(() => expect(api.searchInDataExplore).toHaveBeenCalledOnce());
+  });
+
+  it.each([
+    ["with datasets", ["ds-1"]],
+    ["without datasets", []],
+  ])("saves nothing for a question %s without a session", async (_, ids) => {
+    api.hasToken = false;
+    const saveSelection = vi.fn().mockResolvedValue(true);
+    inConversation(ids, saveSelection);
+
+    await send();
+
+    expect(saveSelection).not.toHaveBeenCalled();
+  });
+
+  it("saves nothing for an accepted proposal without a session", async () => {
+    api.hasToken = false;
+    const saveSelection = vi.fn().mockResolvedValue(true);
+    inConversation(["ds-2"], saveSelection);
+
+    await click("Use these datasets");
+
+    expect(saveSelection).not.toHaveBeenCalled();
+  });
+
+  it("saves a typed question's selection before sending it", async () => {
+    const saveSelection = vi.fn().mockResolvedValue(true);
+    inConversation(["ds-1", "ds-2"], saveSelection);
+
+    await send();
+
+    await waitFor(() => expect(api.searchInDataExplore).toHaveBeenCalled());
+    expect(saveSelection).toHaveBeenCalledExactlyOnceWith("conv-1", [
+      "ds-1",
+      "ds-2",
+    ]);
+    expect(firstCall(saveSelection)).toBeLessThan(
+      firstCall(api.searchInDataExplore),
+    );
+  });
+
+  it("saves an accepted proposal's selection before sending it", async () => {
+    const saveSelection = vi.fn().mockResolvedValue(true);
+    inConversation(["ds-2"], saveSelection);
+
+    await click("Use these datasets");
+
+    await waitFor(() => expect(api.searchInDataExplore).toHaveBeenCalled());
+    expect(saveSelection).toHaveBeenCalledExactlyOnceWith("conv-1", ["ds-2"]);
+    expect(firstCall(saveSelection)).toBeLessThan(
+      firstCall(api.searchInDataExplore),
+    );
+  });
+
+  it("waits for the save to finish before sending the question", async () => {
+    let finishSave: (saved: boolean) => void = () => {};
+    const saveSelection = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          finishSave = resolve;
+        }),
+    );
+    inConversation(["ds-2"], saveSelection);
+
+    await click("Use these datasets");
+    expect(saveSelection).toHaveBeenCalledOnce();
+    expect(api.searchInDataExplore).not.toHaveBeenCalled();
+
+    await act(async () => finishSave(true));
+
+    await waitFor(() => expect(api.searchInDataExplore).toHaveBeenCalledOnce());
+  });
+
+  it.each([
+    ["a typed", () => send()],
+    ["an accepted", () => click("Use these datasets")],
+  ])("still sends %s question when the save fails", async (_name, ask) => {
+    const saveSelection = vi.fn().mockRejectedValue(new Error("Gateway down"));
+    inConversation(["ds-2"], saveSelection);
+
+    await ask();
+
+    await waitFor(() => expect(api.searchInDataExplore).toHaveBeenCalledOnce());
+    expect(saveSelection).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the save when the answer then fails", async () => {
+    api.searchInDataExplore.mockRejectedValue(new Error("Gateway down"));
+    const saveSelection = vi.fn().mockResolvedValue(true);
+    inConversation(["ds-2"], saveSelection);
+
+    await click("Use these datasets");
+    await waitFor(() => expect(screen.queryByText(/^Working:/)).toBeNull());
+
+    expect(saveSelection).toHaveBeenCalledExactlyOnceWith("conv-1", ["ds-2"]);
+  });
+
+  it("not for the first question of a new chat, which saves its datasets itself", async () => {
+    const saveSelection = vi.fn().mockResolvedValue(true);
+    renderChat({ selectedDatasets: ["ds-1"], saveSelection });
+
+    await send();
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/chat/conv-2"));
+
+    expect(saveSelection).not.toHaveBeenCalled();
+  });
+
+  it("not for a question without datasets in a new chat", async () => {
+    api.persistConversation.mockResolvedValue({ id: "conv-2" });
+    api.searchCrossDataset.mockResolvedValue({ result: [] });
+    const saveSelection = vi.fn().mockResolvedValue(true);
+    renderChat({ selectedDatasets: [], saveSelection });
+
+    await send("rainfall in Zurich");
+    await waitFor(() => expect(api.searchCrossDataset).toHaveBeenCalledOnce());
+
+    expect(saveSelection).not.toHaveBeenCalled();
+  });
+
+  it("not when the selection only changes", async () => {
+    const saveSelection = vi.fn().mockResolvedValue(true);
+    inConversation(["ds-1", "ds-2"], saveSelection);
+
+    await click("Toggle Basel weather");
+    await click("Deselect All");
+
+    expect(saveSelection).not.toHaveBeenCalled();
   });
 });

@@ -1,13 +1,25 @@
 "use client";
 
 import { useParams, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Chat from "@/components/Chat";
 import DashboardLayout from "@/components/DashboardLayout";
 import ProtectedPage from "@/components/ProtectedPage";
 import { useApi } from "@/hooks/useApi";
+import { useHandedOverSelection } from "@/hooks/useHandedOverSelection";
+import {
+  readConversationSelection,
+  saveConversationSelection,
+  storeConversationSelection,
+} from "@/lib/chatSelection/conversationSelection";
+import { loadGlobalPermissionsOrThrow } from "@/lib/chatSelection/globalPermissions";
+import { dropNotice, REOPEN_FAILED_NOTICE } from "@/lib/chatSelection/resolve";
+import {
+  keepSearchableStoredResults,
+  reopenedSelection,
+} from "@/lib/chatSelection/stored";
 import { handoffStore } from "@/lib/intentRouting/handoffStore";
-import { logError } from "@/lib/logger";
+import { logWarn } from "@/lib/logger";
 
 interface ConversationDataset {
   dataset: {
@@ -39,10 +51,23 @@ export interface ConversationMessage {
             };
           }>;
         }
-      | Array<{ dataset?: { id?: string; code?: string; name?: string } }>;
+      | Array<{
+          dataset?: {
+            id?: string;
+            code?: string;
+            name?: string;
+          };
+        }>;
     version: string;
   };
   createdAt: string;
+}
+
+interface ReopenedSelectionState {
+  conversationId: string;
+  outcome: "applied" | "failed" | "forced";
+  searchable: ReadonlySet<string> | null;
+  notice?: { text: string; selection: string };
 }
 
 export interface ChatPageContentProps {
@@ -60,6 +85,9 @@ export function ChatPageContent({
   forcedCollectionId,
   forcedDatasetIds,
 }: ChatPageContentProps) {
+  const params = useParams();
+  const routeConversationId = params?.conversationId as string | undefined;
+  const searchParams = useSearchParams();
   const [selectedDatasets, setSelectedDatasets] = useState<string[]>(
     forcedDatasetIds ?? [],
   );
@@ -72,19 +100,42 @@ export function ChatPageContent({
   const [initialCollectionId, setInitialCollectionId] = useState<string | null>(
     null,
   );
-  const params = useParams();
-  const searchParams = useSearchParams();
   const isInitializedRef = useRef(false);
   const lastConversationIdRef = useRef<string | null>(null);
   // A Home question handoff (UI #352) applies only to a new general chat.
   // `peek` is pure; `Chat` consumes the handoff when it submits.
   const [initialHandoff] = useState(() => {
     const id = searchParams?.get("handoff");
-    if (!id || params?.conversationId || forcedDatasetIds) return undefined;
+    if (!id || routeConversationId || forcedDatasetIds) return undefined;
     const handoff = handoffStore.peek(id);
     return handoff?.intent === "question"
       ? { id, originalQuery: handoff.originalQuery }
       : undefined;
+  });
+
+  const [reopened, setReopened] = useState<ReopenedSelectionState>();
+  const reopenedRef = useRef(reopened);
+  reopenedRef.current = reopened;
+  const settleReopened = (next: ReopenedSelectionState) => {
+    reopenedRef.current = next;
+    setReopened(next);
+  };
+  const isApplied = (id: string) =>
+    reopenedRef.current?.conversationId === id &&
+    reopenedRef.current.outcome === "applied";
+  const isReopening =
+    !forcedDatasetIds &&
+    routeConversationId !== undefined &&
+    reopened?.conversationId !== routeConversationId;
+  const shownReopenedNotice =
+    reopened?.conversationId === conversationId &&
+    reopened.notice?.selection === selectedDatasets.join()
+      ? reopened.notice.text
+      : undefined;
+
+  const handover = useHandedOverSelection(searchParams, {
+    enabled: !forcedDatasetIds && !routeConversationId,
+    onSelect: setSelectedDatasets,
   });
 
   useEffect(() => {
@@ -105,7 +156,7 @@ export function ChatPageContent({
   useEffect(() => {
     if (!isMounted || !api.hasToken) return;
 
-    const id = params?.conversationId as string | undefined;
+    const id = routeConversationId;
     const lastConversationId = sessionStorage.getItem("lastConversationId");
     const isTransitioningFromConversation = lastConversationId !== null && !id;
 
@@ -115,10 +166,12 @@ export function ChatPageContent({
       lastConversationIdRef.current = id;
       isInitializedRef.current = true;
 
+      const isCurrent = () => lastConversationIdRef.current === id;
       const fetchHistory = async () => {
         const queryParams =
           "?f=id&f=isActive&f=name&f=user.id&f=user.name&f=datasets.dataset.id&f=datasets.dataset.code&f=messages.kind&f=messages.data&f=messages.createdAt";
         const data = await api.getConversation(id, queryParams);
+        if (!isCurrent()) return;
 
         let datasetIds: string[] = [];
         if (data.datasets && Array.isArray(data.datasets)) {
@@ -127,30 +180,47 @@ export function ChatPageContent({
             .filter((id: string | undefined) => typeof id === "string");
         }
 
-        if (Array.isArray(data.messages)) {
-          (data.messages as ConversationMessage[]).forEach((msg) => {
-            if (msg.data && Array.isArray(msg.data.payload)) {
-              (msg.data.payload as unknown[]).forEach((item) => {
-                if (
-                  typeof item === "object" &&
-                  item !== null &&
-                  "dataset" in item &&
-                  (item as { dataset?: { id?: string } }).dataset?.id &&
-                  !datasetIds.includes(
-                    (item as { dataset: { id: string } }).dataset.id,
-                  )
-                ) {
-                  datasetIds.push(
-                    (item as { dataset: { id: string } }).dataset.id,
-                  );
-                }
-              });
-            }
+        if (forcedDatasetIds) {
+          settleReopened({
+            conversationId: id,
+            outcome: "forced",
+            searchable: null,
           });
+          setSelectedDatasets(forcedDatasetIds);
+          return;
         }
-        setSelectedDatasets(forcedDatasetIds ?? datasetIds);
+        const selection = await reopenedSelection(
+          api,
+          {
+            tab: readConversationSelection(id, api.sessionPrincipalId),
+            saved: datasetIds,
+            messages: Array.isArray(data.messages) ? data.messages : [],
+          },
+          await loadGlobalPermissionsOrThrow(api, api.sessionPrincipalId),
+        );
+        if (!isCurrent()) return;
+        const text = dropNotice("reopened", selection.dropped);
+        settleReopened({
+          conversationId: id,
+          outcome: "applied",
+          searchable: new Set(selection.searchable),
+          notice: text ? { text, selection: selection.ids.join() } : undefined,
+        });
+        setSelectedDatasets(selection.ids);
       };
-      fetchHistory();
+      fetchHistory().catch(() => {
+        if (!isCurrent()) return;
+        logWarn("Conversation selection could not be loaded");
+        settleReopened({
+          conversationId: id,
+          outcome: "failed",
+          searchable: new Set(),
+          notice: forcedDatasetIds
+            ? undefined
+            : { text: REOPEN_FAILED_NOTICE, selection: "" },
+        });
+        setSelectedDatasets(forcedDatasetIds ?? []);
+      });
     } else if (!id && conversationId !== null) {
       setConversationId(null);
       setChatInitialMessages([]);
@@ -164,17 +234,17 @@ export function ChatPageContent({
     } else if (!id && !isInitializedRef.current) {
       isInitializedRef.current = true;
     }
-  }, [isMounted, params, api.hasToken, forcedDatasetIds]);
+  }, [isMounted, routeConversationId, api.hasToken, forcedDatasetIds]);
 
   useEffect(() => {
-    const id = params?.conversationId as string | undefined;
+    const id = routeConversationId;
     if (
       (id && id !== lastConversationIdRef.current) ||
       (!id && lastConversationIdRef.current !== null)
     ) {
       isInitializedRef.current = false;
     }
-  }, [params?.conversationId]);
+  }, [routeConversationId]);
 
   useEffect(() => {
     if (!conversationId) return;
@@ -207,18 +277,60 @@ export function ChatPageContent({
     fetchMessages();
   }, [conversationId, api.hasToken]);
 
+  const historyMessages = useMemo(() => {
+    if (!chatInitialMessages || !conversationId) return chatInitialMessages;
+    if (reopened?.conversationId !== conversationId) return undefined;
+    return keepSearchableStoredResults(
+      chatInitialMessages,
+      reopened.searchable,
+    );
+  }, [chatInitialMessages, conversationId, reopened]);
+
   const chat = (
     <Chat
       selectedDatasets={selectedDatasets}
+      selectedDatasetNames={handover.names}
+      selectionNotice={handover.notice ?? shownReopenedNotice}
+      followSelection={handover.follow}
+      isSelectionLoading={handover.isLoading || isReopening}
       onSelectedDatasetsChange={(datasets) => {
-        setSelectedDatasets(forcedDatasetIds ?? datasets);
+        if (forcedDatasetIds) {
+          setSelectedDatasets(forcedDatasetIds);
+          return;
+        }
+        const changed = datasets.join() !== selectedDatasets.join();
+        setSelectedDatasets(datasets);
+        if (!conversationId) return;
+        const current = reopenedRef.current;
+        if (
+          changed &&
+          current?.conversationId === conversationId &&
+          current.outcome === "failed"
+        ) {
+          settleReopened({ ...current, outcome: "applied", notice: undefined });
+        }
+        if (isApplied(conversationId)) {
+          storeConversationSelection(
+            conversationId,
+            api.sessionPrincipalId,
+            datasets,
+          );
+        }
       }}
       conversationId={conversationId}
-      initialMessages={chatInitialMessages ?? undefined}
+      initialMessages={historyMessages ?? undefined}
       showConversationName={showConversationName}
       hideCollectionActions={hideCollectionActions}
       initialCollectionId={initialCollectionId}
       initialHandoff={initialHandoff}
+      saveSelection={
+        forcedDatasetIds
+          ? undefined
+          : (id, datasetIds) =>
+              isApplied(id)
+                ? saveConversationSelection(api, id, datasetIds)
+                : Promise.resolve(false)
+      }
     />
   );
 
