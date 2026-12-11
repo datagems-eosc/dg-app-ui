@@ -112,9 +112,11 @@ describe("LanguageQuestionPage run", () => {
       screen.getByRole("button", { name: /start analysis/i }),
     ).toBeEnabled();
     expect(screen.getByRole("button", { name: /back/i })).toBeEnabled();
-    expect(
-      screen.getByRole("button", { name: /start analysis/i }),
-    ).toHaveFocus();
+    await vi.waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: /start analysis/i }),
+      ).toHaveFocus(),
+    );
   });
 
   it("drops the earlier failure when the user asks a new question", async () => {
