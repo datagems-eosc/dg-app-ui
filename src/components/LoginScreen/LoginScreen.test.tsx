@@ -11,8 +11,23 @@ vi.mock("next-auth/react", () => ({
   signOut,
 }));
 
+import {
+  readConversationSelection,
+  storeConversationSelection,
+} from "@/lib/chatSelection/conversationSelection";
+import {
+  chatUrlForDatasets,
+  readChatSelection,
+} from "@/lib/chatSelection/handover";
 import { SESSION_RECORD_KEY } from "@/lib/datasetOnboarding/recovery";
 import LoginScreen from "./LoginScreen";
+
+const CONV = "c0ffee00-0000-4000-8000-0000000000d1";
+const A = "3e0a9d64-2c51-4b8f-9a7d-6f1b0c2e4d75";
+const longList = Array.from(
+  { length: 60 },
+  (_, i) => `00000000-0000-4000-8000-${i.toString(16).padStart(12, "0")}`,
+);
 
 describe("LoginScreen sign-out", () => {
   beforeEach(() => {
@@ -49,6 +64,20 @@ describe("LoginScreen sign-out", () => {
     fireEvent.click(screen.getByRole("button", { name: /sign out/i }));
 
     expect(storedAtSignOut).toBeNull();
+  });
+
+  it("removes every chat selection this tab keeps before signing out", () => {
+    storeConversationSelection(CONV, "user-1", [A]);
+    const url = chatUrlForDatasets(longList, "user-1");
+    render(<LoginScreen />);
+
+    fireEvent.click(screen.getByRole("button", { name: /sign out/i }));
+
+    expect(readConversationSelection(CONV, "user-1")).toBeNull();
+    expect(
+      readChatSelection(new URLSearchParams(url.split("?")[1]), "user-1"),
+    ).toEqual([]);
+    expect(signOut).toHaveBeenCalledOnce();
   });
 
   it("still signs out when storage is blocked", () => {

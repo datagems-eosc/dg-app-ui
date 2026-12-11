@@ -238,7 +238,10 @@ test("parseConversationMessage - kind 3 with entries but no table", () => {
   const result = parseConversationMessage(msg, 0);
 
   assert.equal(result.type, "ai");
-  assert.equal(result.content, "Analysis completed.");
+  assert.equal(
+    result.content,
+    "This question can't be answered from the selected data. Try rephrasing it.",
+  );
 });
 
 test("extractRecommendations - result list", () => {
@@ -292,7 +295,16 @@ test("parseConversationMessage - kind 3 with coordinates", () => {
             },
           ],
         },
-        entries: [],
+        entries: [
+          {
+            result: {
+              table: {
+                columns: [{ columnNumber: 0, name: "t" }],
+                rows: [{ rowNumber: 0, cells: [{ column: "t", value: 21 }] }],
+              },
+            },
+          },
+        ],
       } as any,
       version: "1.0",
     },
@@ -344,7 +356,7 @@ test("parseSearchInDataExploreResponse - returns message with table data", () =>
   assert.deepEqual(result?.relatedDatasetIds, ["dataset-1"]);
 });
 
-test("parseSearchInDataExploreResponse - returns message without table data", () => {
+test("parseSearchInDataExploreResponse - an answer without table data reads as unanswerable", () => {
   const response = {
     result: {
       entries: [
@@ -359,7 +371,10 @@ test("parseSearchInDataExploreResponse - returns message without table data", ()
 
   assert.ok(result);
   assert.equal(result?.type, "ai");
-  assert.equal(result?.content, "Analysis completed.");
+  assert.equal(
+    result?.content,
+    "This question can't be answered from the selected data. Try rephrasing it.",
+  );
   assert.equal(result?.tableData, undefined);
 });
 
@@ -374,7 +389,16 @@ test("parseSearchInDataExploreResponse - extracts coordinates from InputParams",
           },
         ],
       },
-      entries: [],
+      entries: [
+        {
+          result: {
+            table: {
+              columns: [{ columnNumber: 0, name: "t" }],
+              rows: [{ rowNumber: 0, cells: [{ column: "t", value: 21 }] }],
+            },
+          },
+        },
+      ],
     },
   };
 

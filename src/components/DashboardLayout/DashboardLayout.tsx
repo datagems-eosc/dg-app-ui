@@ -12,6 +12,7 @@ import type React from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useCollections } from "@/contexts/CollectionsContext";
 import { useApi } from "@/hooks/useApi";
+import { clearConversationSelection } from "@/lib/chatSelection/conversationSelection";
 import { clearSignedInSessionData } from "@/lib/clearSignedInSessionData";
 import { logError } from "@/lib/logger";
 import CollectionSettingsModal from "../CollectionSettingsModal";
@@ -185,6 +186,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
     if (deleteModalState.conversationId && api.hasToken) {
       try {
         await api.deleteConversation(deleteModalState.conversationId);
+        clearConversationSelection(deleteModalState.conversationId);
         // Remove the conversation from local state immediately
         setConversations((prevConversations) =>
           prevConversations.filter(

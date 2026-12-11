@@ -4,7 +4,6 @@ import { Button } from "@ui/Button";
 import MissingDatasetItem from "@ui/datasets/MissingDatasetItem";
 import SelectedDatasetItem from "@ui/datasets/SelectedDatasetItem";
 import { NoData } from "@ui/NoData";
-import { Tooltip } from "@ui/Tooltip";
 import {
   ArrowUp,
   Bot,
@@ -27,12 +26,13 @@ interface SelectedDatasetsPanelProps {
   onChatWithData?: () => void;
   onClose?: () => void;
   selectedDatasetNamesMap?: Record<string, string>;
-  hideAddToCollection?: boolean;
   hideRemoveDataset?: boolean;
+  isRemoveDisabled?: boolean;
   customHeaderTitle?: string;
   onDeselectAll?: () => void;
   selectedPackageIds?: string[];
   packages?: DatasetPackage[];
+  notice?: React.ReactNode;
   packageDatasets?: DatasetUnion[];
 }
 
@@ -44,12 +44,13 @@ export default function SelectedDatasetsPanel({
   onChatWithData,
   onClose,
   selectedDatasetNamesMap = {},
-  hideAddToCollection = false,
   hideRemoveDataset = false,
+  isRemoveDisabled = false,
   customHeaderTitle,
   onDeselectAll,
   selectedPackageIds = [],
   packages = [],
+  notice,
   packageDatasets = [],
 }: SelectedDatasetsPanelProps) {
   const [expandedDatasets, setExpandedDatasets] = React.useState<string[]>([]);
@@ -95,33 +96,24 @@ export default function SelectedDatasetsPanel({
           <div className="flex items-center gap-2">
             {/* Close Panel button */}
             {onClose && (
-              <Tooltip content="Close panel" position="bottom" delay={300}>
-                <button
-                  onClick={onClose}
-                  className="p-1 hover:bg-slate-75 rounded-sm transition-colors"
-                >
-                  <X className="w-5 h-5 text-icon" />
-                </button>
-              </Tooltip>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close panel"
+                className="p-1 hover:bg-slate-75 rounded-sm transition-colors"
+              >
+                <X className="w-5 h-5 text-icon" />
+              </button>
             )}
           </div>
+        </div>
+        <div role="status" className={notice == null ? undefined : "mt-3"}>
+          {notice}
         </div>
       </div>
 
       {/* Selected Datasets List (scrollable area) */}
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
-        {onAddToCollection &&
-          !hideAddToCollection &&
-          selectedDatasetIds.length > 0 && (
-            <Button
-              variant="outline"
-              className="w-full flex items-center gap-2 mb-4"
-              onClick={onAddToCollection}
-            >
-              <PackagePlus className="w-4 h-4 text-icon" />
-              Add to collection
-            </Button>
-          )}
         {isEmpty ? (
           <NoData
             icon={Database}
@@ -197,6 +189,7 @@ export default function SelectedDatasetsPanel({
                   onToggleExpanded={toggleExpanded}
                   onRemoveDataset={onRemoveDataset}
                   hideRemoveDataset={hideRemoveDataset}
+                  removeDisabled={isRemoveDisabled}
                 />
               );
             })}
@@ -206,15 +199,14 @@ export default function SelectedDatasetsPanel({
                 id={id}
                 displayName={selectedDatasetNamesMap[id] || id}
                 onRemoveDataset={onRemoveDataset}
-                hideRemoveDataset={hideRemoveDataset}
+                hideRemoveDataset={hideRemoveDataset || isRemoveDisabled}
               />
             ))}
           </>
         )}
       </div>
 
-      {/* Footer actions: Deselect All and Chat with Data (stays at bottom of panel) */}
-      {(onDeselectAll || onChatWithData) && (
+      {(onDeselectAll || onChatWithData || onAddToCollection) && (
         <div className="p-4 bg-white flex-shrink-0">
           <div className="flex flex-col gap-4">
             {onChatWithData && (
@@ -232,9 +224,24 @@ export default function SelectedDatasetsPanel({
                 Chat with your data
               </Button>
             )}
+            {onAddToCollection && (
+              <Button
+                disabled={selectedDatasetIds.length === 0}
+                variant="primary"
+                className="flex-1 flex items-center gap-2"
+                onClick={onAddToCollection}
+              >
+                <PackagePlus
+                  className={`w-4 h-4 !stroke-icon ${
+                    selectedDatasetIds.length === 0 ? "!stroke-slate-350" : ""
+                  }`}
+                />
+                Add to collection
+              </Button>
+            )}
             {onDeselectAll && (
               <Button
-                disabled={isEmpty}
+                disabled={isEmpty || isRemoveDisabled}
                 variant="outline"
                 className="flex-1"
                 onClick={onDeselectAll}

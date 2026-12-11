@@ -1,3 +1,4 @@
+import { clearTabSelections } from "@/lib/chatSelection/tabSelections";
 import {
   clearSessionRecord,
   getBrowserSessionStorage,
@@ -5,6 +6,7 @@ import {
 import { clearLanguageRun } from "@/lib/languageAnalysis/runStore";
 
 export const clearSignedInSessionData = (): void => {
+  clearTabSelections();
   clearLanguageRun();
   clearSessionRecord(getBrowserSessionStorage());
 };

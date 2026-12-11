@@ -55,7 +55,14 @@ function fieldsRead(map: (payload: unknown) => unknown, payloads: unknown[]) {
   for (const payload of payloads) map(watch(payload, ""));
   // "collections" is only read on the way to "collections.id".
   const all = [...read];
-  return all.filter((f) => !all.some((g) => g.startsWith(`${f}.`))).sort();
+  return all
+    .filter((f) => !all.some((g) => g.startsWith(`${f}.`)))
+    .map((f) =>
+      f === "permissions" || f.endsWith(".permissions")
+        ? `${f}.searchDataset`
+        : f,
+    )
+    .sort();
 }
 
 const FULL_DATASET = {

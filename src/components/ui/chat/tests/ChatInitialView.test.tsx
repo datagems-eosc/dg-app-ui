@@ -16,7 +16,7 @@ describe("ChatInitialView", () => {
   });
 
   it("should render the component with all required elements", () => {
-    render(<ChatInitialView />);
+    render(<ChatInitialView hasSelectedDatasets />);
 
     expect(screen.getByText("New Chat")).toBeInTheDocument();
     expect(
@@ -26,7 +26,7 @@ describe("ChatInitialView", () => {
   });
 
   it("should render the heading with correct semantic structure", () => {
-    render(<ChatInitialView />);
+    render(<ChatInitialView hasSelectedDatasets />);
 
     const heading = screen.getByRole("heading", { name: "New Chat", level: 1 });
     expect(heading).toBeInTheDocument();
@@ -34,7 +34,7 @@ describe("ChatInitialView", () => {
   });
 
   it("should render the description text", () => {
-    render(<ChatInitialView />);
+    render(<ChatInitialView hasSelectedDatasets />);
 
     const description = screen.getByText(
       "Ask your question based on added datasets",
@@ -44,14 +44,23 @@ describe("ChatInitialView", () => {
   });
 
   it("should render the DG icon", () => {
-    render(<ChatInitialView />);
+    render(<ChatInitialView hasSelectedDatasets />);
 
     const icon = screen.getByTestId("dg-icon");
     expect(icon).toBeInTheDocument();
   });
 
+  it("leaves out the added-datasets line when no dataset is selected", () => {
+    render(<ChatInitialView hasSelectedDatasets={false} />);
+
+    expect(screen.getByRole("heading", { name: "New Chat" })).toBeVisible();
+    expect(
+      screen.queryByText("Ask your question based on added datasets"),
+    ).toBeNull();
+  });
+
   it("should have accessible structure", () => {
-    render(<ChatInitialView />);
+    render(<ChatInitialView hasSelectedDatasets />);
 
     const heading = screen.getByRole("heading", { name: "New Chat" });
     expect(heading).toBeInTheDocument();
