@@ -51,22 +51,27 @@ export function mergeMessages(
     localMessagesMap.set(msg.id, msg);
   });
 
-  // Merge server messages with local recommendations
   const mergedServerMessages = serverMessages.map((serverMsg) => {
     const localMsg = localMessagesMap.get(serverMsg.id);
+    if (!localMsg) return serverMsg;
+    let merged = serverMsg;
     if (
-      localMsg &&
-      (localMsg.recommendations ||
-        localMsg.recommendationsLoading !== undefined)
+      localMsg.recommendations ||
+      localMsg.recommendationsLoading !== undefined
     ) {
-      // Preserve recommendations from local state
-      return {
-        ...serverMsg,
+      merged = {
+        ...merged,
         recommendations: localMsg.recommendations,
         recommendationsLoading: localMsg.recommendationsLoading,
       };
     }
-    return serverMsg;
+    if (localMsg.datasetProposalSubmitting) {
+      merged = { ...merged, datasetProposalSubmitting: true };
+    }
+    if (localMsg.datasetProposalResolved) {
+      merged = { ...merged, datasetProposalResolved: true };
+    }
+    return merged;
   });
 
   // Find local messages that don't have a server duplicate

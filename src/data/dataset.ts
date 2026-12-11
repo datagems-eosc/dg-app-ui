@@ -21,6 +21,7 @@ export interface Dataset {
   fieldOfScience?: string[];
   keywords?: string[];
   url?: string;
+  permissions?: string[];
 }
 
 /**

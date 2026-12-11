@@ -276,6 +276,45 @@ test("mergeMessages - should handle string timestamps", () => {
   assert.equal(result[0].id, "server-1");
 });
 
+const proposal = (extra: Partial<Message> = {}): Message => ({
+  id: "proposal-1",
+  type: "ai",
+  content: "These 2 datasets look relevant to your question.",
+  timestamp: new Date("2024-01-01T10:00:01"),
+  datasetProposal: [
+    { id: "ds-1", title: "One" },
+    { id: "ds-2", title: "Two" },
+  ],
+  ...extra,
+});
+
+test("mergeMessages - keeps a proposal's local submitting state over the stored copy", () => {
+  const result = mergeMessages(
+    [proposal()],
+    [proposal({ datasetProposalSubmitting: true })],
+  );
+
+  assert.equal(result.length, 1);
+  assert.equal(result[0].datasetProposalSubmitting, true);
+});
+
+test("mergeMessages - keeps a proposal answered locally answered", () => {
+  const result = mergeMessages(
+    [proposal()],
+    [proposal({ datasetProposalResolved: true })],
+  );
+
+  assert.equal(result.length, 1);
+  assert.equal(result[0].datasetProposalResolved, true);
+});
+
+test("mergeMessages - leaves a proposal untouched locally as stored", () => {
+  const result = mergeMessages([proposal()], [proposal()]);
+
+  assert.equal(result[0].datasetProposalSubmitting, undefined);
+  assert.equal(result[0].datasetProposalResolved, undefined);
+});
+
 test("detectNewAIMessages - should detect new AI messages not in current messages", () => {
   const serverMessages: Message[] = [
     {

@@ -14,7 +14,12 @@ interface AIMessageProps {
   onSourcesClick?: () => void;
   onRecommendationClick?: (recommendation: string) => void;
   onDatasetProposalConfirm?: () => void;
+  onDatasetProposalReselect?: () => void;
+  onDatasetProposalToggle?: (id: string, title: string) => void;
+  selectedDatasetIds?: string[];
+  isRequestPending?: boolean;
   isLastAIMessage?: boolean;
+  isLatestProposal?: boolean;
 }
 
 export function AIMessage({
@@ -22,7 +27,12 @@ export function AIMessage({
   onSourcesClick,
   onRecommendationClick,
   onDatasetProposalConfirm,
+  onDatasetProposalReselect,
+  onDatasetProposalToggle,
+  selectedDatasetIds,
+  isRequestPending = false,
   isLastAIMessage = false,
+  isLatestProposal = true,
 }: AIMessageProps) {
   const questionRecommendationEnabled = useFeatureFlag(
     "questionRecommendation",
@@ -43,8 +53,12 @@ export function AIMessage({
       message.datasetProposal.length > 0 ? (
         <DatasetProposalBlock
           datasets={message.datasetProposal}
+          selectedDatasetIds={selectedDatasetIds}
           onConfirm={onDatasetProposalConfirm ?? (() => {})}
-          isSubmitting={message.datasetProposalSubmitting}
+          onReselect={onDatasetProposalReselect}
+          onToggleDataset={onDatasetProposalToggle}
+          showAction={isLatestProposal}
+          isSubmitting={message.datasetProposalSubmitting || isRequestPending}
           isResolved={message.datasetProposalResolved}
         />
       ) : (
