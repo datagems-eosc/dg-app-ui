@@ -116,7 +116,7 @@ const FEATURE_CELLS: Record<
 };
 
 const FORMULA_START = /^[=+\-@\t\r]/;
-const NEEDS_QUOTES = /[",\r\n]/;
+const NEEDS_QUOTES = /[",;\t\r\n]/;
 
 const csvCell = (value: CsvValue): string => {
   if (value === null || value === undefined) return "";

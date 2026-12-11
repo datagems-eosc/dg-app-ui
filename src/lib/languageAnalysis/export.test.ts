@@ -174,8 +174,8 @@ describe("buildAnalysisCsv", () => {
     expect(csv.startsWith(BOM)).toBe(true);
     expect(csvLines(csv)).toEqual([
       "passage,dataset_id,object_id,entry_id,title,year,language,file_name,similarity,text,term_frequency,sentiment_label,sentiment_polarity_score,sentiment_subjectivity_score,sentiment_positive_terms,sentiment_negative_terms,sentiment_neutral_terms,sentiment_total_terms,collocations",
-      `1,${DATASET_ID},5f0c1d2e-0000-4000-8000-0000000000a2,,,,,,0.88,The old town of Vienna is a heritage site.,vienna: 1,positive,0.6,0.2,3,0,7,10,old town: 1 (5.1); heritage site: 1 (3.2)`,
-      `2,${DATASET_ID},${PASSAGE_OBJECT_ID},${ENTRY_ID},Danube,1911,en,danube.xml,0.71,Vienna lies on the Danube.,vienna: 3; danube: 2,neutral,0.2,0.4,2,1,7,10,old town: 2 (4.5)`,
+      `1,${DATASET_ID},5f0c1d2e-0000-4000-8000-0000000000a2,,,,,,0.88,The old town of Vienna is a heritage site.,vienna: 1,positive,0.6,0.2,3,0,7,10,"old town: 1 (5.1); heritage site: 1 (3.2)"`,
+      `2,${DATASET_ID},${PASSAGE_OBJECT_ID},${ENTRY_ID},Danube,1911,en,danube.xml,0.71,Vienna lies on the Danube.,"vienna: 3; danube: 2",neutral,0.2,0.4,2,1,7,10,old town: 2 (4.5)`,
     ]);
   });
 
@@ -226,6 +226,15 @@ describe("buildAnalysisCsv", () => {
 
     expect(textCell.replace(/^"/, "").startsWith(`'${content[0]}`)).toBe(true);
   });
+
+  it.each(["Vienna;=SUM(1+2)", "Vienna\t=1+1"])(
+    "quotes %j so a semicolon or tab separator cannot split it into a formula",
+    (content) => {
+      const [, row] = csvLines(csvOf([passageWith({ content })]));
+
+      expect(row).toContain(`,"${content}",`);
+    },
+  );
 
   it("writes negative numbers as numbers", () => {
     const [, row] = csvLines(
