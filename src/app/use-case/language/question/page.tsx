@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight, ArrowUpRight } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import DGIcon from "@/components/ui/chat/DGIcon";
+import { WorkingStatus } from "@/components/ui/WorkingStatus";
 import { useFeatureFlags } from "@/contexts/FeatureFlagsContext";
 import { useApi } from "@/hooks/useApi";
 import { ApiErrorMessage } from "@/lib/apiErrors";
@@ -13,6 +14,11 @@ import {
   withReference,
 } from "@/lib/gatewayError";
 import { useLanguageRun } from "../LanguageRunProvider";
+
+const ANALYSIS_STATUS_MESSAGES = [
+  "Finding passages for your question",
+  "Measuring the features",
+] as const;
 
 /**
  * The analysis service's own text for an unanswerable question is technical
@@ -59,7 +65,8 @@ function Toggle({
 export default function LanguageQuestionPage() {
   const router = useRouter();
   const api = useApi();
-  const { running, startRun, finishRun, failRun } = useLanguageRun();
+  const { running, startRun, finishRun, failRun, markAnalysisSeen } =
+    useLanguageRun();
   const { flags, datasetIds } = useFeatureFlags();
 
   const pinnedDatasetId =
@@ -84,9 +91,15 @@ export default function LanguageQuestionPage() {
   const [sentimentProfile, setSentimentProfile] = useState(true);
   const [collocations, setCollocations] = useState(true);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const startButton = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (submitError && !isSubmitting) startButton.current?.focus();
+  }, [submitError, isSubmitting]);
 
   const handleSubmit = () => {
     if (!question.trim()) return;
+    setSubmitError(null);
     setSubmittedQuestion(question.trim());
     setPhase("analysis");
   };
@@ -135,6 +148,7 @@ export default function LanguageQuestionPage() {
       if (!saved) {
         setSubmitError(ApiErrorMessage.ANALYSIS_FAILED);
       } else if (onPage.current) {
+        markAnalysisSeen();
         setMovingToAnalysis(true);
         router.push("/use-case/language/analysis");
       }
@@ -193,32 +207,36 @@ export default function LanguageQuestionPage() {
           </div>
 
           {submitError && (
-            <p className="text-[14px] text-red-600 text-center">
+            <p role="alert" className="text-[14px] text-red-600 text-center">
               {submitError}
             </p>
           )}
 
-          {/* Navigation */}
-          <div className="flex items-center justify-between w-full">
-            <button
-              type="button"
-              onClick={() => setPhase("input")}
-              disabled={isSubmitting}
-              className="inline-flex items-center gap-2 bg-white border border-[#cad5e2] text-[#314158] text-[14px] font-medium leading-[1.5] px-4 h-10 rounded-[40px] shadow-[0px_1px_0.5px_rgba(213,218,227,0.3)] disabled:opacity-50"
-            >
-              <ArrowLeft size={16} />
-              Back
-            </button>
-            <button
-              type="button"
-              onClick={handleStartAnalysis}
-              disabled={isSubmitting}
-              className="inline-flex items-center gap-2 bg-[#052f4a] text-white text-[14px] font-medium leading-[1.5] px-4 h-10 rounded-[40px] shadow-[0px_1px_0.5px_rgba(213,218,227,0.3)] disabled:opacity-70"
-            >
-              {isSubmitting ? "Analyzing..." : "Start Analysis"}
-              {!isSubmitting && <ArrowRight size={16} />}
-            </button>
-          </div>
+          {isSubmitting ? (
+            <div className="flex items-center justify-center w-full h-10">
+              <WorkingStatus messages={ANALYSIS_STATUS_MESSAGES} />
+            </div>
+          ) : (
+            <div className="flex items-center justify-between w-full">
+              <button
+                type="button"
+                onClick={() => setPhase("input")}
+                className="inline-flex items-center gap-2 bg-white border border-[#cad5e2] text-[#314158] text-[14px] font-medium leading-[1.5] px-4 h-10 rounded-[40px] shadow-[0px_1px_0.5px_rgba(213,218,227,0.3)]"
+              >
+                <ArrowLeft size={16} />
+                Back
+              </button>
+              <button
+                ref={startButton}
+                type="button"
+                onClick={handleStartAnalysis}
+                className="inline-flex items-center gap-2 bg-[#052f4a] text-white text-[14px] font-medium leading-[1.5] px-4 h-10 rounded-[40px] shadow-[0px_1px_0.5px_rgba(213,218,227,0.3)]"
+              >
+                Start Analysis
+                <ArrowRight size={16} />
+              </button>
+            </div>
+          )}
         </div>
       </div>
     );

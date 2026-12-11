@@ -1,5 +1,5 @@
 import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { tabbableWithin } from "@/hooks/useModalFocus";
 import {
   LanguageRunContext,
@@ -11,7 +11,11 @@ import LanguageTabBar from "./LanguageTabBar";
 const pathname = vi.hoisted(() => ({ current: "/use-case/language/question" }));
 vi.mock("next/navigation", () => ({ usePathname: () => pathname.current }));
 
-const renderBar = (status: LanguageRunStatus, running = false) => {
+const renderBar = (
+  status: LanguageRunStatus,
+  running = false,
+  analysisReady = false,
+) => {
   const value: LanguageRunValue = {
     status,
     running,
@@ -19,6 +23,8 @@ const renderBar = (status: LanguageRunStatus, running = false) => {
     startRun: vi.fn(),
     finishRun: vi.fn(() => true),
     failRun: vi.fn(),
+    analysisReady,
+    markAnalysisSeen: vi.fn(),
   };
   return render(
     <LanguageRunContext.Provider value={value}>
@@ -30,6 +36,10 @@ const renderBar = (status: LanguageRunStatus, running = false) => {
 const tab = (name: string) => screen.getByRole("link", { name });
 
 describe("LanguageTabBar", () => {
+  beforeEach(() => {
+    pathname.current = "/use-case/language/question";
+  });
+
   it("shows Home, Question, Analysis, Answer and Datasets in that order", () => {
     renderBar("run");
 
@@ -84,18 +94,45 @@ describe("LanguageTabBar", () => {
     expect(tab("Answer")).toHaveAttribute("title", "No answer to show");
   });
 
+  it("says Analysis ready, with a tooltip, while a finished run has not been opened", () => {
+    renderBar("run", false, true);
+
+    expect(screen.getByRole("status")).toHaveTextContent("Analysis ready");
+    expect(screen.getByTitle("Analysis ready")).toBeInTheDocument();
+  });
+
+  it("says nothing once the run has been opened or while Analysis is open", () => {
+    const { unmount } = renderBar("run", false, false);
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    unmount();
+
+    pathname.current = "/use-case/language/analysis";
+    renderBar("run", false, true);
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  });
+
   it("marks the active tab as the current page", () => {
     pathname.current = "/use-case/language/analysis";
     renderBar("run");
 
     expect(tab("Analysis")).toHaveAttribute("aria-current", "page");
     expect(tab("Question")).not.toHaveAttribute("aria-current");
-    pathname.current = "/use-case/language/question";
   });
 
   it("lets the tab group scroll sideways instead of widening the page", () => {
     renderBar("run");
 
     expect(tab("Home").parentElement).toHaveClass("overflow-x-auto", "min-w-0");
+  });
+
+  it("keeps Analysis ready in view beside the scrolling tabs on a narrow row", () => {
+    renderBar("run", false, true);
+
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("Analysis ready");
+    expect(within(status).getByTitle("Analysis ready")).toBeInTheDocument();
+    expect(status.closest(".overflow-x-auto")).toBeNull();
+    expect(status).toHaveClass("shrink-0");
+    expect(status.parentElement).toContainElement(tab("Home"));
   });
 });

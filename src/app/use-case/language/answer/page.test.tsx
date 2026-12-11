@@ -19,6 +19,8 @@ const renderPage = (status: LanguageRunStatus) =>
         startRun: vi.fn(),
         finishRun: vi.fn(() => true),
         failRun: vi.fn(),
+        analysisReady: false,
+        markAnalysisSeen: vi.fn(),
       }}
     >
       <LanguageAnswerPage />

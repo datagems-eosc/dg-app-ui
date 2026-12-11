@@ -122,6 +122,85 @@ describe("LanguageRunProvider", () => {
     ).toBe("user-a");
   });
 
+  it("reports a finished run as ready until its Analysis is opened", async () => {
+    sessionState.current = signedInAs("user-a");
+    renderProvider();
+    await screen.findByText("none idle");
+
+    act(() => {
+      latest.finishRun(latest.startRun(), run);
+    });
+    expect(latest.analysisReady).toBe(true);
+
+    act(() => latest.markAnalysisSeen());
+    expect(latest.analysisReady).toBe(false);
+  });
+
+  it("drops the earlier run's ready news when a new analysis starts", async () => {
+    sessionState.current = signedInAs("user-a");
+    renderProvider();
+    await screen.findByText("none idle");
+    act(() => {
+      latest.finishRun(latest.startRun(), run);
+    });
+
+    act(() => {
+      latest.startRun();
+    });
+
+    expect(latest.analysisReady).toBe(false);
+  });
+
+  it("drops the ready news when the user changes", async () => {
+    sessionState.current = signedInAs("user-a");
+    const view = renderProvider();
+    await screen.findByText("none idle");
+    act(() => {
+      latest.finishRun(latest.startRun(), run);
+    });
+
+    sessionState.current = signedInAs("user-b");
+    view.rerender(
+      <LanguageRunProvider>
+        <Probe />
+      </LanguageRunProvider>,
+    );
+
+    await screen.findByText("none idle");
+    expect(latest.analysisReady).toBe(false);
+  });
+
+  it("drops the ready news on sign-out", async () => {
+    sessionState.current = signedInAs("user-a");
+    const view = renderProvider();
+    await screen.findByText("none idle");
+    act(() => {
+      latest.finishRun(latest.startRun(), run);
+    });
+    expect(latest.analysisReady).toBe(true);
+
+    sessionState.current = { status: "unauthenticated", data: null };
+    view.rerender(
+      <LanguageRunProvider>
+        <Probe />
+      </LanguageRunProvider>,
+    );
+
+    await screen.findByText("none idle");
+    expect(latest.analysisReady).toBe(false);
+  });
+
+  it("is not ready for a stored run found on load or after a failed run", async () => {
+    saveRun(sessionStorage, "user-a", run);
+    sessionState.current = signedInAs("user-a");
+    renderProvider();
+    await screen.findByText("run idle");
+    expect(latest.analysisReady).toBe(false);
+
+    act(() => latest.failRun(latest.startRun()));
+    expect(latest.analysisReady).toBe(false);
+  });
+
   it("returns to the previous state when a run fails", async () => {
     saveRun(sessionStorage, "user-a", run);
     sessionState.current = signedInAs("user-a");

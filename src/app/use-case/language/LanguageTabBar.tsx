@@ -2,6 +2,7 @@
 
 import {
   ChartColumn,
+  CircleCheck,
   Database,
   House,
   MessageCircle,
@@ -11,6 +12,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useLanguageRun } from "./LanguageRunProvider";
 import { type LanguageTab, tabOffReason } from "./tabOffReason";
+
+const ANALYSIS_HREF = "/use-case/language/analysis";
 
 const TABS: ReadonlyArray<{
   id: LanguageTab;
@@ -28,7 +31,7 @@ const TABS: ReadonlyArray<{
   {
     id: "analysis",
     label: "Analysis",
-    href: "/use-case/language/analysis",
+    href: ANALYSIS_HREF,
     Icon: ChartColumn,
   },
   {
@@ -55,57 +58,78 @@ const TONES = {
 
 export default function LanguageTabBar() {
   const pathname = usePathname();
-  const { status, running } = useLanguageRun();
+  const { status, running, analysisReady } = useLanguageRun();
+  const showAnalysisReady = analysisReady && pathname !== ANALYSIS_HREF;
   return (
     <nav
       aria-label="Language"
       className="bg-white border-b border-[#e2e8f0] flex h-14 items-start justify-center px-5 w-full shrink-0"
     >
-      <div className="flex gap-4 items-center w-full max-w-[900px] min-w-0 overflow-x-auto">
-        {TABS.map(({ id, label, href, Icon }) => {
-          const isActive = pathname === href;
-          const offReason = tabOffReason(id, { status, running });
-          const tone = TONES[isActive ? "active" : offReason ? "off" : "idle"];
-          const content = (
-            <>
-              <div className="flex gap-1.5 items-center h-full justify-center px-2">
-                <Icon size={16} className={tone.icon} />
+      <div className="@container flex gap-4 items-center w-full max-w-[900px] min-w-0">
+        <div className="flex flex-1 gap-4 items-center min-w-0 overflow-x-auto">
+          {TABS.map(({ id, label, href, Icon }) => {
+            const isActive = pathname === href;
+            const offReason = tabOffReason(id, { status, running });
+            const tone =
+              TONES[isActive ? "active" : offReason ? "off" : "idle"];
+            const content = (
+              <>
+                <div className="flex gap-1.5 items-center h-full justify-center px-2">
+                  <Icon size={16} className={tone.icon} />
+                  <span
+                    className={`text-base font-medium leading-[1.5] whitespace-nowrap ${tone.label}`}
+                  >
+                    {label}
+                  </span>
+                </div>
+                {isActive && (
+                  <div className="absolute bottom-0 left-0 right-0 h-[3px] bg-[#2b7fff] rounded-tl-sm rounded-tr-sm" />
+                )}
+              </>
+            );
+            if (offReason) {
+              return (
                 <span
-                  className={`text-base font-medium leading-[1.5] whitespace-nowrap ${tone.label}`}
+                  key={href}
+                  role="link"
+                  aria-disabled="true"
+                  aria-current={isActive ? "page" : undefined}
+                  title={offReason}
+                  className={`${TAB_CLASS} cursor-not-allowed`}
                 >
-                  {label}
+                  {content}
                 </span>
-              </div>
-              {isActive && (
-                <div className="absolute bottom-0 left-0 right-0 h-[3px] bg-[#2b7fff] rounded-tl-sm rounded-tr-sm" />
-              )}
-            </>
-          );
-          if (offReason) {
+              );
+            }
             return (
-              <span
+              <Link
                 key={href}
-                role="link"
-                aria-disabled="true"
+                href={href}
                 aria-current={isActive ? "page" : undefined}
-                title={offReason}
-                className={`${TAB_CLASS} cursor-not-allowed`}
+                className={TAB_CLASS}
               >
                 {content}
-              </span>
+              </Link>
             );
-          }
-          return (
-            <Link
-              key={href}
-              href={href}
-              aria-current={isActive ? "page" : undefined}
-              className={TAB_CLASS}
+          })}
+        </div>
+        <div role="status" className="flex h-[55px] shrink-0 items-center">
+          {showAnalysisReady && (
+            <span
+              title="Analysis ready"
+              className="inline-flex items-center gap-2 min-w-0"
             >
-              {content}
-            </Link>
-          );
-        })}
+              <CircleCheck
+                size={16}
+                aria-hidden="true"
+                className="text-green-600 shrink-0"
+              />
+              <span className="sr-only @min-[860px]:not-sr-only text-body-14-regular text-gray-650 whitespace-nowrap">
+                Analysis ready
+              </span>
+            </span>
+          )}
+        </div>
       </div>
     </nav>
   );

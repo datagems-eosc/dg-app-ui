@@ -1,4 +1,5 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   bareWithData,
@@ -8,7 +9,7 @@ import {
   unrecognizedEnvelope,
 } from "@/lib/languageAnalysis/fixtures";
 import { saveRun } from "@/lib/languageAnalysis/runStore";
-import { LanguageRunProvider } from "../LanguageRunProvider";
+import { LanguageRunProvider, useLanguageRun } from "../LanguageRunProvider";
 import LanguageAnalysisPage from "./page";
 
 /**
@@ -71,6 +72,98 @@ describe("LanguageAnalysisPage", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("clears the Analysis ready news once the analysis is shown", async () => {
+    function FinishedRunThenAnalysis() {
+      const { status, finishRun, startRun, analysisReady } = useLanguageRun();
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <output aria-label="ready">{String(analysisReady)}</output>
+          <button
+            type="button"
+            disabled={status === "unknown"}
+            onClick={() =>
+              finishRun(startRun(), {
+                query: "Vienna",
+                features: {
+                  termFrequency: true,
+                  sentimentProfile: true,
+                  collocations: true,
+                },
+                result: envelopedWithData,
+              })
+            }
+          >
+            finish run
+          </button>
+          <button type="button" onClick={() => setOpen(true)}>
+            open analysis
+          </button>
+          {open && <LanguageAnalysisPage />}
+        </>
+      );
+    }
+    render(
+      <LanguageRunProvider>
+        <FinishedRunThenAnalysis />
+      </LanguageRunProvider>,
+    );
+    const finish = screen.getByRole("button", { name: "finish run" });
+    await vi.waitFor(() => expect(finish).toBeEnabled());
+    fireEvent.click(finish);
+    expect(screen.getByLabelText("ready")).toHaveTextContent("true");
+
+    fireEvent.click(screen.getByRole("button", { name: "open analysis" }));
+
+    await vi.waitFor(() =>
+      expect(screen.getByLabelText("ready")).toHaveTextContent("false"),
+    );
+  });
+
+  it("clears the Analysis ready news for a run that finishes while Analysis is open", async () => {
+    store(envelopedWithData);
+    function AnalysisOpenDuringRun() {
+      const { status, finishRun, startRun, analysisReady } = useLanguageRun();
+      return (
+        <>
+          <output aria-label="ready">{String(analysisReady)}</output>
+          <button
+            type="button"
+            disabled={status !== "run"}
+            onClick={() =>
+              finishRun(startRun(), {
+                query: "Lisbon",
+                features: {
+                  termFrequency: true,
+                  sentimentProfile: true,
+                  collocations: true,
+                },
+                result: envelopedWithData,
+              })
+            }
+          >
+            finish run
+          </button>
+          <LanguageAnalysisPage />
+        </>
+      );
+    }
+    render(
+      <LanguageRunProvider>
+        <AnalysisOpenDuringRun />
+      </LanguageRunProvider>,
+    );
+    const finish = screen.getByRole("button", { name: "finish run" });
+    await vi.waitFor(() => expect(finish).toBeEnabled());
+
+    fireEvent.click(finish);
+
+    expect(await screen.findByText("Lisbon")).toBeInTheDocument();
+    await vi.waitFor(() =>
+      expect(screen.getByLabelText("ready")).toHaveTextContent("false"),
+    );
   });
 
   it("shows panel data for the enveloped Gateway response", async () => {

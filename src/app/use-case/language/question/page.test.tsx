@@ -28,8 +28,13 @@ import { LanguageRunProvider, useLanguageRun } from "../LanguageRunProvider";
 import LanguageQuestionPage from "./page";
 
 function RunProbe() {
-  const { status, running } = useLanguageRun();
-  return <output aria-label="run state">{`${status} ${running}`}</output>;
+  const { status, running, analysisReady } = useLanguageRun();
+  return (
+    <>
+      <output aria-label="run state">{`${status} ${running}`}</output>
+      <output aria-label="analysis ready">{String(analysisReady)}</output>
+    </>
+  );
 }
 
 const askAndStart = () => {
@@ -49,6 +54,7 @@ const askAndStart = () => {
 };
 
 const runState = () => screen.getByLabelText("run state").textContent;
+const analysisReady = () => screen.getByLabelText("analysis ready").textContent;
 
 describe("LanguageQuestionPage run", () => {
   beforeEach(() => {
@@ -76,6 +82,7 @@ describe("LanguageQuestionPage run", () => {
       expect(push).toHaveBeenCalledWith("/use-case/language/analysis"),
     );
     expect(runState()).toBe("run false");
+    expect(analysisReady()).toBe("false");
     expect(JSON.parse(sessionStorage.getItem(LANGUAGE_RUN_KEY) ?? "")).toEqual({
       version: 1,
       principalId: "user-a",
@@ -95,10 +102,40 @@ describe("LanguageQuestionPage run", () => {
     );
     askAndStart();
 
-    await screen.findByText(/temporarily unavailable/);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /temporarily unavailable/,
+    );
     expect(runState()).toBe("none false");
     expect(sessionStorage.getItem(LANGUAGE_RUN_KEY)).toBeNull();
     expect(push).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("button", { name: /start analysis/i }),
+    ).toBeEnabled();
+    expect(screen.getByRole("button", { name: /back/i })).toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: /start analysis/i }),
+    ).toHaveFocus();
+  });
+
+  it("drops the earlier failure when the user asks a new question", async () => {
+    api.getLinguisticFeatures.mockRejectedValue(
+      gatewayErrorFromResponse(424, upstreamFailureBody(503)),
+    );
+    askAndStart();
+    await screen.findByRole("alert");
+
+    fireEvent.click(screen.getByRole("button", { name: /back/i }));
+    fireEvent.change(screen.getByPlaceholderText("Ask a question..."), {
+      target: { value: "plok qwzx" },
+    });
+    fireEvent.keyDown(screen.getByPlaceholderText("Ask a question..."), {
+      key: "Enter",
+    });
+
+    expect(
+      screen.getByRole("button", { name: /start analysis/i }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("stores nothing and stays on the page when no principal is known", async () => {
@@ -114,14 +151,16 @@ describe("LanguageQuestionPage run", () => {
     expect(runState()).toBe("none false");
   });
 
-  it("keeps Start disabled after a stored run until the page changes", async () => {
+  it("offers no Start after a stored run until the page changes", async () => {
     api.getLinguisticFeatures.mockResolvedValue(envelopedWithData);
     askAndStart();
 
     await vi.waitFor(() =>
       expect(push).toHaveBeenCalledWith("/use-case/language/analysis"),
     );
-    expect(screen.getByRole("button", { name: /analyzing/i })).toBeDisabled();
+    expect(
+      screen.queryByRole("button", { name: /start analysis/i }),
+    ).toBeNull();
   });
 
   it("does not move to Analysis when the user left the page during the run", async () => {
@@ -153,7 +192,24 @@ describe("LanguageQuestionPage run", () => {
     respond(envelopedWithData);
 
     await vi.waitFor(() => expect(runState()).toBe("run false"));
+    expect(analysisReady()).toBe("true");
     expect(push).not.toHaveBeenCalled();
+  });
+
+  it("shows the working status instead of Back and Start while the analysis runs", async () => {
+    api.getLinguisticFeatures.mockReturnValue(new Promise(() => {}));
+    askAndStart();
+
+    await vi.waitFor(() => expect(runState()).toBe("none true"));
+    expect(
+      screen.getByText("Finding passages for your question", {
+        selector: "[role=status]",
+      }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /back/i })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /start analysis|analyzing/i }),
+    ).toBeNull();
   });
 
   it("cannot start a second run while one is already running", () => {
@@ -179,7 +235,9 @@ describe("LanguageQuestionPage run", () => {
       key: "Enter",
     });
 
-    expect(screen.getByRole("button", { name: /analyzing/i })).toBeDisabled();
+    expect(
+      screen.queryByRole("button", { name: /start analysis/i }),
+    ).toBeNull();
     expect(api.getLinguisticFeatures).not.toHaveBeenCalled();
   });
 });

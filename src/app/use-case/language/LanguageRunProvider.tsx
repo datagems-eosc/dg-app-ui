@@ -32,6 +32,8 @@ export interface LanguageRunValue {
   startRun: () => RunTicket;
   finishRun: (ticket: RunTicket, run: LanguageRun) => boolean;
   failRun: (ticket: RunTicket) => void;
+  analysisReady: boolean;
+  markAnalysisSeen: () => void;
 }
 
 type Stored =
@@ -51,6 +53,7 @@ export function LanguageRunProvider({
   const principalId = readablePrincipalId(session?.user?.id);
   const [stored, setStored] = useState<Stored>(UNKNOWN);
   const [running, setRunning] = useState(false);
+  const [analysisReady, setAnalysisReady] = useState(false);
   const currentPrincipal = useRef(principalId);
 
   useEffect(() => {
@@ -58,6 +61,7 @@ export function LanguageRunProvider({
     return () => {
       invalidateRuns();
       setRunning(false);
+      setAnalysisReady(false);
     };
   }, [principalId]);
 
@@ -78,6 +82,7 @@ export function LanguageRunProvider({
 
   const startRun = useCallback(() => {
     setRunning(true);
+    setAnalysisReady(false);
     return beginRun();
   }, []);
 
@@ -96,15 +101,36 @@ export function LanguageRunProvider({
         currentPrincipal.current,
         run,
       );
-      if (saved) setStored({ status: "run", run });
+      if (saved) {
+        setStored({ status: "run", run });
+        setAnalysisReady(true);
+      }
       return saved;
     },
     [settle],
   );
 
+  const markAnalysisSeen = useCallback(() => setAnalysisReady(false), []);
+
   const value = useMemo<LanguageRunValue>(
-    () => ({ ...stored, running, startRun, finishRun, failRun: settle }),
-    [stored, running, startRun, finishRun, settle],
+    () => ({
+      ...stored,
+      running,
+      startRun,
+      finishRun,
+      failRun: settle,
+      analysisReady,
+      markAnalysisSeen,
+    }),
+    [
+      stored,
+      running,
+      startRun,
+      finishRun,
+      settle,
+      analysisReady,
+      markAnalysisSeen,
+    ],
   );
 
   return (

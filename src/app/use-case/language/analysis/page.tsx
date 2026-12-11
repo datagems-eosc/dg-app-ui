@@ -96,7 +96,11 @@ export default function LanguageAnalysisPage() {
   const [unreadable, setUnreadable] = useState(false);
   const [query, setQuery] = useState("");
 
-  const { status, run } = useLanguageRun();
+  const { status, run, markAnalysisSeen } = useLanguageRun();
+
+  useEffect(() => {
+    if (run) markAnalysisSeen();
+  }, [run, markAnalysisSeen]);
 
   useEffect(() => {
     if (status !== "run" || !run) {
