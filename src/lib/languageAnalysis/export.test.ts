@@ -12,7 +12,11 @@ import {
   PASSAGE_OBJECT_ID,
   passagesWithoutFeatures,
 } from "./fixtures";
-import { type Passage, parseLinguisticFeatures } from "./parse";
+import {
+  type FeatureMetric,
+  type Passage,
+  parseLinguisticFeatures,
+} from "./parse";
 
 const passagesOf = (raw: unknown): Passage[] => {
   const outcome = parseLinguisticFeatures(raw);
@@ -146,7 +150,7 @@ describe("buildAnalysisJson", () => {
   });
 });
 
-const BOM = "﻿";
+const BOM = "\uFEFF";
 
 const csvLines = (csv: string): string[] => csv.slice(BOM.length).split("\r\n");
 
@@ -265,16 +269,85 @@ describe("buildAnalysisCsv", () => {
   it("writes only the header for a run without passages", () => {
     expect(csvLines(csvOf([]))).toHaveLength(1);
   });
+
+  it.each([
+    ["term frequency that is not a list", { term_frequency: { vienna: 1 } }],
+    ["an empty term frequency entry", { term_frequency: [null] }],
+    ["an empty collocation entry", { collocations: [null] }],
+    [
+      "collocation terms that are not a list",
+      { collocations: [{ terms: "old town", count: 1 }] },
+    ],
+    [
+      "a sentiment field that is a list",
+      { sentiment_profile: { label: ["good", "great"] } },
+    ],
+    [
+      "a sentiment field that is an object",
+      { sentiment_profile: { polarity_score: { value: 1 } } },
+    ],
+    ["a sentiment profile that is a list", { sentiment_profile: ["positive"] }],
+    ["a sentiment profile that is text", { sentiment_profile: "positive" }],
+  ])("leaves the cells empty for %s", (_case, features) => {
+    const [, row] = csvLines(
+      csvOf([passageWith({ features: features as unknown as FeatureMetric })]),
+    );
+
+    expect(row).toBe(
+      `1,${DATASET_ID},${PASSAGE_OBJECT_ID},,,,,,0.5,Vienna lies on the Danube.,,,,,,,,,`,
+    );
+  });
+
+  it("keeps the well-formed entries next to malformed ones", () => {
+    const [, row] = csvLines(
+      csvOf([
+        passageWith({
+          features: {
+            term_frequency: [null, { term: "vienna", count: 2 }],
+            collocations: [
+              { terms: "x" },
+              { terms: ["old", "town"], count: 1, association_score: 5 },
+            ],
+          } as unknown as FeatureMetric,
+        }),
+      ]),
+    );
+
+    expect(row).toContain(",vienna: 2,");
+    expect(row.endsWith(",old town: 1 (5)")).toBe(true);
+  });
+
+  it.each([
+    ["missing", { count: 4, association_score: 0.5 }],
+    ["an empty list of", { terms: [], count: 1, association_score: 2 }],
+    ["only blank", { terms: [null, ""], count: 1, association_score: 2 }],
+  ])("skips a collocation with %s terms", (_, entry) => {
+    const [, row] = csvLines(
+      csvOf([
+        passageWith({
+          features: {
+            collocations: [
+              entry,
+              { terms: ["old", "town"], count: 1, association_score: 5 },
+            ],
+          } as unknown as FeatureMetric,
+        }),
+      ]),
+    );
+
+    expect(row.endsWith(",old town: 1 (5)")).toBe(true);
+  });
 });
 
 describe("analysisFileName", () => {
   it.each([
-    ["json", "language-analysis-2026-03-07.json"],
-    ["csv", "language-analysis-2026-03-07.csv"],
+    ["json", new Date(2026, 2, 7, 23, 59), "language-analysis-2026-03-07.json"],
+    ["csv", new Date(2026, 2, 7, 23, 59), "language-analysis-2026-03-07.csv"],
+    ["json", new Date(2026, 2, 7, 0, 1), "language-analysis-2026-03-07.json"],
   ] as const)(
-    "names the %s file after the local export date",
-    (format, name) => {
-      expect(analysisFileName(new Date(2026, 2, 7, 23, 59), format)).toBe(name);
+    "names the %s file after the local export date (%s)",
+    (format, exportedAt, name) => {
+      expect(analysisFileName(exportedAt, format)).toBe(name);
     },
   );
 });

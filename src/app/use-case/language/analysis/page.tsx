@@ -2,10 +2,10 @@
 
 import { FeatureEmptyState } from "@ui/FeatureEmptyState";
 import { NoData } from "@ui/NoData";
-import { Dropdown, DropdownItem } from "flowbite-react";
-import { ArrowLeft, Download, TriangleAlert } from "lucide-react";
+import { ArrowLeft, TriangleAlert } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { DownloadMenu } from "@/components/LanguageAnalysis/DownloadMenu";
 import { saveOriginalFile } from "@/lib/fileDownload";
 import {
   type AnalysisFileFormat,
@@ -29,41 +29,6 @@ import { useLanguageRun } from "../LanguageRunProvider";
 interface AnalysisState extends AnalysisPanels {
   features: AnalysisComponents;
   passages: Passage[];
-}
-
-const ROUND_BUTTON_CLASS =
-  "inline-flex items-center justify-center bg-white border border-[#cad5e2] text-[#314158] w-10 h-10 rounded-[40px] shadow-[0px_1px_0.5px_rgba(213,218,227,0.3)] disabled:opacity-50 disabled:cursor-not-allowed";
-
-function DownloadMenu({
-  onDownload,
-  disabled,
-}: {
-  onDownload: (format: AnalysisFileFormat) => void;
-  disabled: boolean;
-}) {
-  return (
-    <Dropdown
-      label=""
-      placement="bottom-end"
-      renderTrigger={() => (
-        <button
-          type="button"
-          aria-label="Download analysis"
-          disabled={disabled}
-          className={ROUND_BUTTON_CLASS}
-        >
-          <Download size={16} />
-        </button>
-      )}
-    >
-      <DropdownItem onClick={() => onDownload("json")}>
-        Download JSON
-      </DropdownItem>
-      <DropdownItem onClick={() => onDownload("csv")}>
-        Download CSV
-      </DropdownItem>
-    </Dropdown>
-  );
 }
 
 const reportUnreadable = (diagnostic: UnrecognizedDiagnostic) => {
