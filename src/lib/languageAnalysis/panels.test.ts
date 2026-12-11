@@ -1,11 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   analysisPayload,
-  bareWithData,
   envelopedEmpty,
   envelopedWithData,
-  joinedEnveloped,
-  joinedWithoutFeatures,
   passagesWithoutFeatures,
 } from "./fixtures";
 import { toAnalysisPanels } from "./panels";
@@ -18,7 +15,7 @@ const panelsFor = (raw: unknown) => {
 };
 
 describe("toAnalysisPanels", () => {
-  it("fills all four panels from the enveloped response", () => {
+  it("fills all four panels from the passages and their features", () => {
     const panels = panelsFor(envelopedWithData);
 
     expect(panels.termFreqData).toEqual([
@@ -43,11 +40,7 @@ describe("toAnalysisPanels", () => {
     ]);
   });
 
-  it("gives the bare payload the same panel data", () => {
-    expect(panelsFor(bareWithData)).toEqual(panelsFor(envelopedWithData));
-  });
-
-  it("keeps retrieved texts when features are empty", () => {
+  it("lists passages without features and leaves the feature panels empty", () => {
     const panels = panelsFor(passagesWithoutFeatures);
 
     expect(panels.retrievedTexts).toHaveLength(2);
@@ -59,8 +52,8 @@ describe("toAnalysisPanels", () => {
   it("shows no sentiment when no chunk carries a sentiment profile", () => {
     const withoutProfiles = {
       result: {
-        features: analysisPayload.features.map(
-          ({ sentiment_profile: _omitted, ...feature }) => feature,
+        results: analysisPayload.results.map(
+          ({ sentiment_profile: _omitted, ...passage }) => passage,
         ),
       },
     };
@@ -70,13 +63,13 @@ describe("toAnalysisPanels", () => {
     expect(panels.termFreqData).not.toEqual([]);
   });
 
-  it("averages sentiment over the chunks that carry a profile", () => {
+  it("averages sentiment over the passages that carry a profile", () => {
     const mixed = {
       result: {
-        features: [
-          ...analysisPayload.features,
+        results: [
+          ...analysisPayload.results,
           {
-            object_id: "chunk-without-profile",
+            content: "Vienna has many bridges.",
             term_frequency: [{ term: "vienna", count: 1 }],
           },
         ],
@@ -94,20 +87,7 @@ describe("toAnalysisPanels", () => {
     expect(panels.sentimentData?.confidence).toBeCloseTo(0.3);
   });
 
-  it("aggregates a joined response exactly like the same features in the current shape", () => {
-    expect(panelsFor(joinedEnveloped)).toEqual(panelsFor(envelopedWithData));
-  });
-
-  it("lists joined passages without features and leaves the feature panels empty", () => {
-    const panels = panelsFor(joinedWithoutFeatures);
-
-    expect(panels.retrievedTexts).toHaveLength(2);
-    expect(panels.termFreqData).toEqual([]);
-    expect(panels.sentimentData).toBeNull();
-    expect(panels.collocationData).toEqual([]);
-  });
-
-  it("lists at most ten joined passages, most similar first", () => {
+  it("lists at most ten passages, most similar first", () => {
     const results = Array.from({ length: 12 }, (_, index) => ({
       content: `passage ${index}`,
       similarity: index / 100,

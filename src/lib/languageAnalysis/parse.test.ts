@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   analysisPayload,
-  bareWithData,
   CONVERSATION_ID,
   DATASET_ID,
   ENTRY_ID,
@@ -10,40 +9,68 @@ import {
   envelopedNullFields,
   envelopedWithData,
   envelopedWithoutConversationId,
-  joinedEnveloped,
-  joinedPayload,
-  joinedWithoutFeatures,
   PASSAGE_OBJECT_ID,
   passagesWithoutFeatures,
   unrecognizedEnvelope,
-  wrongTypeFeatures,
+  wrongTypeResults,
 } from "./fixtures";
 import { parseLinguisticFeatures } from "./parse";
 
-describe("parseLinguisticFeatures", () => {
-  it("unwraps the Gateway envelope and keeps conversationId", () => {
-    const outcome = parseLinguisticFeatures(envelopedWithData);
+const okResult = (raw: unknown) => {
+  const outcome = parseLinguisticFeatures(raw);
+  if (outcome.kind !== "ok") throw new Error("expected ok");
+  return outcome.result;
+};
 
-    expect(outcome.kind).toBe("ok");
-    if (outcome.kind !== "ok") return;
-    expect(outcome.result.conversationId).toBe(CONVERSATION_ID);
-    expect(outcome.result.features).toHaveLength(2);
-    expect(outcome.result.passages).toHaveLength(2);
+describe("parseLinguisticFeatures", () => {
+  it("reports the response with rag_output, features and used_chunks as unrecognized", () => {
+    const outcome = parseLinguisticFeatures({
+      result: {
+        rag_output: { query_time: 1.2, results: [{ content: "Vienna" }] },
+        features: [{ object_id: "chunk-1", term_frequency: [] }],
+        used_chunks: [],
+      },
+      conversationId: CONVERSATION_ID,
+    });
+
+    expect(outcome).toEqual({
+      kind: "unrecognized",
+      diagnostic: {
+        keys: ["conversationId", "result"],
+        unknownKeyCount: 3,
+        valueType: "object",
+      },
+    });
+  });
+
+  it("reports results outside the result envelope as unrecognized", () => {
+    const outcome = parseLinguisticFeatures({
+      query_time: 0.9,
+      results: [{ content: "Vienna" }],
+    });
+
+    expect(outcome.kind).toBe("unrecognized");
+  });
+
+  it("keeps conversationId and query_time from the envelope", () => {
+    const result = okResult(envelopedWithData);
+
+    expect(result.conversationId).toBe(CONVERSATION_ID);
+    expect(result.queryTime).toBe(0.9);
+    expect(result.passages).toHaveLength(2);
   });
 
   it("reads the dev envelope that omits a null conversationId", () => {
-    const outcome = parseLinguisticFeatures(envelopedWithoutConversationId);
+    const result = okResult(envelopedWithoutConversationId);
 
-    if (outcome.kind !== "ok") throw new Error("expected ok");
-    expect(outcome.result.conversationId).toBeNull();
-    expect(outcome.result.features).toHaveLength(2);
+    expect(result.conversationId).toBeNull();
+    expect(result.passages).toHaveLength(2);
   });
 
-  it("normalises passages with their source details from metadata", () => {
-    const outcome = parseLinguisticFeatures(envelopedWithData);
+  it("normalises a passage with its source details and the features it arrived with", () => {
+    const [first, second] = okResult(envelopedWithData).passages;
 
-    if (outcome.kind !== "ok") throw new Error("expected ok");
-    expect(outcome.result.passages[0]).toEqual({
+    expect(first).toEqual({
       content: "Vienna lies on the Danube.",
       datasetId: DATASET_ID,
       objectId: PASSAGE_OBJECT_ID,
@@ -53,149 +80,57 @@ describe("parseLinguisticFeatures", () => {
       year: "1911",
       language: "en",
       fileName: "danube.xml",
-      features: null,
-    });
-  });
-
-  it("leaves a passage's features empty and keeps the response features list in the current shape", () => {
-    const outcome = parseLinguisticFeatures(envelopedWithData);
-
-    if (outcome.kind !== "ok") throw new Error("expected ok");
-    expect(outcome.result.passages.map((p) => p.features)).toEqual([
-      null,
-      null,
-    ]);
-    expect(outcome.result.features).toEqual(analysisPayload.features);
-    expect(outcome.result.queryTime).toBeNull();
-  });
-
-  describe("joined results shape", () => {
-    it("reads passages from results, each with the features it arrived with", () => {
-      const outcome = parseLinguisticFeatures(joinedEnveloped);
-
-      if (outcome.kind !== "ok") throw new Error("expected ok");
-      const [first, second] = outcome.result.passages;
-      expect(first).toMatchObject({
-        content: "Vienna lies on the Danube.",
-        datasetId: DATASET_ID,
-        objectId: PASSAGE_OBJECT_ID,
-        entryId: ENTRY_ID,
-        title: "Danube",
-      });
-      expect(first.features).toEqual({
+      features: {
         dataset_id: DATASET_ID,
         object_id: PASSAGE_OBJECT_ID,
         similarity: 0.71,
-        term_frequency: joinedPayload.results[0].term_frequency,
-        sentiment_profile: joinedPayload.results[0].sentiment_profile,
-        collocations: joinedPayload.results[0].collocations,
-      });
-      expect(second.features?.collocations).toEqual(
-        joinedPayload.results[1].collocations,
-      );
+        term_frequency: analysisPayload.results[0].term_frequency,
+        sentiment_profile: analysisPayload.results[0].sentiment_profile,
+        collocations: analysisPayload.results[0].collocations,
+      },
     });
+    expect(second.features?.collocations).toEqual(
+      analysisPayload.results[1].collocations,
+    );
+  });
 
-    it("derives the top-level features from the passages and keeps query_time", () => {
-      const outcome = parseLinguisticFeatures(joinedEnveloped);
+  it("derives the features list from the passages", () => {
+    const result = okResult(envelopedWithData);
 
-      if (outcome.kind !== "ok") throw new Error("expected ok");
-      expect(outcome.result.features).toEqual(
-        outcome.result.passages.map((p) => p.features),
-      );
-      expect(outcome.result.queryTime).toBe(0.9);
-      expect(outcome.result.conversationId).toBe(CONVERSATION_ID);
-    });
+    expect(result.features).toEqual(result.passages.map((p) => p.features));
+  });
 
-    it("reads the bare joined payload like the enveloped one", () => {
-      const enveloped = parseLinguisticFeatures(joinedEnveloped);
-      const bare = parseLinguisticFeatures(joinedPayload);
+  it("keeps only the features a passage carries when the others were not requested", () => {
+    const { sentiment_profile } = analysisPayload.results[0];
+    const [passage] = okResult({
+      result: { results: [{ content: "Vienna", sentiment_profile }] },
+    }).passages;
 
-      if (enveloped.kind !== "ok" || bare.kind !== "ok") {
-        throw new Error("expected ok");
-      }
-      expect(bare.result.passages).toEqual(enveloped.result.passages);
-      expect(bare.result.features).toEqual(enveloped.result.features);
-      expect(bare.result.conversationId).toBeNull();
-    });
+    expect(passage.features).toEqual({ sentiment_profile });
+  });
 
-    it("keeps passages without feature fields and derives no features", () => {
-      const outcome = parseLinguisticFeatures(joinedWithoutFeatures);
+  it("keeps passages without feature fields and derives no features", () => {
+    const result = okResult(passagesWithoutFeatures);
 
-      if (outcome.kind !== "ok") throw new Error("expected ok");
-      expect(outcome.result.passages).toHaveLength(2);
-      expect(outcome.result.passages.map((p) => p.features)).toEqual([
-        null,
-        null,
-      ]);
-      expect(outcome.result.features).toEqual([]);
-    });
+    expect(result.passages.map((p) => p.features)).toEqual([null, null]);
+    expect(result.features).toEqual([]);
+  });
 
-    it("takes passages and features from results only when the payload also carries rag_output and features", () => {
-      const outcome = parseLinguisticFeatures({
-        result: {
-          ...analysisPayload,
-          ...joinedPayload,
-          results: [joinedPayload.results[1]],
-        },
-      });
+  it.each([
+    ["an empty results list", envelopedEmpty],
+    ["null fields", envelopedNullFields],
+    ["an envelope whose fields were all omitted", envelopedAllFieldsOmitted],
+  ])("treats %s as an empty analysis", (_, raw) => {
+    const result = okResult(raw);
 
-      if (outcome.kind !== "ok") throw new Error("expected ok");
-      expect(outcome.result.passages.map((p) => p.content)).toEqual([
-        "The old town of Vienna is a heritage site.",
-      ]);
-      expect(outcome.result.features).toHaveLength(1);
-      expect(outcome.result.features[0].collocations).toEqual(
-        joinedPayload.results[1].collocations,
-      );
-    });
-
-    it("treats an empty results list as an empty analysis, even next to rag_output", () => {
-      const outcome = parseLinguisticFeatures({
-        result: { ...analysisPayload, query_time: 0.2, results: [] },
-      });
-
-      if (outcome.kind !== "ok") throw new Error("expected ok");
-      expect(outcome.result.passages).toEqual([]);
-      expect(outcome.result.features).toEqual([]);
-    });
-
-    it("reads the current fields when results is null", () => {
-      const outcome = parseLinguisticFeatures({
-        result: { ...analysisPayload, results: null },
-      });
-
-      if (outcome.kind !== "ok") throw new Error("expected ok");
-      expect(outcome.result.passages).toHaveLength(2);
-      expect(outcome.result.features).toEqual(analysisPayload.features);
-    });
-
-    it("treats a results-only null payload as empty", () => {
-      const outcome = parseLinguisticFeatures({ result: { results: null } });
-
-      if (outcome.kind !== "ok") throw new Error("expected ok");
-      expect(outcome.result.passages).toEqual([]);
-      expect(outcome.result.features).toEqual([]);
-    });
-
-    it.each([
-      ["a string", "Vienna lies on the Danube."],
-      ["an object", { content: "Vienna" }],
-      ["a list of strings", ["Vienna"]],
-    ])("reports results that are %s as unrecognized", (_, results) => {
-      expect(parseLinguisticFeatures({ result: { results } }).kind).toBe(
-        "unrecognized",
-      );
-    });
+    expect(result.passages).toEqual([]);
+    expect(result.features).toEqual([]);
   });
 
   describe("passage metadata", () => {
-    const passageWith = (metadata: unknown) => {
-      const outcome = parseLinguisticFeatures({
-        result: { results: [{ content: "Vienna", metadata }] },
-      });
-      if (outcome.kind !== "ok") throw new Error("expected ok");
-      return outcome.result.passages[0];
-    };
+    const passageWith = (metadata: unknown) =>
+      okResult({ result: { results: [{ content: "Vienna", metadata }] } })
+        .passages[0];
 
     it.each([
       ["missing", undefined],
@@ -237,35 +172,6 @@ describe("parseLinguisticFeatures", () => {
     });
   });
 
-  it("reads the bare payload the same way as the enveloped one", () => {
-    const enveloped = parseLinguisticFeatures(envelopedWithData);
-    const bare = parseLinguisticFeatures(bareWithData);
-
-    if (enveloped.kind !== "ok" || bare.kind !== "ok") {
-      throw new Error("expected ok");
-    }
-    expect(bare.result.features).toEqual(enveloped.result.features);
-    expect(bare.result.passages).toEqual(enveloped.result.passages);
-    expect(bare.result.conversationId).toBeNull();
-  });
-
-  it.each([
-    ["an enveloped empty result", envelopedEmpty, 0],
-    ["null fields from the Gateway", envelopedNullFields, 0],
-    ["a bare payload with only rag_output", { rag_output: null }, 0],
-    ["an envelope whose fields were all omitted", envelopedAllFieldsOmitted, 0],
-    ["passages without features", passagesWithoutFeatures, 2],
-    ["a bare payload whose fields were all omitted", {}, 0],
-    ["a bare payload with only used_chunks", { used_chunks: [] }, 0],
-  ])("treats %s as recognized", (_, raw, passageCount) => {
-    const outcome = parseLinguisticFeatures(raw);
-
-    expect(outcome.kind).toBe("ok");
-    if (outcome.kind !== "ok") return;
-    expect(outcome.result.features).toEqual([]);
-    expect(outcome.result.passages).toHaveLength(passageCount);
-  });
-
   it.each([
     ["a different envelope", unrecognizedEnvelope, [], 2],
     [
@@ -275,48 +181,27 @@ describe("parseLinguisticFeatures", () => {
       2,
     ],
     [
-      "features of the wrong type",
-      wrongTypeFeatures,
-      ["conversationId", "result", "result.features", "result.rag_output"],
+      "results that are a string",
+      wrongTypeResults,
+      ["conversationId", "result", "result.query_time", "result.results"],
       0,
     ],
     [
-      "features entries that are not objects",
-      { result: { features: ["Vienna"], rag_output: null } },
-      ["result", "result.features", "result.rag_output"],
+      "results that are an object",
+      { result: { results: { content: "Vienna" } } },
+      ["result", "result.results"],
       0,
     ],
     [
-      "rag_output.results of the wrong type",
-      { result: { features: [], rag_output: { results: "Vienna" } } },
-      ["result", "result.features", "result.rag_output"],
-      0,
-    ],
-    [
-      "passages that are not objects",
-      { result: { rag_output: { results: ["Vienna"] } } },
-      ["result", "result.rag_output"],
-      0,
+      "results that are not objects",
+      { result: { results: [["Vienna"]], Vienna: 1 } },
+      ["result", "result.results"],
+      1,
     ],
     [
       "a null result",
       { result: null, conversationId: null },
       ["conversationId", "result"],
-      0,
-    ],
-    [
-      "joined results of the wrong type",
-      {
-        result: { query_time: 0.4, results: "Vienna", Vienna: 1 },
-        conversationId: null,
-      },
-      ["conversationId", "result", "result.query_time", "result.results"],
-      1,
-    ],
-    [
-      "bare joined results of the wrong type",
-      { query_time: 0.4, results: [["Vienna"]] },
-      ["query_time", "results"],
       0,
     ],
     ["a string", "Vienna lies on the Danube.", [], 0],

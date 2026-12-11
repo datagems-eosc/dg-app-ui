@@ -2,10 +2,8 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  bareWithData,
   envelopedEmpty,
   envelopedWithData,
-  joinedEnveloped,
   unrecognizedEnvelope,
 } from "@/lib/languageAnalysis/fixtures";
 import { saveRun } from "@/lib/languageAnalysis/runStore";
@@ -177,14 +175,6 @@ describe("LanguageAnalysisPage", () => {
     expect(screen.queryByText(EMPTY_MESSAGE)).not.toBeInTheDocument();
   });
 
-  it("renders a result stored before the fix", async () => {
-    store(bareWithData);
-    renderPage();
-
-    expect(await screen.findByText("vienna")).toBeInTheDocument();
-    expect(screen.queryByText(EMPTY_MESSAGE)).not.toBeInTheDocument();
-  });
-
   it("shows placeholders, not an error, for a valid empty result", async () => {
     store(envelopedEmpty);
     renderPage();
@@ -214,15 +204,6 @@ describe("LanguageAnalysisPage", () => {
 
     await screen.findByRole("alert");
     expect(screen.getByText("Vienna")).toBeInTheDocument();
-  });
-
-  it("shows panel data for a joined response", async () => {
-    store(joinedEnveloped);
-    renderPage();
-
-    expect(await screen.findByText("vienna")).toBeInTheDocument();
-    expect(screen.getByText("old town")).toBeInTheDocument();
-    expect(screen.queryByText(EMPTY_MESSAGE)).not.toBeInTheDocument();
   });
 
   it("lands on Question when the user has no stored run", async () => {
