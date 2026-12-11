@@ -248,12 +248,22 @@ describe("SqlQueryRunner", () => {
     },
   );
 
-  it("asks the user to add the dataset for a missing table and blocks Run", async () => {
-    renderRunner("SELECT * FROM rainfall", ["era5"]);
+  it("guides the user when a table is missing or the SQL has no table yet", async () => {
+    const { user } = renderRunner("SELECT * FROM rainfall", ["era5"]);
     const row = await screen.findByRole("group", { name: "Table rainfall" });
     expect(
       within(row).getByText(/Add the dataset that contains this table/),
     ).toBeInTheDocument();
+    expect(runButton()).toBeDisabled();
+
+    const editor = screen.getByRole("textbox", { name: "SQL" });
+    await user.clear(editor);
+    const hint =
+      "Type @ after FROM or JOIN to pick a table from your selected datasets.";
+    expect(editor).toHaveAccessibleDescription(expect.stringContaining(hint));
+    expect(screen.getByRole("region", { name: "Tables" })).toHaveTextContent(
+      `No table in the SQL yet. ${hint}`,
+    );
     expect(runButton()).toBeDisabled();
   });
 

@@ -38,13 +38,16 @@ const LIMIT_TEXT: Record<LimitWarning, string> = {
   subquery: "has a subquery",
 };
 
+const TABLE_PICKING_HINT =
+  "Type @ after FROM or JOIN to pick a table from your selected datasets.";
+
 const BINDING_BLOCKER_TEXT: Record<BindingBlocker, string> = {
   "pending-mention": "Finish choosing a table in the SQL.",
   "unsupported-source":
     "Use table names in FROM and JOIN, or type @ to choose a table.",
   "conflicting-file":
     "This query uses the same table from different sources. Use one dataset and connection for that table.",
-  "no-table": "No table found in the SQL.",
+  "no-table": `No table in the SQL yet. ${TABLE_PICKING_HINT}`,
 };
 
 type TablesState =
@@ -580,9 +583,7 @@ export function SqlQueryRunner({
               <p className="text-descriptions-12-regular text-gray-650">
                 One SELECT on CSV files and database tables. No subqueries, WITH
                 or UNION.
-                {tableOptions.length > 0
-                  ? " Type @ after FROM or JOIN to choose a table."
-                  : null}
+                {tableOptions.length > 0 ? ` ${TABLE_PICKING_HINT}` : null}
               </p>
             )}
           </div>
@@ -627,6 +628,11 @@ export function SqlQueryRunner({
                 title={`Couldn't load the tables of ${failedCount === 1 ? "one dataset" : `${failedCount} datasets`}.`}
               />
             ) : null}
+            {binding.blocker === "no-table" && (
+              <p className="text-body-14-regular text-gray-650">
+                {BINDING_BLOCKER_TEXT["no-table"]}
+              </p>
+            )}
             {binding.rows.map((row) => (
               <TableRow
                 key={row.id}
@@ -646,7 +652,7 @@ export function SqlQueryRunner({
           <div className="sm:mr-auto">
             <InlineNotice tone="neutral" active title="Checking your access…" />
           </div>
-        ) : blockedReason ? (
+        ) : blockedReason && binding.blocker !== "no-table" ? (
           <p className="text-body-14-regular text-gray-650 sm:mr-auto">
             {blockedReason}
           </p>
