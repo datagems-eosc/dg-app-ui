@@ -2,9 +2,15 @@
 
 import { FeatureEmptyState } from "@ui/FeatureEmptyState";
 import { NoData } from "@ui/NoData";
+import { Dropdown, DropdownItem } from "flowbite-react";
 import { ArrowLeft, Download, TriangleAlert } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { saveOriginalFile } from "@/lib/fileDownload";
+import {
+  type AnalysisFileFormat,
+  analysisFile,
+} from "@/lib/languageAnalysis/export";
 import {
   type AnalysisPanels,
   type SentimentData,
@@ -12,18 +18,52 @@ import {
 } from "@/lib/languageAnalysis/panels";
 import {
   INVALID_JSON_DIAGNOSTIC,
+  type Passage,
   parseLinguisticFeatures,
   type UnrecognizedDiagnostic,
 } from "@/lib/languageAnalysis/parse";
+import type { AnalysisComponents } from "@/lib/languageAnalysis/runStore";
 import { logWarn } from "@/lib/logger";
 import { useLanguageRun } from "../LanguageRunProvider";
 
 interface AnalysisState extends AnalysisPanels {
-  features: {
-    termFrequency: boolean;
-    sentimentProfile: boolean;
-    collocations: boolean;
-  };
+  features: AnalysisComponents;
+  passages: Passage[];
+}
+
+const ROUND_BUTTON_CLASS =
+  "inline-flex items-center justify-center bg-white border border-[#cad5e2] text-[#314158] w-10 h-10 rounded-[40px] shadow-[0px_1px_0.5px_rgba(213,218,227,0.3)] disabled:opacity-50 disabled:cursor-not-allowed";
+
+function DownloadMenu({
+  onDownload,
+  disabled,
+}: {
+  onDownload: (format: AnalysisFileFormat) => void;
+  disabled: boolean;
+}) {
+  return (
+    <Dropdown
+      label=""
+      placement="bottom-end"
+      renderTrigger={() => (
+        <button
+          type="button"
+          aria-label="Download analysis"
+          disabled={disabled}
+          className={ROUND_BUTTON_CLASS}
+        >
+          <Download size={16} />
+        </button>
+      )}
+    >
+      <DropdownItem onClick={() => onDownload("json")}>
+        Download JSON
+      </DropdownItem>
+      <DropdownItem onClick={() => onDownload("csv")}>
+        Download CSV
+      </DropdownItem>
+    </Dropdown>
+  );
 }
 
 const reportUnreadable = (diagnostic: UnrecognizedDiagnostic) => {
@@ -120,8 +160,26 @@ export default function LanguageAnalysisPage() {
       return;
     }
     setUnreadable(false);
-    setState({ features: run.features, ...toAnalysisPanels(outcome.result) });
+    setState({
+      features: run.features,
+      passages: outcome.result.passages,
+      ...toAnalysisPanels(outcome.result),
+    });
   }, [status, run]);
+
+  const download = (format: AnalysisFileFormat) => {
+    if (!state) return;
+    const file = analysisFile(
+      {
+        query,
+        components: state.features,
+        passages: state.passages,
+        exportedAt: new Date(),
+      },
+      format,
+    );
+    saveOriginalFile(new Blob([file.content], { type: file.type }), file.name);
+  };
 
   const showTermFreq = state?.features.termFrequency ?? true;
   const showSentiment = state?.features.sentimentProfile ?? true;
@@ -145,12 +203,10 @@ export default function LanguageAnalysisPage() {
             <ArrowLeft size={16} />
             Back
           </button>
-          <button
-            type="button"
-            className="inline-flex items-center justify-center bg-white border border-[#cad5e2] text-[#314158] w-10 h-10 rounded-[40px] shadow-[0px_1px_0.5px_rgba(213,218,227,0.3)]"
-          >
-            <Download size={16} />
-          </button>
+          <DownloadMenu
+            onDownload={download}
+            disabled={!state?.passages.length}
+          />
         </div>
 
         {/* Title */}

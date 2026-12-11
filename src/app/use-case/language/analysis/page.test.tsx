@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -35,6 +36,11 @@ const mockLogWarn = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/logger", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/logger")>()),
   logWarn: mockLogWarn,
+}));
+
+const mockSaveOriginalFile = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/fileDownload", () => ({
+  saveOriginalFile: mockSaveOriginalFile,
 }));
 
 const EMPTY_MESSAGE = "No results for this feature.";
@@ -274,5 +280,106 @@ describe("LanguageAnalysisPage", () => {
       valueType: "invalid-json",
     });
     expect(JSON.stringify(mockLogWarn.mock.calls)).not.toMatch(/not json/);
+  });
+});
+
+describe("LanguageAnalysisPage download", () => {
+  beforeEach(() => {
+    sessionStorage.clear();
+    mockSaveOriginalFile.mockClear();
+    session.current = {
+      status: "authenticated",
+      data: { user: { id: "user-a" } },
+    };
+  });
+
+  const downloadButton = () =>
+    screen.getByRole("button", { name: "Download analysis" });
+
+  const menuChoice = (name: string) =>
+    within(screen.getByRole("menuitem", { name })).getByRole("button");
+
+  const readText = (blob: Blob) =>
+    new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.readAsText(blob);
+    });
+
+  const savedFile = async () => {
+    expect(mockSaveOriginalFile).toHaveBeenCalledTimes(1);
+    const [blob, name] = mockSaveOriginalFile.mock.calls[0] as [Blob, string];
+    return { type: blob.type, text: await readText(blob), name };
+  };
+
+  it("saves the passages with their features as JSON", async () => {
+    const user = userEvent.setup();
+    store(envelopedWithData);
+    renderPage();
+    await screen.findByText("vienna");
+
+    await user.click(downloadButton());
+    await user.click(menuChoice("Download JSON"));
+
+    const file = await savedFile();
+    expect(file.name).toMatch(/^language-analysis-\d{4}-\d{2}-\d{2}\.json$/);
+    expect(file.type).toBe("application/json");
+    const exported = JSON.parse(file.text);
+    expect(exported.question).toBe("Vienna");
+    expect(
+      exported.passages.map((p: { similarity: number }) => p.similarity),
+    ).toEqual([0.88, 0.71]);
+  });
+
+  it("saves one CSV row per passage", async () => {
+    const user = userEvent.setup();
+    store(envelopedWithData);
+    renderPage();
+    await screen.findByText("vienna");
+
+    await user.click(downloadButton());
+    await user.click(menuChoice("Download CSV"));
+
+    const file = await savedFile();
+    expect(file.name).toMatch(/^language-analysis-\d{4}-\d{2}-\d{2}\.csv$/);
+    expect(file.type).toBe("text/csv;charset=utf-8");
+    expect(file.text.split("\r\n")).toHaveLength(3);
+  });
+
+  it("opens the menu and moves between the choices with the keyboard", async () => {
+    const user = userEvent.setup();
+    store(envelopedWithData);
+    renderPage();
+    await screen.findByText("vienna");
+
+    downloadButton().focus();
+    await user.keyboard("{Enter}");
+    await user.keyboard("{ArrowDown}");
+    await vi.waitFor(() =>
+      expect(screen.getByRole("menu")).toContainElement(
+        document.activeElement as HTMLElement,
+      ),
+    );
+    await user.keyboard("{ArrowDown}");
+    await vi.waitFor(() => expect(menuChoice("Download CSV")).toHaveFocus());
+    await user.keyboard("{Enter}");
+
+    expect((await savedFile()).name).toMatch(/\.csv$/);
+  });
+
+  it("disables Download for a result without passages", async () => {
+    store(envelopedEmpty);
+    renderPage();
+    await screen.findAllByText(EMPTY_MESSAGE);
+
+    expect(downloadButton()).toBeDisabled();
+  });
+
+  it("disables Download for a response it cannot read", async () => {
+    store(unrecognizedEnvelope);
+    renderPage();
+    await screen.findByRole("alert");
+
+    expect(downloadButton()).toBeDisabled();
   });
 });
