@@ -19,11 +19,7 @@ import {
 } from "@/lib/datasetMapping";
 import { sortDatasetsWithSecondaryRules } from "@/lib/datasetSorting";
 import { fieldOfScienceFilterValues } from "@/lib/fieldsOfScience";
-import {
-  GatewayError,
-  gatewayMessage,
-  withReference,
-} from "@/lib/gatewayError";
+import { GatewayError, type ShownError, shownError } from "@/lib/gatewayError";
 import { logError } from "@/lib/logger";
 import { loadFieldsOfScience } from "@/lib/vocabularyService";
 
@@ -166,12 +162,12 @@ type SearchApi = Pick<
 
 /** A list request that failed, with the message the page shows for it. */
 class ListFailure extends Error {
-  readonly shown: string;
+  readonly shown: ShownError;
   readonly logAs?: string;
   readonly reason?: unknown;
 
-  constructor(shown: string, logAs?: string, reason?: unknown) {
-    super(shown);
+  constructor(shown: ShownError, logAs?: string, reason?: unknown) {
+    super(shown.text);
     this.shown = shown;
     this.logAs = logAs;
     this.reason = reason;
@@ -179,27 +175,21 @@ class ListFailure extends Error {
 }
 
 /**
- * What the page shows for a failed request: a classified Gateway failure
- * carries its own user copy; anything else gets the step's fixed message, so
- * a raw error text never reaches the page.
- */
-const shownFor = (err: unknown, fallback: ApiErrorMessage): string =>
-  gatewayMessage(err) ?? fallback;
-
-/**
  * Smart search keeps its own message, which tells the user to turn it off and
  * search by name, and only adds the reference of a classified failure.
  */
-const smartSearchShownFor = (err: unknown): string =>
-  withReference(
-    ApiErrorMessage.SMART_SEARCH_FAILED,
-    err instanceof GatewayError ? err.correlationId : null,
-  );
+const smartSearchShownFor = (err: unknown): ShownError =>
+  err instanceof GatewayError && err.correlationId !== null
+    ? {
+        text: ApiErrorMessage.SMART_SEARCH_FAILED,
+        reference: err.correlationId,
+      }
+    : { text: ApiErrorMessage.SMART_SEARCH_FAILED };
 
 async function orFail<T>(
   call: Promise<T>,
   logAs: string,
-  shown: (err: unknown) => string,
+  shown: (err: unknown) => ShownError,
 ): Promise<T> {
   try {
     return await call;
@@ -274,7 +264,7 @@ async function loadCustom(
         page: { Offset: 0, Size: batchSize },
       }),
       "Failed to fetch dataset details",
-      (err) => shownFor(err, ApiErrorMessage.FETCH_DATASET_DETAILS_FAILED),
+      (err) => shownError(err, ApiErrorMessage.FETCH_DATASET_DETAILS_FAILED),
     );
     const found: unknown[] = Array.isArray(details.items) ? details.items : [];
     const members = new Set(ids);
@@ -302,11 +292,11 @@ async function withFieldOfScienceNames(
   const categories = await orFail(
     loadFieldsOfScience(api.getFieldsOfScience),
     "Failed to load fields of science for the filter",
-    (err) => shownFor(err, ApiErrorMessage.FETCH_FIELDS_OF_SCIENCE_FAILED),
+    (err) => shownError(err, ApiErrorMessage.FETCH_FIELDS_OF_SCIENCE_FAILED),
   );
   if (categories.length === 0) {
     throw new ListFailure(
-      ApiErrorMessage.FETCH_FIELDS_OF_SCIENCE_FAILED,
+      { text: ApiErrorMessage.FETCH_FIELDS_OF_SCIENCE_FAILED },
       "Fields of science vocabulary was empty for the filter",
     );
   }
@@ -363,7 +353,7 @@ export function useDatasetSearch({
   const scopeKey = scope ? `${scope.kind}:${scopeId ?? ""}` : null;
 
   const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ShownError | null>(null);
   const [datasets, setDatasets] = useState<DatasetPlus[]>([]);
   const [searchTerm, setSearchTerm] = useState(handoff.initialText);
   const [pendingSearchTerm, setPendingSearchTerm] = useState(
@@ -462,7 +452,7 @@ export function useDatasetSearch({
     const run = async () => {
       try {
         if (!hasToken) {
-          throw new ListFailure(ApiErrorMessage.NO_AUTH_TOKEN_FOUND);
+          throw new ListFailure({ text: ApiErrorMessage.NO_AUTH_TOKEN_FOUND });
         }
         const result =
           path === "smart"
@@ -483,7 +473,7 @@ export function useDatasetSearch({
           err instanceof ListFailure
             ? err
             : new ListFailure(
-                shownFor(err, ApiErrorMessage.FETCH_DATASETS_FAILED),
+                shownError(err, ApiErrorMessage.FETCH_DATASETS_FAILED),
                 "Failed to list datasets",
                 err,
               );

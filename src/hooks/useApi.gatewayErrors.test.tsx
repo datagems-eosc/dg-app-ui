@@ -16,6 +16,10 @@ vi.mock("@/lib/logger", async (importOriginal) => {
 
 import {
   CORRELATION_ID,
+  commonErrorBody,
+  QUESTION_UNANSWERABLE,
+  serviceCause,
+  upstreamErrorCause,
   upstreamFailureBody,
 } from "@/lib/gatewayError.fixtures";
 import { apiLogger, logApiError } from "@/lib/logger";
@@ -76,14 +80,45 @@ describe("useApi Gateway error messages", () => {
     );
     expect(fetch).not.toHaveBeenCalled();
   });
-  it("shows the rephrase copy for an unanswerable in-data question", async () => {
+  it("shows the generic copy and whole reference for an in-data failure without a message", async () => {
     stubFetch(async () => upstreamFailure(422));
     const { result } = renderHook(() => useApi());
 
     const failure = result.current.searchInDataExplore({ question: "qwzx" });
 
-    await expect(failure).rejects.toThrow(
-      "This question can't be answered from the selected data. Try rephrasing it. Reference: 50c7a41b",
+    await expect(failure).rejects.toMatchObject({
+      message: "Something went wrong.",
+      reference: CORRELATION_ID,
+    });
+  });
+
+  it("shows the forwarded user message from a common-format body", async () => {
+    stubFetch(
+      async () =>
+        new Response(
+          JSON.stringify(
+            commonErrorBody({
+              causes: [serviceCause(), upstreamErrorCause(503, "AAI")],
+            }),
+          ),
+          { status: 424 },
+        ),
+    );
+    const { result } = renderHook(() => useApi());
+
+    const failure = result.current.searchInDataExplore({ question: "qwzx" });
+
+    await expect(failure).rejects.toHaveProperty(
+      "message",
+      QUESTION_UNANSWERABLE,
+    );
+    expect(logApiError).toHaveBeenCalledWith(
+      expect.any(String),
+      "Gateway request failed (unavailable)",
+      expect.objectContaining({ source: "AAI", upstreamStatus: 503 }),
+    );
+    expect(JSON.stringify(vi.mocked(logApiError).mock.calls)).not.toContain(
+      QUESTION_UNANSWERABLE,
     );
   });
 
@@ -103,8 +138,9 @@ describe("useApi Gateway error messages", () => {
 
     await expect(
       result.current.searchInDataExplore({ question: "qwzx vbnm plok" }),
-    ).rejects.toThrow(
-      "The question cannot be answered from this dataset. Reference: 50c7a41b",
+    ).rejects.toHaveProperty(
+      "message",
+      "The question cannot be answered from this dataset.",
     );
   });
 
@@ -117,9 +153,10 @@ describe("useApi Gateway error messages", () => {
       .catch((reason: unknown) => reason);
 
     expect(error).toBeInstanceOf(Error);
-    expect((error as Error).message).toBe(
-      "The service is temporarily unavailable. Please try again. Reference: 50c7a41b",
-    );
+    expect(error).toMatchObject({
+      message: "The service is temporarily unavailable.",
+      reference: CORRELATION_ID,
+    });
   });
 
   it("shows the generic copy for a rejected collection request", async () => {
@@ -133,7 +170,7 @@ describe("useApi Gateway error messages", () => {
     const { result } = renderHook(() => useApi());
 
     await expect(result.current.createUserCollection("Rain")).rejects.toThrow(
-      /^Something went wrong\. Please try again\.$/,
+      /^Something went wrong\.$/,
     );
   });
 
@@ -145,9 +182,7 @@ describe("useApi Gateway error messages", () => {
 
     await expect(
       result.current.searchInDataExplore({ question: "rain" }),
-    ).rejects.toThrow(
-      /^The service is temporarily unavailable\. Please try again\.$/,
-    );
+    ).rejects.toThrow(/^The service is temporarily unavailable\.$/);
   });
 
   it("shows the unavailable copy on a timeout and logs which request failed", async () => {
@@ -158,9 +193,7 @@ describe("useApi Gateway error messages", () => {
 
     await expect(
       result.current.searchInDataExplore({ question: "rain" }),
-    ).rejects.toThrow(
-      /^The service is temporarily unavailable\. Please try again\.$/,
-    );
+    ).rejects.toThrow(/^The service is temporarily unavailable\.$/);
     expect(logApiError).toHaveBeenCalledWith(
       "request",
       expect.anything(),
@@ -229,9 +262,12 @@ describe("useApi Gateway error messages", () => {
       });
       const { result } = renderHook(() => useApi());
 
-      await expect(result.current.uploadDatasetFiles([file()])).rejects.toThrow(
-        "The service is temporarily unavailable. Please try again. Reference: 50c7a41b",
-      );
+      await expect(
+        result.current.uploadDatasetFiles([file()]),
+      ).rejects.toMatchObject({
+        message: "The service is temporarily unavailable.",
+        reference: CORRELATION_ID,
+      });
     });
 
     it("shows the unavailable copy when the upload gets no response", async () => {
@@ -239,7 +275,7 @@ describe("useApi Gateway error messages", () => {
       const { result } = renderHook(() => useApi());
 
       await expect(result.current.uploadDatasetFiles([file()])).rejects.toThrow(
-        /^The service is temporarily unavailable\. Please try again\.$/,
+        /^The service is temporarily unavailable\.$/,
       );
     });
   });
@@ -394,5 +430,80 @@ describe("useApi request logs", () => {
       expect.any(String),
     );
     expect(JSON.stringify(info.mock.calls)).not.toContain("qwzx");
+  });
+});
+
+describe("dataset onboarding location retry", () => {
+  const onboard = () =>
+    renderHook(() => useApi()).result.current.onboardDataset({
+      code: "c",
+      name: "n",
+      description: "d",
+      license: "CC-BY-4.0",
+      mimeType: "text/csv",
+      size: 1,
+      headline: "h",
+      keywords: [],
+      fieldOfScience: [],
+      datePublished: "2026-12-09",
+      dataLocations: [{ kind: 0, location: "/s3/gw-service/staging/a.csv" }],
+    });
+
+  const rejected = (body: unknown) =>
+    new Response(JSON.stringify(body), { status: 400 });
+
+  const sentLocations = (fetch: ReturnType<typeof vi.fn>) =>
+    fetch.mock.calls.map(
+      ([, init]) => JSON.parse(String(init?.body)).DataLocations[0].Location,
+    );
+
+  it.each([
+    [
+      "the common format names DataLocations in context.errors",
+      commonErrorBody({
+        code: 102,
+        message: "The request is not valid.",
+        context: {
+          errors: [
+            { field: "DataLocations[0].Location", message: "invalid location" },
+          ],
+        },
+      }),
+    ],
+    [
+      "the old format names DataLocations as a message key",
+      { code: 102, message: [{ Key: "DataLocations", Value: ["invalid"] }] },
+    ],
+  ])("retries the alternative location when %s", async (_, body) => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(rejected(body))
+      .mockResolvedValueOnce(new Response(JSON.stringify("ds-2")));
+    vi.stubGlobal("fetch", fetch);
+
+    await expect(onboard()).resolves.toBe("ds-2");
+    expect(sentLocations(fetch)).toEqual([
+      "/s3/gw-service/staging/a.csv",
+      "/storage/datagems/gw/staging/a.csv",
+    ]);
+  });
+
+  it("does not retry another validation error and shows its message", async () => {
+    const fetch = vi.fn().mockResolvedValue(
+      rejected(
+        commonErrorBody({
+          code: 102,
+          message: "The request is not valid.",
+          context: { errors: [{ field: "Name", message: "required" }] },
+        }),
+      ),
+    );
+    vi.stubGlobal("fetch", fetch);
+
+    await expect(onboard()).rejects.toHaveProperty(
+      "message",
+      "The request is not valid.",
+    );
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 });

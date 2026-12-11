@@ -17,7 +17,8 @@ import { UI_CONSTANTS } from "@/config/uiConstants";
 import { useCollections } from "@/contexts/CollectionsContext";
 import { useApi } from "@/hooks/useApi";
 import { useDatasetDetails } from "@/hooks/useDatasetDetails";
-import { ApiErrorMessage } from "@/lib/apiErrors";
+import { ApiErrorMessage, uiMessageOr } from "@/lib/apiErrors";
+import { type ShownError, shownError } from "@/lib/gatewayError";
 import { handoffStore } from "@/lib/intentRouting/handoffStore";
 import { logError } from "@/lib/logger";
 import { detectNewAIMessages, mergeMessages } from "@/lib/messageMergeUtils";
@@ -232,7 +233,7 @@ export default function Chat({
   // On mobile, do not show SelectedDatasetsPanel by default
   const [showSelectedPanel, setShowSelectedPanel] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ShownError | null>(null);
   const [selectedDatasetNamesMap, setSelectedDatasetNamesMap] = useState<
     Record<string, string>
   >({});
@@ -613,7 +614,9 @@ export default function Chat({
         setInputValue("");
 
         if (!api.hasToken) {
-          setError("No authentication token found. Please log in again.");
+          setError({
+            text: "No authentication token found. Please log in again.",
+          });
           setIsLoading(false);
           setIsGeneratingAIResponse(false);
           return;
@@ -643,7 +646,7 @@ export default function Chat({
         if (aiMessage) {
           setMessages((prev) => [...prev, aiMessage]);
         } else {
-          setError(ApiErrorMessage.SEARCH_IN_DATA_FAILED);
+          setError({ text: ApiErrorMessage.SEARCH_IN_DATA_FAILED });
         }
 
         // Hide the working status; recommendations load once it is gone
@@ -655,7 +658,7 @@ export default function Chat({
       // If no datasets are selected, call persist first, then cross-dataset search API
       if (selectedDatasets.length === 0) {
         if (!api.hasToken) {
-          setError(ApiErrorMessage.NO_AUTH_TOKEN_FOUND);
+          setError({ text: ApiErrorMessage.NO_AUTH_TOKEN_FOUND });
           setIsLoading(false);
           setIsGeneratingAIResponse(false);
           return;
@@ -670,7 +673,7 @@ export default function Chat({
         );
         const conversationIdFromPersist = persistData.id;
         if (!conversationIdFromPersist) {
-          setError(ApiErrorMessage.NO_CONVERSATION_ID);
+          setError({ text: ApiErrorMessage.NO_CONVERSATION_ID });
           setIsLoading(false);
           setIsGeneratingAIResponse(false);
           return;
@@ -754,7 +757,7 @@ export default function Chat({
           }
           return;
         } else {
-          setError("No datasets found for your query.");
+          setError({ text: "No datasets found for your query." });
           setIsLoading(false);
           setIsGeneratingAIResponse(false);
           return;
@@ -765,7 +768,9 @@ export default function Chat({
         setIsGeneratingAIResponse(true);
 
         if (!api.hasToken) {
-          setError("No authentication token found. Please log in again.");
+          setError({
+            text: "No authentication token found. Please log in again.",
+          });
           setIsLoading(false);
           setIsGeneratingAIResponse(false);
           return;
@@ -783,7 +788,7 @@ export default function Chat({
         );
         const conversationIdFromPersist = persistData.id;
         if (!conversationIdFromPersist) {
-          setError("No conversation ID returned from server.");
+          setError({ text: "No conversation ID returned from server." });
           setIsLoading(false);
           setIsGeneratingAIResponse(false);
           return;
@@ -830,7 +835,7 @@ export default function Chat({
             router.push(getNavigationUrl(`/chat/${conversationIdFromPersist}`));
           }
         } else {
-          setError("No datasets found for your query.");
+          setError({ text: "No datasets found for your query." });
           setIsLoading(false);
           setIsGeneratingAIResponse(false);
           return;
@@ -876,10 +881,9 @@ export default function Chat({
 
       setInputValue("");
     } catch (err: unknown) {
-      let message: string = ApiErrorMessage.UNEXPECTED_ERROR;
-      if (err instanceof Error) message = err.message;
-      else if (typeof err === "string") message = err;
-      setError(message);
+      setError(
+        shownError(err, uiMessageOr(err, ApiErrorMessage.UNEXPECTED_ERROR)),
+      );
       setIsGeneratingAIResponse(false);
     } finally {
       setIsLoading(false);
@@ -1000,14 +1004,14 @@ export default function Chat({
       .find((m) => m.type === "user")?.content;
 
     if (!previousUserQuestion) {
-      setError("Missing original question for dataset confirmation.");
+      setError({ text: "Missing original question for dataset confirmation." });
       return;
     }
 
     const datasetIds = proposalMessage.datasetProposal.map((d) => d.id);
 
     if (!conversationId || datasetIds.length === 0) {
-      setError("Conversation or dataset context is missing.");
+      setError({ text: "Conversation or dataset context is missing." });
       return;
     }
 
@@ -1066,10 +1070,9 @@ export default function Chat({
         return aiMessage ? [...updated, aiMessage] : updated;
       });
     } catch (err: unknown) {
-      let message: string = ApiErrorMessage.UNEXPECTED_ERROR;
-      if (err instanceof Error) message = err.message;
-      else if (typeof err === "string") message = err;
-      setError(message);
+      setError(
+        shownError(err, uiMessageOr(err, ApiErrorMessage.UNEXPECTED_ERROR)),
+      );
       setMessages((prev) =>
         prev.map((m) =>
           m.id === proposalMessageId

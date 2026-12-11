@@ -32,6 +32,7 @@ import {
   gatewayErrorFromNetworkFailure,
   gatewayErrorFromResponse,
   isNetworkFailure,
+  namesDataLocations,
   readGatewayError,
   reportGatewayError,
 } from "@/lib/gatewayError";
@@ -1771,13 +1772,7 @@ export function useApi() {
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
 
-        const locationValidationError =
-          Array.isArray((errorData as { message?: unknown }).message) &&
-          (errorData as { message: Array<{ Key?: string }> }).message.some(
-            (entry) => entry?.Key?.includes("DataLocations"),
-          );
-
-        if (locationValidationError) {
+        if (namesDataLocations(errorData)) {
           const candidates = [
             dataLocationsMapped.map((d) => ({
               ...d,

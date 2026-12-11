@@ -1083,3 +1083,39 @@ describe("Browse – filter vocabularies", () => {
     expect(apiMock.getFieldsOfScience).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("Browse list error", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setDefaultBrowseMocks();
+  });
+
+  it("shows the message and keeps its reference behind a button", async () => {
+    render(
+      <Browse
+        datasets={[]}
+        title="Browse"
+        subtitle=""
+        error={{
+          text: "The service is temporarily unavailable.",
+          reference: "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+        }}
+      />,
+    );
+
+    expect(
+      screen.getByText("The service is temporarily unavailable."),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("7c9e6679-7425-40de-944b-e07fc1f90ae7"),
+    ).toBeNull();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Show error details" }),
+    );
+
+    expect(
+      screen.getByText("7c9e6679-7425-40de-944b-e07fc1f90ae7"),
+    ).toBeInTheDocument();
+  });
+});

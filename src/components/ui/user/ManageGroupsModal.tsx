@@ -3,10 +3,14 @@
 import { Button } from "@ui/Button";
 import { Checkbox } from "@ui/Checkbox";
 import { Chip } from "@ui/Chip";
+import { ErrorMessage } from "@ui/ErrorMessage";
 import { Input } from "@ui/Input";
 import { Search, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useApi } from "@/hooks/useApi";
+import { useModalFocus } from "@/hooks/useModalFocus";
+import { uiMessageOr } from "@/lib/apiErrors";
+import { type ShownError, shownError } from "@/lib/gatewayError";
 import { logError } from "@/lib/logger";
 
 type GroupItem = {
@@ -35,21 +39,11 @@ export function ManageGroupsModal({
   const [search, setSearch] = useState("");
   const [groups, setGroups] = useState<GroupItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<ShownError | null>(null);
   const [selectedGroups, setSelectedGroups] = useState<string[]>([]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", handleEscape);
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.removeEventListener("keydown", handleEscape);
-      document.body.style.overflow = "unset";
-    };
-  }, [isOpen, onClose]);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useModalFocus({ active: isOpen, containerRef: dialogRef, onEscape: onClose });
 
   useEffect(() => {
     if (isOpen) {
@@ -78,8 +72,10 @@ export function ManageGroupsModal({
           })) ?? [];
         setGroups(items.filter((group) => group.id && group.name));
       } catch (error) {
-        const message =
-          error instanceof Error ? error.message : "Failed to load groups";
+        const message = shownError(
+          error,
+          uiMessageOr(error, "Failed to load groups"),
+        );
         logError("Failed to load user groups", error);
         if (!cancelled) {
           setLoadError(message);
@@ -109,7 +105,9 @@ export function ManageGroupsModal({
       }}
     >
       <div
-        className="bg-white rounded-lg shadow-[0px_4px_10px_0px_rgba(29,41,61,0.1)] w-full max-w-[960px] h-[744px] max-h-[90vh] flex flex-col"
+        ref={dialogRef}
+        tabIndex={-1}
+        className="bg-white rounded-lg shadow-[0px_4px_10px_0px_rgba(29,41,61,0.1)] w-full max-w-[960px] h-[744px] max-h-[90vh] flex flex-col focus:outline-none"
         onClick={(event) => event.stopPropagation()}
         role="dialog"
         aria-modal="true"
@@ -145,7 +143,9 @@ export function ManageGroupsModal({
           <div className="mt-4 border-t border-slate-200">
             {!isLoading && loadError && (
               <div className="py-8 text-center">
-                <p className="text-[14px] text-red-550 mb-2">{loadError}</p>
+                <p className="text-[14px] text-red-550 mb-2">
+                  <ErrorMessage error={loadError} />
+                </p>
                 <p className="text-[12px] text-gray-650">
                   Please check your connection and try again.
                 </p>

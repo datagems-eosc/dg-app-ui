@@ -14,8 +14,7 @@ import {
  * InDataExplorationBuilder) and a "none" result entry carrying the service's
  * technical message.
  */
-const REPHRASE =
-  "This question can't be answered from the selected data. Try rephrasing it.";
+const ANSWER_FAILED = "This question can't be answered from the selected data.";
 
 const failedAnswer = (message?: string) => ({
   result: {
@@ -39,27 +38,33 @@ describe("parseSearchInDataExploreResponse", () => {
   it.each([
     ["with the service's message", 'column "x" does not exist'],
     ["without a message", undefined],
-  ])("shows the rephrase message for a failed SQL run (%s)", (_, message) => {
-    const parsed = parseSearchInDataExploreResponse(failedAnswer(message), [
-      "d-1",
-    ]);
+  ])(
+    "shows the cannot-answer message for a failed SQL run (%s)",
+    (_, message) => {
+      const parsed = parseSearchInDataExploreResponse(failedAnswer(message), [
+        "d-1",
+      ]);
 
-    expect(parsed?.content).toBe(REPHRASE);
-    expect(parsed?.tableData).toBeUndefined();
-    expect(parsed?.content).not.toContain("does not exist");
-  });
+      expect(parsed?.content).toBe(ANSWER_FAILED);
+      expect(parsed?.tableData).toBeUndefined();
+      expect(parsed?.content).not.toContain("does not exist");
+    },
+  );
 
   it.each([
     ["empty entries", []],
     ["no entries", undefined],
-  ])("shows the rephrase message for a failed answer with %s", (_, entries) => {
-    const parsed = parseSearchInDataExploreResponse(
-      { result: { status: 1, entries } },
-      ["d-1"],
-    );
+  ])(
+    "shows the cannot-answer message for a failed answer with %s",
+    (_, entries) => {
+      const parsed = parseSearchInDataExploreResponse(
+        { result: { status: 1, entries } },
+        ["d-1"],
+      );
 
-    expect(parsed?.content).toBe(REPHRASE);
-  });
+      expect(parsed?.content).toBe(ANSWER_FAILED);
+    },
+  );
 
   it("drops the failed SQL and map coordinates", () => {
     const answer = failedAnswer("syntax error");
@@ -96,10 +101,10 @@ describe("parseSearchInDataExploreResponse", () => {
       ["d-1"],
     );
 
-    expect(parsed?.content).toBe(REPHRASE);
+    expect(parsed?.content).toBe(ANSWER_FAILED);
   });
 
-  it("shows the rephrase message for a stored failed answer", () => {
+  it("shows the cannot-answer message for a stored failed answer", () => {
     const answer = failedAnswer("syntax error").result;
     const stored = {
       id: "m-2",
@@ -113,7 +118,7 @@ describe("parseSearchInDataExploreResponse", () => {
 
     const parsed = parseConversationMessage(stored, 1);
 
-    expect(parsed.content).toBe(REPHRASE);
+    expect(parsed.content).toBe(ANSWER_FAILED);
     expect(parsed.tableData).toBeUndefined();
     expect(parsed.sqlQuery).toBeUndefined();
     expect(parsed.latitude).toBeUndefined();

@@ -343,14 +343,36 @@ describe("ChatInput", () => {
   });
 
   it("should display error message when error prop is provided", () => {
-    render(<ChatInput {...defaultProps} error="Test error message" />);
+    render(
+      <ChatInput {...defaultProps} error={{ text: "Test error message" }} />,
+    );
 
     expect(screen.getByText("Test error message")).toBeInTheDocument();
   });
 
+  it("keeps the reference of an error behind a button", () => {
+    render(
+      <ChatInput
+        {...defaultProps}
+        error={{
+          text: "Something went wrong.",
+          reference: "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+        }}
+      />,
+    );
+
+    expect(screen.getByText("Something went wrong.")).toBeInTheDocument();
+    expect(
+      screen.queryByText("7c9e6679-7425-40de-944b-e07fc1f90ae7"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Show error details" }),
+    ).toBeInTheDocument();
+  });
+
   it("should apply error styling when error is present", () => {
     const { container } = render(
-      <ChatInput {...defaultProps} error="Test error" />,
+      <ChatInput {...defaultProps} error={{ text: "Test error" }} />,
     );
 
     const inputContainer = container.firstChild as HTMLElement;

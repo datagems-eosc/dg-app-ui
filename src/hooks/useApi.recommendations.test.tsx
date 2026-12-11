@@ -49,7 +49,7 @@ describe("useApi().getRecommendNextQueries", () => {
       result.current.getRecommendNextQueries("rainfall in Athens", "c-1"),
     ).rejects.toThrow(
       // Classified copy, never the Gateway's own error text.
-      /^The service is temporarily unavailable\. Please try again\.$/,
+      /^The service is temporarily unavailable\.$/,
     );
 
     expect(logApiError).not.toHaveBeenCalled();

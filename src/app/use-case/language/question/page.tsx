@@ -4,36 +4,14 @@ import { ArrowLeft, ArrowRight, ArrowUpRight } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import DGIcon from "@/components/ui/chat/DGIcon";
+import { ErrorMessage } from "@/components/ui/ErrorMessage";
 import { useFeatureFlags } from "@/contexts/FeatureFlagsContext";
 import { useApi } from "@/hooks/useApi";
-import { ApiErrorMessage } from "@/lib/apiErrors";
-import {
-  GatewayError,
-  GatewayErrorKind,
-  withReference,
-} from "@/lib/gatewayError";
+import { ApiErrorMessage, uiMessageOr } from "@/lib/apiErrors";
+import { type ShownError, shownError } from "@/lib/gatewayError";
 
-/**
- * The analysis service's own text for an unanswerable question is technical
- * ("No valid RAG results were provided."), so this page always shows the
- * rephrase copy for it, with the reference. Other Gateway failures keep their
- * classified copy, and messages the UI wrote itself (a missing session token)
- * stay as they are; anything else gets fixed copy, never its own text.
- */
-const UI_MESSAGES: ReadonlySet<string> = new Set(
-  Object.values(ApiErrorMessage),
-);
-
-const analysisErrorMessage = (err: unknown): string => {
-  if (!(err instanceof GatewayError)) {
-    return err instanceof Error && UI_MESSAGES.has(err.message)
-      ? err.message
-      : ApiErrorMessage.ANALYSIS_FAILED;
-  }
-  return err.kind === GatewayErrorKind.Unanswerable
-    ? withReference(ApiErrorMessage.GATEWAY_UNANSWERABLE, err.correlationId)
-    : err.message;
-};
+const analysisErrorMessage = (err: unknown): ShownError =>
+  shownError(err, uiMessageOr(err, ApiErrorMessage.ANALYSIS_FAILED));
 
 function Toggle({
   checked,
@@ -71,7 +49,7 @@ export default function LanguageQuestionPage() {
   const [sentimentProfile, setSentimentProfile] = useState(true);
   const [collocations, setCollocations] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<ShownError | null>(null);
 
   const handleSubmit = () => {
     if (!question.trim()) return;
@@ -180,7 +158,7 @@ export default function LanguageQuestionPage() {
 
           {submitError && (
             <p className="text-[14px] text-red-600 text-center">
-              {submitError}
+              <ErrorMessage error={submitError} />
             </p>
           )}
 
