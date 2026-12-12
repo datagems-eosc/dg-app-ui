@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   bindTables,
+  closeTableMatch,
   findLimitIssues,
   findTableMention,
   findTableReferences,
@@ -333,30 +334,89 @@ describe("findTableMention", () => {
 });
 
 describe("findLimitIssues", () => {
-  it.each(["", "SELECT * FROM t", "SELECT * FROM t WHERE x = 'a; union'; "])(
-    "accepts %j without a warning",
+  it.each([
+    "",
+    "SELECT a FROM t",
+    "SELECT COUNT(*) AS n FROM t",
+    "SELECT a FROM t WHERE x = 'a; union'; ",
+    "SELECT s.a FROM (SELECT a FROM t) s",
+    "WITH x AS (SELECT a FROM t) SELECT a FROM x",
+    "WITH x AS (SELECT ';' FROM t) SELECT b FROM x;",
+    "WITH RECURSIVE x (n) AS (SELECT 1 FROM t) SELECT n FROM x",
+    "(SELECT a FROM t) UNION ALL (SELECT a FROM u)",
+  ])("accepts %j without a warning", (sql) => {
+    expect(findLimitIssues(sql)).toEqual({ blocked: false, warnings: [] });
+  });
+
+  it.each(["SELECT * FROM t", "SELECT t.* FROM t", "SELECT a, * FROM t"])(
+    "warns that %j selects every column",
     (sql) => {
-      expect(findLimitIssues(sql)).toEqual({ blocked: false, warnings: [] });
+      expect(findLimitIssues(sql)).toEqual({
+        blocked: false,
+        warnings: ["select-star"],
+      });
     },
   );
 
-  it("returns each warning once and allows Run", () => {
+  it("warns about a plain UNION, INTERSECT or EXCEPT once, and allows Run", () => {
     expect(
       findLimitIssues(
-        "SELECT * FROM (SELECT * FROM t) x UNION SELECT * FROM u UNION SELECT * FROM v",
+        "SELECT a FROM t UNION SELECT a FROM u INTERSECT SELECT a FROM v",
       ),
-    ).toEqual({ blocked: false, warnings: ["subquery", "set-operation"] });
+    ).toEqual({ blocked: false, warnings: ["set-operation"] });
   });
 
   it.each([
     "DELETE FROM t",
     "SELECT * FROM t; SELECT * FROM t",
     "SELECT EXISTS (WITH x AS (SELECT * FROM t) SELECT * FROM x) FROM t",
-    "WITH x AS (SELECT ';' FROM t) SELECT * FROM x;",
     "WITH x AS (SELECT * FROM t) DELETE FROM t",
     "WITH removed AS (DELETE FROM t RETURNING *) SELECT * FROM removed",
+    "WITH x AS (SELECT a FROM t)",
     "SELECT * INTO new_table FROM t",
   ])("blocks %s", (sql) => {
     expect(findLimitIssues(sql).blocked).toBe(true);
+  });
+});
+
+describe("WITH queries", () => {
+  it("binds the real tables and leaves the WITH names alone", () => {
+    const binding = bindTables(
+      "WITH f AS (SELECT m.tmin FROM tmin AS m) SELECT MIN(f.tmin) FROM f",
+      [TMEAN, TMIN],
+      {},
+    );
+    expect(binding.rows.map((row) => row.name)).toEqual(["tmin"]);
+    expect(binding.blocker).toBeNull();
+    expect(binding.request?.query).toBe(
+      "WITH f AS (SELECT m.tmin FROM {{arg1}} AS m) SELECT MIN(f.tmin) FROM f",
+    );
+  });
+});
+
+describe("schema prefix", () => {
+  it("matches public.tmin to the table tmin", () => {
+    const binding = bindTables(
+      "SELECT t.x FROM public.tmin t",
+      [TMEAN, TMIN],
+      {},
+    );
+    expect(binding.rows[0]).toMatchObject({ status: "matched", table: TMIN });
+  });
+});
+
+describe("closeTableMatch", () => {
+  it("offers the one table a small typo away", () => {
+    expect(closeTableMatch("tmn", [TMEAN, TMIN])).toBe(TMIN);
+    expect(closeTableMatch("meteo_tmn", [table("e", "meteo_tmin")])?.name).toBe(
+      "meteo_tmin",
+    );
+  });
+
+  it("offers nothing for a distant or ambiguous name", () => {
+    expect(closeTableMatch("stations", [TMEAN, TMIN])).toBeUndefined();
+    expect(
+      closeTableMatch("tma", [table("e", "tmx"), table("e", "tmy")]),
+    ).toBeUndefined();
   });
 });

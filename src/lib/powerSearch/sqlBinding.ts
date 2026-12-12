@@ -359,7 +359,11 @@ export function bindTables(
   selections: readonly SqlTableSelection[] = [],
   { catalogueComplete = true }: { catalogueComplete?: boolean } = {},
 ): TableBinding {
-  const { refs, mentions, unsupportedSource } = scanTables(sql);
+  const scanned = scanTables(sql);
+  const { mentions, unsupportedSource } = scanned;
+  // Names a WITH clause defines are the query's own, not tables to bind.
+  const own = withNames(tokenize(sql)) ?? new Set<string>();
+  const refs = scanned.refs.filter((ref) => !own.has(ref.name));
   const rowsById = new Map<string, BindingRow>();
   const boundRefs = refs.map((ref) => {
     const { name, choiceKey, hasQuotedPart, start, end } = ref;
@@ -369,10 +373,11 @@ export function bindTables(
     const id = JSON.stringify([choiceKey, selection?.tableKey]);
     let row = rowsById.get(id);
     if (!row) {
+      const wanted = name.replace(PUBLIC_SCHEMA, "");
       const candidates = tables.filter((table) =>
         table.sqlNames.some(
           (candidate) =>
-            (hasQuotedPart ? candidate : candidate.toLowerCase()) === name,
+            (hasQuotedPart ? candidate : candidate.toLowerCase()) === wanted,
         ),
       );
       const base = {
@@ -454,10 +459,72 @@ export function bindTables(
   };
 }
 
-export type LimitWarning = "set-operation" | "subquery";
+export type LimitWarning = "set-operation" | "select-star";
 
-function isPunctuation(token: Token | undefined, value: string): boolean {
-  return token?.kind === "punct" && token.value === value;
+const PUBLIC_SCHEMA = /^public\./;
+
+/** Words that change data or schema: never part of a read-only query. */
+const MODIFYING = new Set([
+  "insert",
+  "update",
+  "delete",
+  "merge",
+  "truncate",
+  "drop",
+  "alter",
+  "create",
+  "grant",
+  "revoke",
+  "copy",
+  "call",
+]);
+
+/** Index just past the bracket group that opens at `start`, or -1. */
+function closeOf(tokens: Token[], start: number): number {
+  let depth = 0;
+  for (let i = start; i < tokens.length; i += 1) {
+    if (isPunctuation(tokens[i], "(")) depth += 1;
+    else if (isPunctuation(tokens[i], ")")) {
+      depth -= 1;
+      if (depth === 0) return i + 1;
+    }
+  }
+  return -1;
+}
+
+/**
+ * The names a leading WITH clause defines, when the statement after it is a
+ * SELECT; null when the query does not start with WITH or is not that shape.
+ */
+function withNames(tokens: Token[]): Set<string> | null {
+  if (!isWord(tokens[0], "with")) return null;
+  const names = new Set<string>();
+  let i = isWord(tokens[1], "recursive") ? 2 : 1;
+  for (;;) {
+    const name = tokens[i];
+    if (!isIdentifier(name)) return null;
+    names.add(namePart(name));
+    i += 1;
+    if (isPunctuation(tokens[i], "(")) {
+      i = closeOf(tokens, i);
+      if (i < 0) return null;
+    }
+    if (!isWord(tokens[i], "as")) return null;
+    i += 1;
+    if (isWord(tokens[i], "not")) i += 1;
+    if (isWord(tokens[i], "materialized")) i += 1;
+    if (!isPunctuation(tokens[i], "(")) return null;
+    i = closeOf(tokens, i);
+    if (i < 0) return null;
+    if (isPunctuation(tokens[i], ",")) {
+      i += 1;
+      continue;
+    }
+    return isWord(tokens[i], "select") ||
+      (isPunctuation(tokens[i], "(") && isWord(tokens[i + 1], "select"))
+      ? names
+      : null;
+  }
 }
 
 export function findLimitIssues(sql: string): {
@@ -466,23 +533,92 @@ export function findLimitIssues(sql: string): {
 } {
   const tokens = tokenize(sql);
   const warnings = new Set<LimitWarning>();
-  const first = tokens[0];
-  let blocked = first !== undefined && !isWord(first, "select");
+  const [first, second] = tokens;
+  let blocked =
+    first !== undefined &&
+    !isWord(first, "select") &&
+    !(isPunctuation(first, "(") && isWord(second, "select")) &&
+    withNames(tokens) === null;
 
   tokens.forEach((token, index) => {
+    const before = tokens[index - 1];
     if (
       isWord(token, "into") ||
-      (isWord(token, "with") && isPunctuation(tokens[index - 1], "(")) ||
+      (isWord(token, "with") && index > 0) ||
+      (token.kind === "word" && MODIFYING.has(token.value.toLowerCase())) ||
       (isPunctuation(token, ";") && index < tokens.length - 1)
     ) {
       blocked = true;
     }
-    if (["union", "intersect", "except"].some((word) => isWord(token, word))) {
+    if (
+      (isWord(token, "union") && !isWord(tokens[index + 1], "all")) ||
+      isWord(token, "intersect") ||
+      isWord(token, "except")
+    ) {
       warnings.add("set-operation");
     }
-    if (isPunctuation(token, "(") && isWord(tokens[index + 1], "select")) {
-      warnings.add("subquery");
+    if (
+      isPunctuation(token, "*") &&
+      (isWord(before, "select") ||
+        isWord(before, "distinct") ||
+        isPunctuation(before, ",") ||
+        isPunctuation(before, "."))
+    ) {
+      warnings.add("select-star");
     }
   });
   return { blocked, warnings: [...warnings] };
+}
+
+const editDistance = (a: string, b: string): number => {
+  const row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i += 1) {
+    let diagonal = row[0];
+    row[0] = i;
+    for (let j = 1; j <= b.length; j += 1) {
+      const above = row[j];
+      row[j] = Math.min(
+        row[j] + 1,
+        row[j - 1] + 1,
+        diagonal + (a[i - 1] === b[j - 1] ? 0 : 1),
+      );
+      diagonal = above;
+    }
+  }
+  return row[b.length];
+};
+
+/** The one table of the selection a small typo away from `name`, if any. */
+export function closeTableMatch(
+  name: string,
+  tables: readonly QueryableTable[],
+): QueryableTable | undefined {
+  const wanted = name
+    .replace(PUBLIC_SCHEMA, "")
+    .replace(/"/g, "")
+    .toLowerCase();
+  const limit = Math.min(2, Math.floor(wanted.length / 3));
+  if (limit === 0) return undefined;
+  let best: QueryableTable | undefined;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  let tie = false;
+  for (const table of tables) {
+    const distance = Math.min(
+      ...table.sqlNames.map((candidate) =>
+        editDistance(wanted, candidate.toLowerCase()),
+      ),
+    );
+    if (distance < bestDistance) {
+      best = table;
+      bestDistance = distance;
+      tie = false;
+    } else if (distance === bestDistance && table.key !== best?.key) {
+      tie = true;
+    }
+  }
+  return bestDistance > 0 && bestDistance <= limit && !tie ? best : undefined;
+}
+
+function isPunctuation(token: Token | undefined, value: string): boolean {
+  return token?.kind === "punct" && token.value === value;
 }

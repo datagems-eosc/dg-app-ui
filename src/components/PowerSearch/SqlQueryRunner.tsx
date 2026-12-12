@@ -1,13 +1,18 @@
 "use client";
 
-import { DataTable } from "@ui/chat/DataTable";
-import { Database, Download, FileText } from "lucide-react";
+import { AnswerDataPanel } from "@ui/chat/answer/AnswerDataPanel";
+import { downloadChartImage } from "@ui/chat/answer/downloads";
+import { Database, Download, FileText, Plus } from "lucide-react";
+import Link from "next/link";
+import type React from "react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { InlineNotice, Notice } from "@/components/ui/Notice";
 import { Select } from "@/components/ui/Select";
 import { SqlEditor } from "@/components/ui/SqlEditor";
 import { WorkingStatus } from "@/components/ui/WorkingStatus";
+import { APP_ROUTES } from "@/config/appUrls";
+import { interpretAnswerData } from "@/lib/answerData/interpret";
 import { saveOriginalFile } from "@/lib/fileDownload";
 import { withReference } from "@/lib/gatewayError";
 import type { CsvTable } from "@/lib/powerSearch/csv";
@@ -16,6 +21,7 @@ import {
   type BindingBlocker,
   type BindingRow,
   bindTables,
+  closeTableMatch,
   findLimitIssues,
   findTableReferences,
   type LimitWarning,
@@ -34,8 +40,16 @@ const PREVIEW_ROWS = 50;
 const PREVIEW_LINES = PREVIEW_ROWS + 2;
 
 const LIMIT_TEXT: Record<LimitWarning, string> = {
-  "set-operation": "uses UNION, INTERSECT or EXCEPT",
-  subquery: "has a subquery",
+  "set-operation":
+    "Plain UNION, INTERSECT and EXCEPT aren't supported yet. Put each SELECT in brackets and use UNION ALL.",
+  "select-star": "SELECT * isn't supported yet. List the columns you need.",
+};
+
+/** What a failed run most likely tripped on, when the service gave no reason. */
+const FAILURE_TEXT: Record<LimitWarning, string> = {
+  "set-operation":
+    "Plain UNION isn't supported yet: put each SELECT in brackets and use UNION ALL.",
+  "select-star": "SELECT * isn't supported yet: list the columns you need.",
 };
 
 const TABLE_PICKING_HINT =
@@ -58,7 +72,7 @@ const LOADING: TablesState = { status: "loading" };
 const NO_TABLES: QueryableTable[] = [];
 
 /** The tables of the current selection; loading until they are read for it. */
-function useQueryableTables(
+export function useQueryableTables(
   gateway: PowerSearchGateway,
   datasetIds: readonly string[],
 ): TablesState {
@@ -116,6 +130,8 @@ type Run =
       status: "ran";
       signature: string;
       id: string;
+      /** Seconds from Run to the returned run. */
+      seconds?: number;
       preview: "loading" | "failed" | Preview;
     };
 
@@ -149,36 +165,56 @@ const rowCount = (preview: Preview) =>
     ? `First ${PREVIEW_ROWS} rows`
     : `${preview.table.rows.length} ${preview.table.rows.length === 1 ? "row" : "rows"}`;
 
-const bindingProblem = (row: BindingRow) =>
-  row.status === "ambiguous"
-    ? `Found in ${row.candidates.length} datasets. Choose one.`
-    : row.status === "unmatched"
-      ? "Not found in the selected datasets. Add the dataset that contains this table."
-      : null;
+/**
+ * How a dataset is named in lists: its name, plus a short ID when another
+ * selected dataset has the same name (dev has several called "Era5land").
+ */
+export function datasetLabels(
+  tables: readonly QueryableTable[],
+): Map<string, string> {
+  const idsByName = new Map<string, Set<string>>();
+  for (const table of tables) {
+    idsByName.set(
+      table.datasetName,
+      (idsByName.get(table.datasetName) ?? new Set()).add(table.datasetId),
+    );
+  }
+  const labels = new Map<string, string>();
+  for (const table of tables) {
+    const shared = (idsByName.get(table.datasetName)?.size ?? 0) > 1;
+    labels.set(
+      table.datasetId,
+      shared
+        ? `${table.datasetName} · ${table.datasetId.slice(0, 8)}`
+        : table.datasetName,
+    );
+  }
+  return labels;
+}
 
 function TableRow({
   row,
   tables,
+  labels,
   onChoose,
 }: {
   row: BindingRow;
   tables: QueryableTable[];
+  labels: ReadonlyMap<string, string>;
   onChoose: (key: string) => void;
 }) {
-  const problem =
-    row.status === "needs-choice" && tables.length > 0
-      ? "Choose from the available tables."
-      : bindingProblem(row);
+  const close =
+    row.status === "unmatched" ? closeTableMatch(row.name, tables) : undefined;
   const groups = useMemo(() => {
     const byDataset = new Map<string, QueryableTable[]>();
     for (const table of tables) {
-      byDataset.set(table.datasetName, [
-        ...(byDataset.get(table.datasetName) ?? []),
+      byDataset.set(table.datasetId, [
+        ...(byDataset.get(table.datasetId) ?? []),
         table,
       ]);
     }
-    return [...byDataset].map(([label, items]) => ({
-      label,
+    return [...byDataset].map(([datasetId, items]) => ({
+      label: labels.get(datasetId) ?? datasetId,
       options: items.map((table) => ({
         value: table.key,
         label: table.name,
@@ -190,7 +226,61 @@ function TableRow({
           ),
       })),
     }));
-  }, [tables]);
+  }, [tables, labels]);
+
+  let problem: React.ReactNode = null;
+  if (row.selectedInEditor && !row.table) {
+    problem = (
+      <InlineNotice
+        tone="caution"
+        title="This table is no longer available. Choose it again in the SQL."
+      />
+    );
+  } else if (row.status === "needs-choice" && tables.length > 0) {
+    problem = (
+      <InlineNotice tone="caution" title="Choose from the available tables." />
+    );
+  } else if (row.status === "ambiguous") {
+    problem = (
+      <InlineNotice
+        tone="caution"
+        title={`In ${row.candidates.length} selected datasets. Choose one.`}
+      />
+    );
+  } else if (close) {
+    problem = (
+      <div className="flex flex-wrap items-center gap-2">
+        <InlineNotice tone="caution" title="Not found." />
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => onChoose(close.key)}
+        >
+          Use {close.name}
+        </Button>
+        <span className="text-descriptions-12-regular text-gray-650">
+          {labels.get(close.datasetId)}
+        </span>
+      </div>
+    );
+  } else if (row.status === "unmatched") {
+    problem = (
+      <div className="space-y-1.5">
+        <InlineNotice tone="caution" title="Isn't in your selected datasets." />
+        <p className="text-descriptions-12-regular text-gray-650">
+          The answer may have used a dataset you haven’t selected. Add the
+          dataset that holds this table, and it is matched automatically.{" "}
+          <Link
+            href={APP_ROUTES.BROWSE}
+            className="text-sky-650 underline-offset-2 hover:underline"
+          >
+            Find datasets
+          </Link>
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -212,18 +302,48 @@ function TableRow({
         )}
         {row.table && (
           <p className="truncate pl-3 text-descriptions-12-regular text-gray-650">
-            {row.table.datasetName}
+            {labels.get(row.table.datasetId) ?? row.table.datasetName}
           </p>
         )}
-        {row.selectedInEditor && !row.table ? (
-          <InlineNotice
-            tone="caution"
-            title="This table is no longer available. Choose it again in the SQL."
-          />
-        ) : problem ? (
-          <InlineNotice tone="caution" title={problem} />
-        ) : null}
+        {problem}
       </div>
+    </div>
+  );
+}
+
+/** One quiet line when every table is bound: table · dataset, and Change. */
+function ReadsFromLine({
+  rows,
+  labels,
+  onChange,
+}: {
+  rows: BindingRow[];
+  labels: ReadonlyMap<string, string>;
+  onChange: () => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-body-14-regular text-gray-650">
+      Reads from
+      {rows.map((row) =>
+        row.table ? (
+          <span
+            key={row.id}
+            className="inline-flex h-7 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 text-descriptions-12-regular text-slate-850"
+          >
+            <code className="font-mono">{row.table.name}</code>·{" "}
+            {labels.get(row.table.datasetId) ?? row.table.datasetName}
+          </span>
+        ) : null,
+      )}
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="shadow-none"
+        onClick={onChange}
+      >
+        Change
+      </Button>
     </div>
   );
 }
@@ -233,11 +353,13 @@ function RunResult({
   outdated,
   onDownload,
   downloadState,
+  warnings,
 }: {
   run: Exclude<Run, { status: "idle" }>;
   outdated: boolean;
   onDownload: () => void;
   downloadState: "idle" | "pending" | "failed";
+  warnings: readonly LimitWarning[];
 }) {
   const downloadButton = (
     <Button
@@ -297,7 +419,9 @@ function RunResult({
           title="The query didn't run"
           body={withReference(
             run.reason ??
-              "The service didn't say why. Check the SQL and the limits above, then try again.",
+              (warnings.length > 0
+                ? FAILURE_TEXT[warnings[0]]
+                : "The service didn't say why. Check the SQL and the limits above, then try again."),
             run.reference,
           )}
         />
@@ -321,20 +445,37 @@ function RunResult({
         announcement = "Query ran: no rows returned.";
         content = <Notice tone="neutral" title="No rows returned." />;
       } else {
-        const count = rowCount(run.preview);
+        const data = interpretAnswerData(toTableData(run.preview.table), {
+          numericStrings: true,
+        });
         announcement = run.preview.cut
           ? `Query ran: first ${PREVIEW_ROWS} rows shown.`
-          : `Query ran: ${count}.`;
-        content = (
-          <div>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-body-14-regular text-gray-650">{count}</p>
-              {downloadButton}
-            </div>
-            <div className="-mt-1">
-              <DataTable tableData={toTableData(run.preview.table)} verbatim />
-            </div>
+          : `Query ran: ${rowCount(run.preview)}.`;
+        content = data ? (
+          <div className="space-y-2">
+            <AnswerDataPanel
+              data={data}
+              title="Run result"
+              detail={[
+                run.preview.cut ? `first ${PREVIEW_ROWS} shown` : null,
+                run.seconds === undefined
+                  ? null
+                  : `${run.seconds.toFixed(1)} s`,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+              onDownloadCsv={onDownload}
+              onDownloadChart={(chart) =>
+                downloadChartImage(chart, data.dateRange)
+              }
+            />
+            <p className="text-descriptions-12-regular text-gray-650">
+              Not saved to the conversation. Download CSV gets the full result;
+              the table shows the first {PREVIEW_ROWS} rows.
+            </p>
           </div>
+        ) : (
+          <Notice tone="neutral" title="No rows returned." />
         );
       }
       break;
@@ -403,6 +544,9 @@ export function SqlQueryRunner({
     selections: readonly SqlTableSelection[];
   }>({ draft: sql, selections: [] });
   const [resetVersion, setResetVersion] = useState(0);
+  const [insertVersion, setInsertVersion] = useState(0);
+  const [insertTip, setInsertTip] = useState(false);
+  const [showTables, setShowTables] = useState(false);
   const [choices, setChoices] = useState<Record<string, string>>({});
   const [run, setRun] = useState<Run>({ status: "idle" });
   const [downloadState, setDownloadState] = useState<
@@ -412,18 +556,19 @@ export function SqlQueryRunner({
   const downloadOperation = useRef<AbortController | null>(null);
   const tablesState = useQueryableTables(gateway, datasetIds);
   const tables = tablesState.status === "read" ? tablesState.tables : NO_TABLES;
+  const labels = useMemo(() => datasetLabels(tables), [tables]);
   const tableOptions = useMemo(
     () =>
       tables.map((table) => {
         const name = table.sqlNames.at(-1) ?? table.name;
         return {
           label: table.name,
-          datasetName: table.datasetName,
+          datasetName: labels.get(table.datasetId) ?? table.datasetName,
           identifier: `"${name.replaceAll('"', '""')}"`,
           tableKey: table.key,
         };
       }),
-    [tables],
+    [tables, labels],
   );
 
   useEffect(
@@ -457,8 +602,10 @@ export function SqlQueryRunner({
     operation.current = controller;
     setDownloadState("idle");
     setRun({ status: "running", signature });
+    const startedAt = performance.now();
     try {
       const outcome = await gateway.evaluate(request, controller.signal);
+      const seconds = (performance.now() - startedAt) / 1000;
       if (controller.signal.aborted) return;
       if (outcome.kind === "refused") {
         setRun({ status: "refused", signature });
@@ -473,7 +620,13 @@ export function SqlQueryRunner({
         setRun({ status: "failed", signature, ...outcome });
         return;
       }
-      setRun({ status: "ran", signature, id: outcome.id, preview: "loading" });
+      setRun({
+        status: "ran",
+        signature,
+        id: outcome.id,
+        seconds,
+        preview: "loading",
+      });
       const preview = await gateway.preview(
         outcome.id,
         PREVIEW_LINES,
@@ -484,6 +637,7 @@ export function SqlQueryRunner({
         status: "ran",
         signature,
         id: outcome.id,
+        seconds,
         preview: preview.kind === "read" ? toPreview(preview.table) : "failed",
       });
     } catch {
@@ -513,6 +667,14 @@ export function SqlQueryRunner({
   };
 
   const noDatasets = datasetIds.length === 0;
+  // A shown result carries its own title and note in the answer panel.
+  const resultInPanel =
+    run.status === "ran" &&
+    typeof run.preview === "object" &&
+    run.preview.table.rows.length > 0;
+  const allBound =
+    binding.rows.length > 0 &&
+    binding.rows.every((row) => row.table !== null && !row.selectedInEditor);
   const blockedReason =
     tablesState.status === "read" && !noDatasets && binding.blocker
       ? BINDING_BLOCKER_TEXT[binding.blocker]
@@ -566,42 +728,67 @@ export function SqlQueryRunner({
           describedBy={`${editorId}-limits`}
           tableOptions={tableOptions}
           resetVersion={resetVersion}
+          insertTableVersion={insertVersion}
+          onInsertTable={(inserted) => setInsertTip(!inserted)}
         />
-        <div className="flex items-start justify-between gap-3">
-          <div id={`${editorId}-limits`} className="min-w-0">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div id={`${editorId}-limits`} className="min-w-0 flex-1 space-y-1">
             {blocked ? (
               <InlineNotice
                 tone="caution"
-                title="Run a single SELECT that reads data. Start with SELECT and omit WITH and INTO."
+                title="Run a single SELECT that reads data. Start with SELECT or WITH, and omit INTO."
               />
             ) : warnings.length > 0 ? (
-              <InlineNotice
-                tone="caution"
-                title={`This query may not run: it ${warnings.map((warning) => LIMIT_TEXT[warning]).join(", ")}.`}
-              />
+              warnings.map((warning) => (
+                <InlineNotice
+                  key={warning}
+                  tone="caution"
+                  title={LIMIT_TEXT[warning]}
+                />
+              ))
             ) : (
               <p className="text-descriptions-12-regular text-gray-650">
-                One SELECT on CSV files and database tables. No subqueries, WITH
-                or UNION.
+                One SELECT. Subqueries and WITH work. Not supported yet: SELECT
+                * and plain UNION.
                 {tableOptions.length > 0 ? ` ${TABLE_PICKING_HINT}` : null}
               </p>
             )}
+            {insertTip ? (
+              <InlineNotice
+                tone="neutral"
+                title="Put the cursor after FROM or JOIN, then choose Insert table."
+              />
+            ) : null}
           </div>
-          {draft !== sql || selections.length > 0 ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="-my-1 shrink-0 shadow-none"
-              onClick={() => {
-                setSql({ draft: sql, selections: [] });
-                setChoices({});
-                setResetVersion((current) => current + 1);
-              }}
-            >
-              Reset to original
-            </Button>
-          ) : null}
+          <div className="-my-1 flex shrink-0 gap-1">
+            {tableOptions.length > 0 ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setInsertVersion((current) => current + 1)}
+              >
+                <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                Insert table
+              </Button>
+            ) : null}
+            {draft !== sql || selections.length > 0 ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="shadow-none"
+                onClick={() => {
+                  setSql({ draft: sql, selections: [] });
+                  setChoices({});
+                  setInsertTip(false);
+                  setResetVersion((current) => current + 1);
+                }}
+              >
+                Reset to original
+              </Button>
+            ) : null}
+          </div>
         </div>
       </div>
 
@@ -633,16 +820,25 @@ export function SqlQueryRunner({
                 {BINDING_BLOCKER_TEXT["no-table"]}
               </p>
             )}
-            {binding.rows.map((row) => (
-              <TableRow
-                key={row.id}
-                row={row}
-                tables={tables}
-                onChoose={(key) =>
-                  setChoices((current) => ({ ...current, [row.name]: key }))
-                }
+            {allBound && !showTables ? (
+              <ReadsFromLine
+                rows={binding.rows}
+                labels={labels}
+                onChange={() => setShowTables(true)}
               />
-            ))}
+            ) : (
+              binding.rows.map((row) => (
+                <TableRow
+                  key={row.id}
+                  row={row}
+                  tables={tables}
+                  labels={labels}
+                  onChoose={(key) =>
+                    setChoices((current) => ({ ...current, [row.name]: key }))
+                  }
+                />
+              ))
+            )}
           </>
         )}
       </section>
@@ -673,25 +869,30 @@ export function SqlQueryRunner({
       {run.status === "idle" ? null : (
         <section
           id={resultId}
-          aria-labelledby={`${resultId}-title`}
+          aria-label="Run result"
           className="space-y-3 border-t border-slate-200 pt-4"
         >
-          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-            <h4
-              id={`${resultId}-title`}
-              className="text-body-14-semibold text-slate-850"
-            >
-              Query result
-            </h4>
-            <p className="text-descriptions-12-regular text-gray-650">
-              Not saved to the conversation
-            </p>
-          </div>
+          {resultInPanel ? null : (
+            <>
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                <h4
+                  id={`${resultId}-title`}
+                  className="text-body-14-semibold text-slate-850"
+                >
+                  Run result
+                </h4>
+                <p className="text-descriptions-12-regular text-gray-650">
+                  Not saved to the conversation
+                </p>
+              </div>
+            </>
+          )}
           <RunResult
             run={run}
             outdated={run.status !== "running" && run.signature !== signature}
             onDownload={download}
             downloadState={downloadState}
+            warnings={warnings}
           />
         </section>
       )}

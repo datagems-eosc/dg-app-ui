@@ -1,0 +1,564 @@
+{
+  "question": "What is the min and max temperature in Athens in July 2020, give answers for each day of that month",
+  "entries": [
+    {
+      "process": {
+        "kind": 1,
+        "sql": {
+          "reasoning": "dail;validator",
+          "query": "SELECT DATE(mtm.time) AS date, MIN(mtm.tmin) - 273.15 AS min_tmin_celsius, MAX(mtx.tmax) - 273.15 AS max_tmax_celsius FROM meteo_tmin AS mtm JOIN meteo_tmax AS mtx ON mtm.time = mtx.time AND mtm.latitude = mtx.latitude AND mtm.longitude = mtx.longitude WHERE (ROUND(CAST(mtm.latitude AS DECIMAL), 1), ROUND(CAST(mtm.longitude AS DECIMAL), 1)) IN ((38.0, 23.7)) AND EXTRACT(YEAR FROM mtm.time) = 2020 AND EXTRACT(MONTH FROM mtm.time) = 7 GROUP BY DATE(mtm.time) ORDER BY DATE(mtm.time)"
+        },
+        "kindName": "Sql"
+      },
+      "result": {
+        "kind": 1,
+        "table": {
+          "columns": [
+            {
+              "columnNumber": 0,
+              "name": "date"
+            },
+            {
+              "columnNumber": 1,
+              "name": "min_tmin_celsius"
+            },
+            {
+              "columnNumber": 2,
+              "name": "max_tmax_celsius"
+            }
+          ],
+          "rows": [
+            {
+              "rowNumber": 0,
+              "cells": [
+                {
+                  "column": "date",
+                  "value": "2020-07-01"
+                },
+                {
+                  "column": "min_tmin_celsius",
+                  "value": 22.3018921360395
+                },
+                {
+                  "column": "max_tmax_celsius",
+                  "value": 36.297983849609466
+                }
+              ]
+            },
+            {
+              "rowNumber": 1,
+              "cells": [
+                {
+                  "column": "date",
+                  "value": "2020-07-02"
+                },
+                {
+                  "column": "min_tmin_celsius",
+                  "value": 22.91005422262026
+                },
+                {
+                  "column": "max_tmax_celsius",
+                  "value": 34.67661655788038
+                }
+              ]
+            },
+            {
+              "rowNumber": 2,
+              "cells": [
+                {
+                  "column": "date",
+                  "value": "2020-07-03"
+                },
+                {
+                  "column": "min_tmin_celsius",
+                  "value": 21.973317334841624
+                },
+                {
+                  "column": "max_tmax_celsius",
+                  "value": 34.831942827537546
+                }
+              ]
+            },
+            {
+              "rowNumber": 3,
+              "cells": [
+                {
+                  "column": "date",
+                  "value": "2020-07-04"
+                },
+                {
+                  "column": "min_tmin_celsius",
+                  "value": 23.12631618268142
+                },
+                {
+                  "column": "max_tmax_celsius",
+                  "value": 33.958531265080694
+                }
+              ]
+            },
+            {
+              "rowNumber": 4,
+              "cells": [
+                {
+                  "column": "date",
+                  "value": "2020-07-05"
+                },
+                {
+                  "column": "min_tmin_celsius",
+                  "value": 24.766800553752887
+                },
+                {
+                  "column": "max_tmax_celsius",
+                  "value": 32.629894250782456
+                }
+              ]
+            },
+            {
+              "rowNumber": 5,
+              "cells": [
+                {
+                  "column": "date",
+                  "value": "2020-07-06"
+                },
+                {
+                  "column": "min_tmin_celsius",
+                  "value": 22.88496305598335
+                },
+                {
+                  "column": "max_tmax_celsius",
+                  "value": 30.133920579137566
+                }
+              ]
+            },
+            {
+              "rowNumber": 6,
+              "cells": [
+                {
+                  "column": "date",
+                  "value": "2020-07-07"
+                },
+                {
+                  "column": "min_tmin_celsius",
+                  "value": 22.29233359636828
+                },
+                {
+                  "column": "max_tmax_celsius",
+                  "value": 31.007332141594475
+                }
+              ]
+            },
+            {
+              "rowNumber": 7,
+              "cells": [
+                {
+                  "column": "date",
+                  "value": "2020-07-08"
+                },
+                {
+                  "column": "min_tmin_celsius",
+                  "value": 22.975769182859835
+                },
+                {
+                  "column": "max_tmax_celsius",
+                  "value": 29.97620467456261
+                }
+              ]
+            },
+            {
+              "rowNumber": 8,
+              "cells": [
+                {
+                  "column": "date",
+                  "value": "2020-07-09"
+                },
+                {
+                  "column": "min_tmin_celsius",
+                  "value": 21.10946431205599
+                },
+                {
+                  "column": "max_tmax_celsius",
+                  "value": 29.365652953064057
+                }
+              ]
+            },
+            {
+              "rowNumber": 9,
+              "cells": [
+                {
+                  "column": "date",
+                  "value": "2020-07-10"
+                },
+                {
+                  "column": "min_tmin_celsius",
+                  "value": 20.852578558392224
+                },
+                {
+                  "column": "max_tmax_celsius",
+                  "value": 28.67146400944239
+                }
+              ]
+            },
+            {
+              "rowNumber": 10,
+              "cells": [
+                {
+                  "column": "date",
+                  "value": "2020-07-11"
+                },
+                {
+                  "column": "min_tmin_celsius",
+                  "value": 20.62078397136537
+                },
+                {
+                  "column": "max_tmax_celsius",
+                  "value": 29.945139420631165
+                }
+              ]
+            },
+            {
+              "rowNumber": 11,
+              "cells": [
+                {
+                  "column": "date",
+                  "value": "2020-07-12"
+                },
+                {
+                  "column": "min_tmin_celsius",
+                  "value": 19.761710218415317
+                },
+                {
+                  "column": "max_tmax_celsius",
+                  "value": 32.994313575747356
+                }
+              ]
+            },
+            {
+              "rowNumber": 12,
+              "cells": [
+                {
+                  "column": "date",
+                  "value": "2020-07-13"
+                },
+                {
+                  "column": "min_tmin_celsius",
+                  "value": 21.955395072958083
+                },
+                {
+                  "column": "max_tmax_celsius",
+                  "value": 30.806602808499008
+                }
+              ]
+            },
+            {
+              "rowNumber": 13,
+              "cells": [
+                {
+                  "column": "date",
+                  "value": "2020-07-14"
+                },
+                {
+                  "column": "min_tmin_celsius",
+                  "value": 21.095126502549192
+                },
+                {
+                  "column": "max_tmax_celsius",
+                  "value": 28.886531152044597
+                }
+              ]
+            },
+            {
+              "rowNumber": 14,
+              "cells": [
+                {
+                  "column": "date",
+                  "value": "2020-07-15"
+                },
+                {
+                  "column": "min_tmin_celsius",
+                  "value": 18.872766028992714
+                },
+                {
+                  "column": "max_tmax_celsius",
+                  "value": 30.121972404548558
+                }
+              ]
+            },
+            {
+              "rowNumber": 15,
+              "cells": [
+                {
+                  "column": "date",
+                  "value": "2020-07-16"
+                },
+                {
+                  "column": "min_tmin_celsius",
+                  "value": 20.896786804371573
+                },
+                {
+                  "column": "max_tmax_celsius",
+                  "value": 30.42784567402731
+                }
+              ]
+            },
+            {
+              "rowNumber": 16,
+              "cells": [
+                {
+                  "column": "date",
+                  "value": "2020-07-17"
+                },
+                {
+                  "column": "min_tmin_celsius",
+                  "value": 21.085567962877974
+                },
+                {
+                  "column": "max_tmax_celsius",
+                  "value": 31.061098927244984
+                }
+              ]
+            },
+            {
+              "rowNumber": 17,
+              "cells": [
+                {
+                  "column": "date",
+                  "value": "2020-07-18"
+                },
+                {
+                  "column": "min_tmin_celsius",
+                  "value": 21.108269494597096
+                },
+                {
+                  "column": "max_tmax_celsius",
+                  "value": 32.01336844198937
+                }
+              ]
+            },
+            {
+              "rowNumber": 18,
+              "cells": [
+                {
+                  "column": "date",
+                  "value": "2020-07-19"
+                },
+                {
+                  "column": "min_tmin_celsius",
+                  "value": 20.892007534535935
+                },
+                {
+                  "column": "max_tmax_celsius",
+                  "value": 32.681271401515176
+                }
+              ]
+            },
+            {
+              "rowNumber": 19,
+              "cells": [
+                {
+                  "column": "date",
+                  "value": "2020-07-20"
+                },
+                {
+                  "column": "min_tmin_celsius",
+                  "value": 21.599339470205507
+                },
+                {
+                  "column": "max_tmax_celsius",
+                  "value": 33.03015809951438
+                }
+              ]
+            },
+            {
+              "rowNumber": 20,
+              "cells": [
+                {
+                  "column": "date",
+                  "value": "2020-07-21"
+                },
+                {
+                  "column": "min_tmin_celsius",
+                  "value": 21.72121085101344
+                },
+                {
+                  "column": "max_tmax_celsius",
+                  "value": 32.50324360013889
+                }
+              ]
+            },
+            {
+              "rowNumber": 21,
+              "cells": [
+                {
+                  "column": "date",
+                  "value": "2020-07-22"
+                },
+                {
+                  "column": "min_tmin_celsius",
+                  "value": 22.342515929642104
+                },
+                {
+                  "column": "max_tmax_celsius",
+                  "value": 31.516324379086427
+                }
+              ]
+            },
+            {
+              "rowNumber": 22,
+              "cells": [
+                {
+                  "column": "date",
+                  "value": "2020-07-23"
+                },
+                {
+                  "column": "min_tmin_celsius",
+                  "value": 22.97935363523652
+                },
+                {
+                  "column": "max_tmax_celsius",
+                  "value": 31.76484641053787
+                }
+              ]
+            },
+            {
+              "rowNumber": 23,
+              "cells": [
+                {
+                  "column": "date",
+                  "value": "2020-07-24"
+                },
+                {
+                  "column": "min_tmin_celsius",
+                  "value": 21.882511207965138
+                },
+                {
+                  "column": "max_tmax_celsius",
+                  "value": 33.195042908842765
+                }
+              ]
+            },
+            {
+              "rowNumber": 24,
+              "cells": [
+                {
+                  "column": "date",
+                  "value": "2020-07-25"
+                },
+                {
+                  "column": "min_tmin_celsius",
+                  "value": 21.782146541417433
+                },
+                {
+                  "column": "max_tmax_celsius",
+                  "value": 34.380301828072845
+                }
+              ]
+            },
+            {
+              "rowNumber": 25,
+              "cells": [
+                {
+                  "column": "date",
+                  "value": "2020-07-26"
+                },
+                {
+                  "column": "min_tmin_celsius",
+                  "value": 22.465582127908988
+                },
+                {
+                  "column": "max_tmax_celsius",
+                  "value": 33.4913576386503
+                }
+              ]
+            },
+            {
+              "rowNumber": 26,
+              "cells": [
+                {
+                  "column": "date",
+                  "value": "2020-07-27"
+                },
+                {
+                  "column": "min_tmin_celsius",
+                  "value": 22.58028460396349
+                },
+                {
+                  "column": "max_tmax_celsius",
+                  "value": 34.29069051865525
+                }
+              ]
+            },
+            {
+              "rowNumber": 27,
+              "cells": [
+                {
+                  "column": "date",
+                  "value": "2020-07-28"
+                },
+                {
+                  "column": "min_tmin_celsius",
+                  "value": 23.18964150800315
+                },
+                {
+                  "column": "max_tmax_celsius",
+                  "value": 33.3443950912054
+                }
+              ]
+            },
+            {
+              "rowNumber": 28,
+              "cells": [
+                {
+                  "column": "date",
+                  "value": "2020-07-29"
+                },
+                {
+                  "column": "min_tmin_celsius",
+                  "value": 23.28881135709196
+                },
+                {
+                  "column": "max_tmax_celsius",
+                  "value": 34.839111732290974
+                }
+              ]
+            },
+            {
+              "rowNumber": 29,
+              "cells": [
+                {
+                  "column": "date",
+                  "value": "2020-07-30"
+                },
+                {
+                  "column": "min_tmin_celsius",
+                  "value": 23.22429121431128
+                },
+                {
+                  "column": "max_tmax_celsius",
+                  "value": 35.526131771159214
+                }
+              ]
+            },
+            {
+              "rowNumber": 30,
+              "cells": [
+                {
+                  "column": "date",
+                  "value": "2020-07-31"
+                },
+                {
+                  "column": "min_tmin_celsius",
+                  "value": 23.202784500051052
+                },
+                {
+                  "column": "max_tmax_celsius",
+                  "value": 37.32552686426459
+                }
+              ]
+            }
+          ]
+        },
+        "kindName": "Table"
+      }
+    }
+  ]
+}

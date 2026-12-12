@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { PowerSearchGateway } from "@/lib/powerSearch/gateway";
 import type { QueryableTable } from "@/lib/powerSearch/tables";
-import { AnswerSqlPanel } from "./AnswerSqlPanel";
+import { AnswerSqlView } from "./AnswerSqlView";
 import { PowerSearchProvider } from "./PowerSearchContext";
 import type { PowerSearchAccess } from "./usePowerSearchAccess";
 
@@ -42,7 +42,7 @@ const recheck = vi.fn();
 
 const panel = (access: PowerSearchAccess | null) =>
   access === null ? (
-    <AnswerSqlPanel sql="SELECT * FROM tmean" />
+    <AnswerSqlView sql="SELECT * FROM tmean" />
   ) : (
     <PowerSearchProvider
       value={{
@@ -52,67 +52,75 @@ const panel = (access: PowerSearchAccess | null) =>
         datasetIds: ["era5"],
       }}
     >
-      <AnswerSqlPanel sql="SELECT * FROM tmean" />
+      <AnswerSqlView sql="SELECT * FROM tmean" />
     </PowerSearchProvider>
   );
 
 const renderPanel = (access: PowerSearchAccess | null) => render(panel(access));
 
-const sqlToggle = () => screen.queryByRole("button", { name: /SQL query/ });
+const editButton = () => screen.queryByRole("button", { name: "Edit query" });
+const HINT =
+  "Editing and running SQL needs power-search access on the datasets it reads.";
 
-describe("AnswerSqlPanel", () => {
-  it("links to a collapsed region, loads on first open, and keeps the query and result on reopen", async () => {
+describe("AnswerSqlView", () => {
+  it("shows the SQL read only, with Copy", async () => {
+    const user = userEvent.setup();
+    // After setup: user-event installs its own clipboard.
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    renderPanel(null);
+    expect(screen.getByText("SELECT * FROM tmean")).toBeVisible();
+    expect(screen.getByText(HINT)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Copy SQL" }));
+    expect(writeText).toHaveBeenCalledWith("SELECT * FROM tmean");
+    expect(await screen.findByRole("button", { name: "Copied" })).toBeVisible();
+  });
+
+  it.each([
+    { access: { status: "denied", reason: "not-granted" }, hint: true },
+    { access: CHECKING, hint: false },
+    { access: null, hint: true },
+  ] satisfies Array<{ access: PowerSearchAccess | null; hint: boolean }>)(
+    "offers no editing without a grant: %j",
+    ({ access, hint }) => {
+      renderPanel(access);
+      expect(editButton()).toBeNull();
+      expect(screen.queryByText(HINT) !== null).toBe(hint);
+    },
+  );
+
+  it("opens the editor with Edit query, runs, and shows the result in the answer panel", async () => {
     gateway.readTables.mockClear();
     const user = userEvent.setup();
     renderPanel(GRANTED);
-    const toggle = screen.getByRole("button", { name: /SQL query/ });
-    const bodyId = toggle.getAttribute("aria-controls") ?? "";
-    expect(document.getElementById(bodyId)).toHaveAttribute("hidden");
-    expect(gateway.readTables).not.toHaveBeenCalled();
+    expect(gateway.readTables).toHaveBeenCalledTimes(1);
 
-    await user.click(toggle);
+    await user.click(screen.getByRole("button", { name: "Edit query" }));
     const editor = screen.getByRole("textbox", { name: "SQL" });
     await user.type(editor, " LIMIT 3");
     const table = await screen.findByRole("group", { name: "Table tmean" });
     await user.click(
       within(table).getByRole("button", { name: "Choose a table" }),
     );
-    await user.click(screen.getByRole("button", { name: "Tmean archive" }));
+    await user.click(screen.getByRole("button", { name: /Tmean archive/ }));
     await user.click(screen.getByRole("button", { name: "Run query" }));
-    await screen.findByRole("region", { name: "Query result" });
-
-    await user.click(toggle);
-    expect(screen.queryByRole("textbox", { name: "SQL" })).toBeNull();
-    expect(screen.queryByRole("region", { name: "Query result" })).toBeNull();
-
-    await user.click(toggle);
-    expect(screen.getByRole("textbox", { name: "SQL" })).toHaveValue(
-      "SELECT * FROM tmean LIMIT 3",
-    );
-    expect(screen.getByRole("button", { name: "Run query" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Tmean archive" })).toBeVisible();
+    const result = await screen.findByRole("region", { name: "Run result" });
+    // One row with one value: the panel shows it as a value.
+    expect(within(result).getByRole("tab", { name: "Value" })).toBeVisible();
+    expect(within(result).queryByRole("tab", { name: "SQL" })).toBeNull();
+    expect(result).toHaveTextContent("4.2");
     expect(
-      screen.getByRole("region", { name: "Query result" }),
-    ).toHaveTextContent("4.2");
-    expect(gateway.readTables).toHaveBeenCalledTimes(1);
+      within(result).getByRole("button", { name: "Download CSV" }),
+    ).toBeVisible();
   });
-
-  it.each([
-    { status: "denied", reason: "not-granted" },
-    CHECKING,
-    null,
-  ] satisfies Array<PowerSearchAccess | null>)(
-    "stays hidden before any grant: %j",
-    (access) => {
-      renderPanel(access);
-      expect(sqlToggle()).toBeNull();
-    },
-  );
 
   it("keeps the edited SQL while access is checked again, with Run off", async () => {
     const user = userEvent.setup();
     const view = renderPanel(GRANTED);
-    await user.click(screen.getByRole("button", { name: /SQL query/ }));
+    await user.click(screen.getByRole("button", { name: "Edit query" }));
     const editor = screen.getByRole("textbox", { name: "SQL" });
     await user.clear(editor);
     await user.type(editor, "SELECT 1 FROM tmin");
@@ -128,7 +136,7 @@ describe("AnswerSqlPanel", () => {
   it("explains a lost grant in place, and offers a retry when access could not be read", async () => {
     const user = userEvent.setup();
     const view = renderPanel(GRANTED);
-    await user.click(screen.getByRole("button", { name: /SQL query/ }));
+    await user.click(screen.getByRole("button", { name: "Edit query" }));
 
     view.rerender(panel({ status: "denied", reason: "not-granted" }));
     expect(screen.queryByRole("textbox", { name: "SQL" })).toBeNull();
@@ -139,11 +147,6 @@ describe("AnswerSqlPanel", () => {
     view.rerender(panel({ status: "denied", reason: "unreadable" }));
     await user.click(screen.getByRole("button", { name: "Check again" }));
     expect(recheck).toHaveBeenCalled();
-
-    view.rerender(panel({ status: "denied", reason: "no-datasets" }));
-    expect(
-      screen.getByText("Select the datasets this query reads"),
-    ).toBeInTheDocument();
 
     view.rerender(panel(GRANTED));
     expect(screen.getByRole("textbox", { name: "SQL" })).toBeInTheDocument();

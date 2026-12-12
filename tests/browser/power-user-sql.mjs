@@ -49,22 +49,25 @@ async function openChat(options, viewport = DESKTOP, hasTouch = false) {
     hasTouch,
   });
   await page.goto(`${baseUrl}${CHAT_PATH}`, { timeout: 180_000 });
-  await page.getByText("1991-01-01").first().waitFor({ timeout: 60_000 });
+  await page.getByText("1 Jan 1991").first().waitFor({ timeout: 60_000 });
   return { world, context, page };
 }
 
-const expertSwitch = (page) =>
-  page.getByRole("button", { name: "Toggle expert mode" });
-const sqlToggle = (page) => page.getByRole("button", { name: /^SQL query/ });
+const sqlTab = (page) => page.getByRole("tab", { name: "SQL" });
+const editQuery = (page) => page.getByRole("button", { name: "Edit query" });
 const runButton = (page) => page.getByRole("button", { name: "Run query" });
-const result = (page) => page.getByRole("region", { name: "Query result" });
+const result = (page) => page.getByRole("region", { name: "Run result" });
 const tableRow = (page, name) =>
   page.getByRole("group", { name: `Table ${name}` });
 const editor = (page) => page.getByRole("textbox", { name: "SQL" });
 
 async function openSqlPanel(page) {
-  await expertSwitch(page).click();
-  await sqlToggle(page).click();
+  await sqlTab(page).click();
+  await editQuery(page).click();
+  await editor(page).waitFor();
+  // Every table bound shows one "Reads from" line; Change opens the rows.
+  const change = page.getByRole("button", { name: "Change" });
+  if (await change.count()) await change.click();
   await tableRow(page, "tmean").waitFor();
 }
 

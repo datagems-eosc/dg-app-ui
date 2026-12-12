@@ -6,7 +6,6 @@ import { cn } from "@/lib/utils";
 import type { ApiCollection, Collection } from "@/types/collection";
 import { Button } from "../Button";
 import { CollectionsDropdown } from "../CollectionsDropdown";
-import SmartSwitch from "../SmartSwitch";
 
 interface ChatInputProps {
   value: string;
@@ -28,7 +27,6 @@ interface ChatInputProps {
   showAddDatasetsModal?: boolean;
   showCollectionsButton?: boolean;
   placeholder?: string;
-  expertMode?: { checked: boolean; onChange: (checked: boolean) => void };
 }
 
 export interface ChatInputRef {
@@ -53,7 +51,6 @@ export const ChatInput = React.forwardRef<ChatInputRef, ChatInputProps>(
       showAddDatasetsModal = false,
       showCollectionsButton = true,
       placeholder = "Ask me anything...",
-      expertMode,
     },
     ref,
   ) => {
@@ -212,46 +209,6 @@ export const ChatInput = React.forwardRef<ChatInputRef, ChatInputProps>(
                         : "Collections"}
                     </Button>
                   ) : null}
-
-                  {expertMode && (
-                    <div
-                      className={cn(
-                        "inline-flex items-center gap-3 rounded-3xl shadow-s1 border border-slate-350 bg-white h-10 px-4 py-2",
-                        disabled &&
-                          "opacity-50 cursor-not-allowed pointer-events-none",
-                      )}
-                    >
-                      <SmartSwitch
-                        checked={expertMode.checked}
-                        onChange={expertMode.onChange}
-                        ariaLabel="Expert mode"
-                        disabled={disabled}
-                        size="sm"
-                      />
-                      <span
-                        role="button"
-                        tabIndex={disabled ? -1 : 0}
-                        onClick={() => {
-                          if (disabled) return;
-                          expertMode.onChange(!expertMode.checked);
-                        }}
-                        onKeyDown={(e) => {
-                          if (disabled) return;
-                          if (e.key === "Enter" || e.key === " ") {
-                            e.preventDefault();
-                            expertMode.onChange(!expertMode.checked);
-                          }
-                        }}
-                        className={cn(
-                          "text-body-14-regular text-gray-750 whitespace-nowrap select-none",
-                          disabled ? "cursor-not-allowed" : "cursor-pointer",
-                        )}
-                        aria-label="Toggle expert mode"
-                      >
-                        Expert Mode
-                      </span>
-                    </div>
-                  )}
                 </div>
 
                 <Button

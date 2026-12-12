@@ -264,7 +264,7 @@ export default function Chat({
   >({});
   const router = useRouter();
   const api = useApi();
-  const { expertMode, powerSearch } = useChatPowerSearch({
+  const { powerSearch } = useChatPowerSearch({
     powerSearchGateway: api.powerSearchGateway,
     sessionPrincipalId: api.sessionPrincipalId,
     datasetIds: selectedDatasets,
@@ -1357,7 +1357,6 @@ export default function Chat({
                 error={error}
                 showAddDatasetsModal={showAddDatasetsModal}
                 placeholder={chatInputPlaceholder(selectedDatasets.length)}
-                expertMode={expertMode}
               />
             </div>
           </div>
@@ -1394,7 +1393,6 @@ export default function Chat({
               error={error}
               showAddDatasetsModal={showAddDatasetsModal}
               placeholder={chatInputPlaceholder(selectedDatasets.length)}
-              expertMode={expertMode}
             />
           </div>
         </div>

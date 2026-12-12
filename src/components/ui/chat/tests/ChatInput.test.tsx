@@ -24,19 +24,12 @@ describe("ChatInput", () => {
     vi.clearAllMocks();
   });
 
-  it("keeps collection controls available with Expert mode offered", async () => {
+  it("keeps collection controls available and offers no Expert mode toggle", async () => {
     const onAddDatasets = vi.fn();
-    const onChange = vi.fn();
-    render(
-      <ChatInput
-        {...defaultProps}
-        expertMode={{ checked: false, onChange }}
-        onAddDatasets={onAddDatasets}
-      />,
-    );
+    render(<ChatInput {...defaultProps} onAddDatasets={onAddDatasets} />);
     await userEvent.click(screen.getByRole("button", { name: /Collections/ }));
     expect(onAddDatasets).toHaveBeenCalledOnce();
-    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: /Expert mode/i })).toBeNull();
   });
 
   it("hides collection controls while sending and restores them afterward", () => {

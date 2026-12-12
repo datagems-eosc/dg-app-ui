@@ -1,7 +1,7 @@
-import { act, render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type React from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   AccessAnswer,
   PowerSearchGateway,
@@ -53,7 +53,7 @@ const chatWith = (props: Partial<React.ComponentProps<typeof Chat>>) => (
   <Chat selectedDatasets={[]} onSelectedDatasetsChange={vi.fn()} {...props} />
 );
 
-describe("Chat – Expert mode", () => {
+describe("Chat – SQL view and editing", () => {
   const answerEntry = {
     result: { table: { columns: [], rows: [] } },
     process: { sql: { query: "SELECT * FROM tmean" } },
@@ -75,76 +75,60 @@ describe("Chat – Expert mode", () => {
     expertModeFlag = true;
     api.sessionPrincipalId = "user";
     api.powerSearchGateway = gateway;
+    gateway.readGlobalAccess.mockResolvedValue("granted");
     window.matchMedia = vi.fn().mockReturnValue({
       matches: false,
       addEventListener: vi.fn(),
       removeEventListener: vi.fn(),
     });
-    window.localStorage.setItem("expertMode", "1");
   });
 
-  afterEach(() => {
-    window.localStorage.removeItem("expertMode");
-  });
-
-  it("restores the saved preference and updates the answer with the input toggle", async () => {
+  it("has no Expert Mode toggle in the input", async () => {
     render(chatWith(chatProps));
-    const toggle = await screen.findByRole("button", { name: "Expert mode" });
-    expect(toggle).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: /SQL query/ })).toBeVisible();
-    expect(window.localStorage.getItem("expertMode")).toBe("1");
-
-    await userEvent.click(toggle);
-    expect(toggle).toHaveAttribute("aria-pressed", "false");
-    expect(screen.queryByRole("button", { name: /SQL query/ })).toBeNull();
-    expect(window.localStorage.getItem("expertMode")).toBe("0");
+    await screen.findByRole("button", { name: "Edit query" });
+    expect(screen.queryByRole("button", { name: /Expert mode/i })).toBeNull();
   });
 
-  it("keeps the toggle visible while a new selection is checked and hides it on refusal", async () => {
+  it("shows the answer's SQL read-only to a user without the grant", async () => {
+    gateway.readGlobalAccess.mockResolvedValue("not-granted");
+    render(chatWith(chatProps));
+    expect(await screen.findByText(/needs power-search access/)).toBeVisible();
+    expect(screen.getByText("SELECT * FROM tmean")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Edit query" })).toBeNull();
+  });
+
+  it("offers Edit query with the grant and hides it once the selection is refused", async () => {
     const view = render(chatWith(chatProps));
-    const toggle = await screen.findByRole("button", { name: "Expert mode" });
-    let finish!: (value: AccessAnswer) => void;
-    gateway.readGlobalAccess.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          finish = resolve;
-        }),
-    );
-    gateway.readDatasetAccess.mockResolvedValueOnce("not-granted");
+    expect(
+      await screen.findByRole("button", { name: "Edit query" }),
+    ).toBeVisible();
+    gateway.readGlobalAccess.mockResolvedValue("not-granted");
+    gateway.readDatasetAccess.mockResolvedValue("not-granted");
     view.rerender(chatWith({ ...chatProps, selectedDatasets: ["era5"] }));
-    expect(toggle).toBeVisible();
-    await act(async () => finish("not-granted"));
-    expect(screen.queryByRole("button", { name: "Expert mode" })).toBeNull();
+    expect(await screen.findByText(/needs power-search access/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Edit query" })).toBeNull();
   });
 
   it("drops the open SQL draft when the signed-in user changes", async () => {
     const view = render(chatWith(chatProps));
     const user = userEvent.setup();
-    const firstToggle = await screen.findByRole("button", {
-      name: /SQL query/,
-    });
-    await user.click(firstToggle);
+    await user.click(await screen.findByRole("button", { name: "Edit query" }));
     await user.type(screen.getByRole("textbox", { name: "SQL" }), " LIMIT 3");
 
     api.sessionPrincipalId = "second-user";
     api.powerSearchGateway = { ...gateway };
     view.rerender(chatWith(chatProps));
-    const secondToggle = await screen.findByRole("button", {
-      name: /SQL query/,
-    });
-    expect(secondToggle).toHaveAttribute("aria-expanded", "false");
-    await user.click(secondToggle);
+    await user.click(await screen.findByRole("button", { name: "Edit query" }));
     expect(screen.getByRole("textbox", { name: "SQL" })).toHaveValue(
       "SELECT * FROM tmean",
     );
   });
 
-  it("keeps the saved preference dormant when Expert mode is disabled", () => {
+  it("shows the SQL without editing when Expert mode is switched off", async () => {
     expertModeFlag = false;
     render(chatWith(chatProps));
-    expect(screen.queryByRole("button", { name: "Expert mode" })).toBeNull();
-    expect(screen.queryByRole("button", { name: /SQL query/ })).toBeNull();
+    expect(await screen.findByText("SELECT * FROM tmean")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Edit query" })).toBeNull();
     expect(gateway.readGlobalAccess).not.toHaveBeenCalled();
-    expect(window.localStorage.getItem("expertMode")).toBe("1");
   });
 });

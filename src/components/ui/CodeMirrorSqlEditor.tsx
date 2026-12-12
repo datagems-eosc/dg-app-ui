@@ -1,5 +1,6 @@
 "use client";
 
+import { startCompletion } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { sql } from "@codemirror/lang-sql";
 import {
@@ -11,7 +12,10 @@ import { Compartment, EditorState, Prec, Transaction } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import { useEffect, useRef } from "react";
-import type { SqlTableSelection } from "@/lib/powerSearch/sqlBinding";
+import {
+  findTableMention,
+  type SqlTableSelection,
+} from "@/lib/powerSearch/sqlBinding";
 import {
   clearTableSelections,
   type SqlTableOption,
@@ -30,6 +34,10 @@ export interface SqlEditorProps {
   describedBy?: string;
   tableOptions?: readonly SqlTableOption[];
   resetVersion?: number;
+  /** Bumped to open the table list at the cursor, as typing @ does. */
+  insertTableVersion?: number;
+  /** Called after an insert request: false when no table can go at the cursor. */
+  onInsertTable?: (inserted: boolean) => void;
 }
 
 const NO_TABLES: readonly SqlTableOption[] = [];
@@ -135,14 +143,17 @@ export default function CodeMirrorSqlEditor({
   describedBy,
   tableOptions = NO_TABLES,
   resetVersion,
+  insertTableVersion,
+  onInsertTable,
 }: SqlEditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const settings = useRef(new Compartment());
   const autocompleteSettings = useRef(new Compartment());
   const previousResetVersion = useRef(resetVersion);
-  const latest = useRef({ value, onChange, onSubmit });
-  latest.current = { value, onChange, onSubmit };
+  const latest = useRef({ value, onChange, onSubmit, onInsertTable });
+  latest.current = { value, onChange, onSubmit, onInsertTable };
+  const previousInsertVersion = useRef(insertTableVersion);
 
   useEffect(() => {
     if (!host.current) return;
@@ -227,6 +238,31 @@ export default function CodeMirrorSqlEditor({
       ),
     });
   }, [label, describedBy]);
+
+  useEffect(() => {
+    const editor = view.current;
+    if (!editor || previousInsertVersion.current === insertTableVersion) return;
+    previousInsertVersion.current = insertTableVersion;
+    const at = editor.state.selection.main.head;
+    editor.focus();
+    editor.dispatch({
+      changes: { from: at, insert: "@" },
+      selection: { anchor: at + 1 },
+      userEvent: "input.type",
+    });
+    const fits =
+      findTableMention(editor.state.doc.toString(), at + 1) !== undefined;
+    if (fits) startCompletion(editor);
+    else {
+      // No table can go here: take the @ back out.
+      editor.dispatch({
+        changes: { from: at, to: at + 1 },
+        selection: { anchor: at },
+        userEvent: "delete",
+      });
+    }
+    latest.current.onInsertTable?.(fits);
+  }, [insertTableVersion]);
 
   useEffect(() => {
     view.current?.dispatch({
