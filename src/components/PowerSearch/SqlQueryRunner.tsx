@@ -167,8 +167,16 @@ const toTableData = (table: CsvTable): TableData => {
 const rowsLabel = (count: number) => `${count} ${count === 1 ? "row" : "rows"}`;
 
 /** What still keeps Run off when no blocker applies: a table to bind. */
-function unboundReason(rows: readonly BindingRow[]): string | null {
-  const missing = rows.find((row) => row.status === "unmatched");
+function unboundReason(
+  rows: readonly BindingRow[],
+  tables: readonly QueryableTable[],
+): string | null {
+  // A name with a close match is a choice ("Use …"), not a missing dataset.
+  const missing = rows.find(
+    (row) =>
+      row.status === "unmatched" &&
+      closeTableMatch(row.name, [...tables]) === undefined,
+  );
   if (missing) return `To run, add the dataset that holds ${missing.name}.`;
   const open = rows.filter((row) => row.table === null);
   if (open.length === 0) return null;
@@ -349,6 +357,8 @@ function RunResult({
 
   let announcement = "";
   let content;
+  // A result shown in the answer panel carries its own title and note.
+  let inPanel = false;
   switch (run.status) {
     case "running":
       content = (
@@ -425,6 +435,7 @@ function RunResult({
           ? `first ${PREVIEW_ROWS} rows`
           : rowsLabel(run.preview.table.rows.length);
         announcement = `Query ran: ${shown}.`;
+        inPanel = data !== null;
         content = data ? (
           <div className="space-y-2">
             <AnswerDataPanel
@@ -443,17 +454,15 @@ function RunResult({
             </p>
           </div>
         ) : (
-          <Notice tone="neutral" title="No rows returned." />
+          <Notice
+            tone="caution"
+            title="The result couldn't be shown. Download CSV gets it."
+            actions={downloadButton}
+          />
         );
       }
       break;
   }
-
-  // A shown result carries its title and note in the answer panel.
-  const inPanel =
-    run.status === "ran" &&
-    typeof run.preview === "object" &&
-    run.preview.table.rows.length > 0;
 
   return (
     <div className="space-y-3">
@@ -657,7 +666,7 @@ export function SqlQueryRunner({
       ? null
       : binding.blocker
         ? BINDING_BLOCKER_TEXT[binding.blocker]
-        : unboundReason(binding.rows);
+        : unboundReason(binding.rows, tables);
 
   if (access.status === "denied") {
     const lost = ACCESS_LOST[access.reason];
@@ -684,7 +693,8 @@ export function SqlQueryRunner({
   }
 
   return (
-    <div className="space-y-5">
+    // In the phone sheet the column fills the screen and Run sits at the end.
+    <div className="space-y-5 max-sm:flex max-sm:flex-1 max-sm:flex-col">
       <div className="space-y-2">
         <SqlEditor
           label="SQL"
@@ -823,7 +833,7 @@ export function SqlQueryRunner({
       </section>
 
       {/* On a phone (editor sheet) the Run bar stays at the bottom. */}
-      <div className="flex flex-col-reverse gap-3 max-sm:sticky max-sm:bottom-0 max-sm:z-10 max-sm:-mx-4 max-sm:border-t max-sm:border-slate-200 max-sm:bg-white max-sm:px-4 max-sm:py-3 sm:flex-row sm:items-center sm:justify-end">
+      <div className="flex flex-col-reverse gap-3 max-sm:sticky max-sm:mt-auto max-sm:bottom-0 max-sm:z-10 max-sm:-mx-4 max-sm:border-t max-sm:border-slate-200 max-sm:bg-white max-sm:px-4 max-sm:py-3 sm:flex-row sm:items-center sm:justify-end">
         {access.status === "checking" ? (
           <div className="sm:mr-auto">
             <InlineNotice tone="neutral" active title="Checking your access…" />

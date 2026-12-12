@@ -27,7 +27,11 @@ export function AnswerSection({ message, location }: AnswerSectionProps) {
   const sqlView = message.sqlQuery ? (
     <AnswerSqlView sql={message.sqlQuery} />
   ) : undefined;
-  const unreadable = message.tableData !== undefined && data === null;
+  // An empty table (no columns) is no table, not an unreadable one.
+  const unreadable =
+    data === null &&
+    Array.isArray(message.tableData?.columns) &&
+    message.tableData.columns.length > 0;
   if (!data && !sqlView && !location && !unreadable) return null;
 
   return (

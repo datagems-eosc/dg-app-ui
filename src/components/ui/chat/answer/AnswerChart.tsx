@@ -60,8 +60,14 @@ function useWidth() {
 
 /** Ticks on a 1/2/5 × 10ⁿ step, at most six of them; a flat line gets ±1. */
 export function niceTicks(min: number, max: number): number[] {
-  if (!(max > min)) return niceTicks(min - 1, max + 1);
+  if (!Number.isFinite(min) || !Number.isFinite(max)) return [0, 1];
+  if (!(max > min)) {
+    // Relative padding: ±1 is lost on values past about 1e16.
+    const pad = Math.max(1, Math.abs(min) * 1e-6);
+    return niceTicks(min - pad, max + pad);
+  }
   const span = max - min;
+  if (!Number.isFinite(span)) return [min, max];
   const magnitude = 10 ** Math.floor(Math.log10(span / 5));
   const step =
     [1, 2, 5, 10].map((f) => f * magnitude).find((s) => span / s <= 5) ??

@@ -123,8 +123,6 @@ export function notPlottedNote(notPlotted: {
 
 const NARROW_SPACE = " ";
 
-const asNumber = (value: unknown) => numberOf(value, true);
-
 function groupThousands(value: number): string {
   const sign = value < 0 ? "-" : "";
   const digits = String(Math.abs(value));
@@ -144,7 +142,7 @@ export function formatCell(column: AnswerColumn, value: unknown): string {
     return time ? formatTime(time) : String(value);
   }
   if (column.kind === "number") {
-    const number = asNumber(value);
+    const number = numberOf(value, true);
     if (number !== null) return formatNumber(column, number);
   }
   return typeof value === "string" ? value : JSON.stringify(value);

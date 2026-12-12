@@ -278,6 +278,24 @@ describe("SqlQueryRunner", () => {
     ).toBeVisible();
   });
 
+  it("says a returned result couldn't be shown, under the result title", async () => {
+    const gateway = fakeGateway({
+      preview: { kind: "read", table: { columns: [], rows: [["x"]] } },
+    });
+    const { user } = renderRunner("SELECT * FROM tmean", ["era5"], gateway);
+    await tablesBound();
+    await user.click(runButton());
+    const result = await screen.findByRole("region", { name: "Run result" });
+    expect(
+      await within(result).findByText(
+        "The result couldn't be shown. Download CSV gets it.",
+      ),
+    ).toBeVisible();
+    expect(
+      within(result).getByRole("heading", { name: "Run result" }),
+    ).toBeVisible();
+  });
+
   it("keeps both columns of a result with a repeated column name", async () => {
     const gateway = fakeGateway({
       preview: {
@@ -522,6 +540,7 @@ describe("SqlQueryRunner", () => {
   it("offers the close match for a mistyped table", async () => {
     const { user, gateway } = renderRunner("SELECT t.x FROM tmen t", ["era5"]);
     const row = await screen.findByRole("group", { name: "Table tmen" });
+    expect(screen.getByText("To run, choose a table for tmen.")).toBeVisible();
     await user.click(within(row).getByRole("button", { name: "Use tmean" }));
     await tablesBound();
     await user.click(runButton());

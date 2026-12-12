@@ -14,4 +14,14 @@ describe("AnswerSection", () => {
       screen.getByText("The answer's table couldn't be shown."),
     ).toBeVisible();
   });
+
+  it("shows nothing for an answer with an empty table", () => {
+    const { container } = render(
+      <AnswerSection
+        message={{ tableData: { columns: [], rows: [] } }}
+        location={null}
+      />,
+    );
+    expect(container).toBeEmptyDOMElement();
+  });
 });

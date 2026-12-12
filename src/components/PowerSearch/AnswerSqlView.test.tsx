@@ -125,11 +125,20 @@ describe("AnswerSqlView", () => {
   });
 
   it("on a phone, closes the editor sheet and reopens it with the draft kept", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("max-width"),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
     const user = userEvent.setup();
     renderPanel(GRANTED);
     await user.click(screen.getByRole("button", { name: "Edit query" }));
+    expect(screen.getByRole("heading", { name: "Edit query" })).toHaveFocus();
     await user.type(screen.getByRole("textbox", { name: "SQL" }), " LIMIT 3");
     await user.click(screen.getByRole("button", { name: "Close editor" }));
+    expect(
+      screen.getByRole("button", { name: "Continue editing" }),
+    ).toHaveFocus();
     await user.click(screen.getByRole("button", { name: "Continue editing" }));
     expect(screen.getByRole("textbox", { name: "SQL" })).toHaveValue(
       "SELECT * FROM tmean LIMIT 3",
@@ -137,6 +146,10 @@ describe("AnswerSqlView", () => {
     expect(
       screen.queryByRole("button", { name: "Continue editing" }),
     ).toBeNull();
+    expect(
+      screen.getByRole("dialog", { name: "Edit query" }),
+    ).toBeInTheDocument();
+    vi.unstubAllGlobals();
   });
 
   it("keeps the edited SQL while access is checked again, with Run off", async () => {

@@ -2,7 +2,7 @@
 
 import { Button } from "@ui/Button";
 import { Check, Copy, Pencil } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { bindTables } from "@/lib/powerSearch/sqlBinding";
 import { type PowerSearchValue, usePowerSearch } from "./PowerSearchContext";
 import { ReadsFrom } from "./ReadsFrom";
@@ -17,6 +17,21 @@ interface AnswerSqlViewProps {
 }
 
 const COPIED_FOR_MS = 2000;
+const PHONE = "(max-width: 639.98px)";
+
+/** Below the `sm` breakpoint, where the editor opens as a sheet. */
+function useIsPhone() {
+  const [phone, setPhone] = useState(false);
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const query = window.matchMedia(PHONE);
+    const change = () => setPhone(query.matches);
+    change();
+    query.addEventListener("change", change);
+    return () => query.removeEventListener("change", change);
+  }, []);
+  return phone;
+}
 
 /** Which tables the SQL reads, from the tables of the selected datasets. */
 function AnswerReadsFrom({
@@ -48,6 +63,20 @@ export function AnswerSqlView({ sql }: AnswerSqlViewProps) {
   // On a phone the editor is a full-height sheet above the chat input;
   // closing it keeps the draft.
   const [sheetOpen, setSheetOpen] = useState(false);
+  const phone = useIsPhone();
+  const headingId = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const continueRow = useRef<HTMLDivElement>(null);
+  const wasOpen = useRef(false);
+
+  // On a phone, focus follows the sheet: into it on open, back on close.
+  useEffect(() => {
+    if (!phone || !editing) return;
+    if (sheetOpen) heading.current?.focus();
+    else if (wasOpen.current)
+      continueRow.current?.querySelector("button")?.focus();
+    wasOpen.current = sheetOpen;
+  }, [phone, editing, sheetOpen]);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -60,14 +89,30 @@ export function AnswerSqlView({ sql }: AnswerSqlViewProps) {
     return (
       <>
         <div
+          role={phone && sheetOpen ? "dialog" : undefined}
+          aria-modal={phone && sheetOpen ? true : undefined}
+          aria-labelledby={phone && sheetOpen ? headingId : undefined}
+          onKeyDown={(event) => {
+            // The editor's own Escape (closing the table list) comes first.
+            if (event.key === "Escape" && phone && !event.defaultPrevented) {
+              setSheetOpen(false);
+            }
+          }}
           className={
             sheetOpen
-              ? "max-sm:fixed max-sm:inset-0 max-sm:z-50 max-sm:overflow-y-auto max-sm:bg-white max-sm:px-4 max-sm:pt-4"
+              ? "max-sm:fixed max-sm:inset-0 max-sm:z-50 max-sm:flex max-sm:flex-col max-sm:overflow-y-auto max-sm:bg-white max-sm:px-4 max-sm:pt-4"
               : "max-sm:hidden"
           }
         >
           <div className="mb-3 flex items-center justify-between sm:hidden">
-            <h3 className="text-body-16-semibold text-slate-850">Edit query</h3>
+            <h3
+              id={headingId}
+              ref={heading}
+              tabIndex={-1}
+              className="text-body-16-semibold text-slate-850 outline-none"
+            >
+              Edit query
+            </h3>
             <Button
               type="button"
               variant="ghost"
@@ -86,7 +131,7 @@ export function AnswerSqlView({ sql }: AnswerSqlViewProps) {
           />
         </div>
         {sheetOpen ? null : (
-          <div className="sm:hidden">
+          <div ref={continueRow} className="sm:hidden">
             <Button
               type="button"
               variant="outline"
