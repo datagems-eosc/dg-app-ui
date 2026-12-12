@@ -38,9 +38,17 @@
     "prepare": "husky",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build",
+    "test:browser:power-user-sql": "node tests/browser/power-user-sql.mjs",
     "test:browser:onboarding": "node --test tests/browser/dataset-onboarding/boundaries.test.mjs && node tests/browser/dataset-onboarding.mjs"
   },
   "dependencies": {
+    "@codemirror/autocomplete": "6.20.4",
+    "@codemirror/commands": "6.11.1",
+    "@codemirror/lang-sql": "6.10.0",
+    "@codemirror/language": "6.13.1",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.43.15",
+    "@lezer/highlight": "1.2.5",
     "@next/font": "^14.2.15",
     "@uiw/react-md-editor": "4.1.1",
     "clsx": "^2.1.1",

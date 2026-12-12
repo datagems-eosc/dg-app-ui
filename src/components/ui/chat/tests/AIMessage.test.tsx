@@ -28,17 +28,8 @@ vi.mock("@ui/chat/TemperatureMap", () => ({
 }));
 
 vi.mock("@ui/chat/AIMessageContent", () => ({
-  AIMessageContent: ({
-    content,
-    tableData,
-  }: {
-    content: string;
-    tableData?: unknown;
-  }) => (
-    <div data-testid="ai-message-content">
-      {content}
-      {tableData ? <span data-testid="has-table-data">Has table</span> : null}
-    </div>
+  AIMessageContent: ({ content }: { content: string }) => (
+    <div data-testid="ai-message-content">{content}</div>
   ),
 }));
 
@@ -77,15 +68,21 @@ describe("AIMessage", () => {
     expect(screen.getByText("Custom message content")).toBeInTheDocument();
   });
 
-  it("should pass tableData to AIMessageContent when provided", () => {
+  it("shows a returned table in the answer data panel, not in the text", () => {
     const messageWithTable: Message = {
       ...defaultMessage,
       tableData: {
-        columns: [{ columnNumber: 1, name: "A" }],
+        columns: [
+          { columnNumber: 1, name: "city" },
+          { columnNumber: 2, name: "population" },
+        ],
         rows: [
           {
             rowNumber: 1,
-            cells: [{ column: "A", value: "1" }],
+            cells: [
+              { column: "city", value: "Athens" },
+              { column: "population", value: 643452 },
+            ],
           },
         ],
       },
@@ -93,7 +90,26 @@ describe("AIMessage", () => {
 
     render(<AIMessage message={messageWithTable} />);
 
-    expect(screen.getByTestId("has-table-data")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Table" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    // The narrow thousands space reads as a plain space after normalisation.
+    expect(screen.getByText("643 452")).toBeInTheDocument();
+  });
+
+  it("shows the query location map instead of the heat map when the SQL names one place", () => {
+    render(
+      <AIMessage
+        message={{
+          ...defaultMessage,
+          sqlQuery:
+            "SELECT 1 FROM t WHERE (ROUND(CAST(t.latitude AS DECIMAL), 1), ROUND(CAST(t.longitude AS DECIMAL), 1)) IN ((38.0, 23.7))",
+        }}
+      />,
+    );
+    expect(screen.queryByTestId("temperature-map")).toBeNull();
+    expect(screen.getByText("Query location")).toBeInTheDocument();
   });
 
   it("shows Sources in a row under the answer", () => {
