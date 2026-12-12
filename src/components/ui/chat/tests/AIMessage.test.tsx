@@ -28,17 +28,8 @@ vi.mock("@ui/chat/TemperatureMap", () => ({
 }));
 
 vi.mock("@ui/chat/AIMessageContent", () => ({
-  AIMessageContent: ({
-    content,
-    tableData,
-  }: {
-    content: string;
-    tableData?: unknown;
-  }) => (
-    <div data-testid="ai-message-content">
-      {content}
-      {tableData ? <span data-testid="has-table-data">Has table</span> : null}
-    </div>
+  AIMessageContent: ({ content }: { content: string }) => (
+    <div data-testid="ai-message-content">{content}</div>
   ),
 }));
 
@@ -99,7 +90,6 @@ describe("AIMessage", () => {
 
     render(<AIMessage message={messageWithTable} />);
 
-    expect(screen.queryByTestId("has-table-data")).toBeNull();
     expect(screen.getByRole("tab", { name: "Table" })).toHaveAttribute(
       "aria-selected",
       "true",

@@ -5,7 +5,12 @@ import { Check, Copy, Pencil } from "lucide-react";
 import { useEffect, useState } from "react";
 import { bindTables } from "@/lib/powerSearch/sqlBinding";
 import { type PowerSearchValue, usePowerSearch } from "./PowerSearchContext";
-import { SqlQueryRunner, useQueryableTables } from "./SqlQueryRunner";
+import { ReadsFrom } from "./ReadsFrom";
+import {
+  datasetLabels,
+  SqlQueryRunner,
+  useQueryableTables,
+} from "./SqlQueryRunner";
 
 interface AnswerSqlViewProps {
   sql: string;
@@ -14,7 +19,7 @@ interface AnswerSqlViewProps {
 const COPIED_FOR_MS = 2000;
 
 /** Which tables the SQL reads, from the tables of the selected datasets. */
-function ReadsFrom({
+function AnswerReadsFrom({
   sql,
   powerSearch,
 }: {
@@ -26,34 +31,10 @@ function ReadsFrom({
     powerSearch.datasetIds,
   );
   if (tablesState.status !== "read") return null;
-  const { rows } = bindTables(sql, tablesState.tables, {});
-  if (rows.length === 0) return null;
-  return (
-    <div className="flex flex-wrap items-center gap-2 text-body-14-regular text-gray-650">
-      Reads from
-      {rows.map((row) =>
-        row.table ? (
-          <span
-            key={row.id}
-            className="inline-flex h-7 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 text-descriptions-12-regular text-slate-850"
-          >
-            <code className="font-mono">{row.name}</code>·{" "}
-            {row.table.datasetName}
-          </span>
-        ) : (
-          <span
-            key={row.id}
-            className="inline-flex h-7 items-center gap-1.5 rounded-full border border-dashed border-amber-300 bg-amber-50 px-2.5 text-descriptions-12-regular text-amber-800"
-          >
-            <code className="font-mono">{row.name}</code>·{" "}
-            {row.status === "ambiguous"
-              ? "in several selected datasets"
-              : "not in your selected datasets"}
-          </span>
-        ),
-      )}
-    </div>
-  );
+  const { rows } = bindTables(sql, tablesState.tables, {}, [], {
+    catalogueComplete: tablesState.failedDatasetIds.length === 0,
+  });
+  return <ReadsFrom rows={rows} labels={datasetLabels(tablesState.tables)} />;
 }
 
 /**
@@ -64,6 +45,9 @@ function ReadsFrom({
 export function AnswerSqlView({ sql }: AnswerSqlViewProps) {
   const powerSearch = usePowerSearch();
   const [editing, setEditing] = useState(false);
+  // On a phone the editor is a full-height sheet above the chat input;
+  // closing it keeps the draft.
+  const [sheetOpen, setSheetOpen] = useState(false);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -74,13 +58,47 @@ export function AnswerSqlView({ sql }: AnswerSqlViewProps) {
 
   if (editing && powerSearch) {
     return (
-      <SqlQueryRunner
-        sql={sql}
-        datasetIds={powerSearch.datasetIds}
-        gateway={powerSearch.gateway}
-        access={powerSearch.access}
-        onRefused={powerSearch.recheck}
-      />
+      <>
+        <div
+          className={
+            sheetOpen
+              ? "max-sm:fixed max-sm:inset-0 max-sm:z-50 max-sm:overflow-y-auto max-sm:bg-white max-sm:px-4 max-sm:pt-4"
+              : "max-sm:hidden"
+          }
+        >
+          <div className="mb-3 flex items-center justify-between sm:hidden">
+            <h3 className="text-body-16-semibold text-slate-850">Edit query</h3>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setSheetOpen(false)}
+            >
+              Close editor
+            </Button>
+          </div>
+          <SqlQueryRunner
+            sql={sql}
+            datasetIds={powerSearch.datasetIds}
+            gateway={powerSearch.gateway}
+            access={powerSearch.access}
+            onRefused={powerSearch.recheck}
+          />
+        </div>
+        {sheetOpen ? null : (
+          <div className="sm:hidden">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setSheetOpen(true)}
+            >
+              <Pencil className="mr-2 h-4 w-4" aria-hidden="true" />
+              Continue editing
+            </Button>
+          </div>
+        )}
+      </>
     );
   }
 
@@ -102,7 +120,10 @@ export function AnswerSqlView({ sql }: AnswerSqlViewProps) {
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => setEditing(true)}
+            onClick={() => {
+              setEditing(true);
+              setSheetOpen(true);
+            }}
           >
             <Pencil className="mr-2 h-4 w-4" aria-hidden="true" />
             Edit query
@@ -126,8 +147,8 @@ export function AnswerSqlView({ sql }: AnswerSqlViewProps) {
       <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-lg border border-slate-200 bg-slate-75 px-3 py-2 font-mono text-sm/6 text-slate-850">
         {sql}
       </pre>
-      {powerSearch && <ReadsFrom sql={sql} powerSearch={powerSearch} />}
-      {(powerSearch === null || status === "denied") && (
+      {powerSearch && <AnswerReadsFrom sql={sql} powerSearch={powerSearch} />}
+      {status === "denied" && (
         <p className="text-descriptions-12-regular text-gray-650">
           Editing and running SQL needs power-search access on the datasets it
           reads.

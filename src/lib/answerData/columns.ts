@@ -47,7 +47,7 @@ export function isTimeColumnName(name: string): boolean {
 export function temperatureUnit(name: string): TemperatureUnit | null {
   const parts = tokens(name);
   if (!parts.some((token) => TEMPERATURE_TOKENS.has(token))) return null;
-  const unit = parts.find((token) => token in UNIT_TOKENS);
+  const unit = parts.find((token) => Object.hasOwn(UNIT_TOKENS, token));
   return unit === undefined ? null : UNIT_TOKENS[unit];
 }
 
@@ -56,7 +56,9 @@ export function columnLabel(name: string): string {
   const parts = tokens(name);
   if (parts.length === 0) return name;
   const unit = temperatureUnit(name);
-  const words = parts.filter((token) => !(token in UNIT_TOKENS)).join(" ");
+  const words = parts
+    .filter((token) => !Object.hasOwn(UNIT_TOKENS, token))
+    .join(" ");
   const label = words.charAt(0).toUpperCase() + words.slice(1);
   return unit ? `${label} (${unit})` : label;
 }

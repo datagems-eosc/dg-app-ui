@@ -33,6 +33,8 @@ interface AnswerDataPanelProps {
   sqlView?: ReactNode;
   /** Leading title, e.g. "Run result". */
   title?: string;
+  /** Replaces the row count in the header, e.g. "first 50 rows". */
+  rowsLabel?: string;
   /** Extra header detail after the row count, e.g. the run time. */
   detail?: string;
   onDownloadCsv: () => void;
@@ -66,6 +68,7 @@ export function AnswerDataPanel({
   data,
   sqlView,
   title,
+  rowsLabel,
   detail,
   onDownloadCsv,
   onDownloadChart,
@@ -87,6 +90,15 @@ export function AnswerDataPanel({
   const [colors, setColors] = useState(() =>
     assignColors(defaultDrawn(data), {}),
   );
+  // New data (another answer, or a table arriving) starts from its defaults.
+  const columnsKey = data?.numericColumns.join("\n") ?? "";
+  const [drawnFor, setDrawnFor] = useState(columnsKey);
+  if (drawnFor !== columnsKey) {
+    const next = defaultDrawn(data);
+    setDrawnFor(columnsKey);
+    setDrawn(next);
+    setColors(assignColors(next, {}));
+  }
   const svgRef = useRef<SVGSVGElement>(null);
   const tabs = useRef<Array<HTMLButtonElement | null>>([]);
   const panelId = useId();
@@ -96,7 +108,7 @@ export function AnswerDataPanel({
   const heading = data
     ? [
         title,
-        `${rowCount} ${rowCount === 1 ? "row" : "rows"}`,
+        rowsLabel ?? `${rowCount} ${rowCount === 1 ? "row" : "rows"}`,
         detail,
         range,
       ].filter(Boolean)

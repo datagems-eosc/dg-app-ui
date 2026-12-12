@@ -22,12 +22,13 @@ export function assignColors(
   drawn: readonly string[],
   previous: Readonly<Record<string, string>>,
 ): Record<string, string> {
-  const colors: Record<string, string> = {};
+  // No prototype: a column named "constructor" is a column, not a built-in.
+  const colors: Record<string, string> = Object.create(null);
   for (const name of drawn) {
-    if (previous[name]) colors[name] = previous[name];
+    if (Object.hasOwn(previous, name)) colors[name] = previous[name];
   }
   for (const name of drawn) {
-    if (colors[name]) continue;
+    if (Object.hasOwn(colors, name)) continue;
     const used = new Set(Object.values(colors));
     colors[name] =
       SERIES_COLORS.find((color) => !used.has(color)) ?? SERIES_COLORS[0];

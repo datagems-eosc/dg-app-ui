@@ -344,6 +344,9 @@ describe("findLimitIssues", () => {
     "WITH x AS (SELECT ';' FROM t) SELECT b FROM x;",
     "WITH RECURSIVE x (n) AS (SELECT 1 FROM t) SELECT n FROM x",
     "(SELECT a FROM t) UNION ALL (SELECT a FROM u)",
+    "SELECT CAST(t.time AS TIMESTAMP WITH TIME ZONE) AS ts FROM t",
+    "SELECT x.n FROM unnest(ARRAY[1, 2]) WITH ORDINALITY AS x(v, n)",
+    "SELECT t.copy, t.call FROM t",
   ])("accepts %j without a warning", (sql) => {
     expect(findLimitIssues(sql)).toEqual({ blocked: false, warnings: [] });
   });
@@ -411,6 +414,10 @@ describe("closeTableMatch", () => {
     expect(closeTableMatch("meteo_tmn", [table("e", "meteo_tmin")])?.name).toBe(
       "meteo_tmin",
     );
+  });
+
+  it("offers the table a quoted name differs from only in case", () => {
+    expect(closeTableMatch('"Tmean"', [TMEAN, TMIN])).toBe(TMEAN);
   });
 
   it("offers nothing for a distant or ambiguous name", () => {

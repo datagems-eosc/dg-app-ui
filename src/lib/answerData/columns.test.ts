@@ -55,3 +55,10 @@ describe("columnLabel", () => {
     expect(columnLabel("__")).toBe("__");
   });
 });
+
+describe("names that match built-in object properties", () => {
+  it("treats constructor as an ordinary word", () => {
+    expect(columnLabel("constructor")).toBe("Constructor");
+    expect(temperatureUnit("temp_constructor")).toBeNull();
+  });
+});

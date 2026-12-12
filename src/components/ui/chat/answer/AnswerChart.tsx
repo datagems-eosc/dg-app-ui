@@ -5,7 +5,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type Ref,
-  useEffect,
+  useCallback,
   useMemo,
   useRef,
   useState,
@@ -42,24 +42,26 @@ const NARROW_WIDTH = 480;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NARROW_SPACE = " ";
 
+/** The element's width; follows the element even when it is replaced. */
 function useWidth() {
-  const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(DEFAULT_WIDTH);
-  useEffect(() => {
-    const element = ref.current;
+  const observer = useRef<ResizeObserver | null>(null);
+  const ref = useCallback((element: HTMLDivElement | null) => {
+    observer.current?.disconnect();
+    observer.current = null;
     if (!element || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(([entry]) => {
+    observer.current = new ResizeObserver(([entry]) => {
       if (entry.contentRect.width > 0) setWidth(entry.contentRect.width);
     });
-    observer.observe(element);
-    return () => observer.disconnect();
+    observer.current.observe(element);
   }, []);
   return { ref, width };
 }
 
-/** Ticks on a 1/2/5 × 10ⁿ step, at most six of them. */
+/** Ticks on a 1/2/5 × 10ⁿ step, at most six of them; a flat line gets ±1. */
 export function niceTicks(min: number, max: number): number[] {
-  const span = Math.max(max - min, Number.EPSILON);
+  if (!(max > min)) return niceTicks(min - 1, max + 1);
+  const span = max - min;
   const magnitude = 10 ** Math.floor(Math.log10(span / 5));
   const step =
     [1, 2, 5, 10].map((f) => f * magnitude).find((s) => span / s <= 5) ??
@@ -67,10 +69,22 @@ export function niceTicks(min: number, max: number): number[] {
   const low = Math.floor(min / step) * step;
   const high = Math.ceil(max / step) * step;
   const ticks: number[] = [];
-  for (let tick = low; tick <= high + step / 2; tick += step) {
-    ticks.push(Number(tick.toPrecision(12)));
+  for (let index = 0; low + index * step <= high + step / 2; index += 1) {
+    ticks.push(Number((low + index * step).toPrecision(12)));
   }
-  return ticks.length > 1 ? ticks : [low, low + step];
+  return ticks;
+}
+
+const MONTH_LABEL_SPACE = 40;
+const MONTH_STEPS = [1, 2, 3, 6, 12];
+
+/** Every how many months a label fits at this width (1, 2, 3, 6 or 12; more for decades). */
+export function monthTickStep(months: number, width: number): number {
+  const fit = Math.max(1, Math.floor(width / MONTH_LABEL_SPACE));
+  const needed = Math.ceil(months / fit);
+  return (
+    MONTH_STEPS.find((step) => step >= needed) ?? 12 * Math.ceil(needed / 12)
+  );
 }
 
 /** The unit every drawn column shares, or null when they differ or have none. */
@@ -111,16 +125,21 @@ function tickMode(points: ChartPoint[]): TickMode {
 function timeTicks(
   points: ChartPoint[],
   mode: TickMode,
-  narrow: boolean,
+  width: number,
 ): ChartPoint[] {
+  const narrow = width < NARROW_WIDTH;
   if (mode === "month") {
-    // Long daily series: one label per month (every third on narrow widths).
-    return points.filter((point) => {
+    // Long series: the first point of each month, thinned to fit the width.
+    const monthOf = (point: ChartPoint) => {
       const date = new Date(point.time.epochMs);
-      return (
-        date.getUTCDate() === 1 && date.getUTCMonth() % (narrow ? 3 : 1) === 0
-      );
-    });
+      return date.getUTCFullYear() * 12 + date.getUTCMonth();
+    };
+    const starts = points.filter(
+      (point, index) =>
+        index === 0 || monthOf(point) !== monthOf(points[index - 1]),
+    );
+    const step = monthTickStep(starts.length, width);
+    return starts.filter((point) => monthOf(point) % step === 0);
   }
   const count = Math.min(points.length, narrow ? 4 : 5);
   return Array.from(
@@ -209,7 +228,7 @@ export function AnswerChart({ data, drawn, colors, svgRef }: AnswerChartProps) {
     (1 - (value - yMin) / (yMax - yMin || 1)) * (baseline - PADDING.top);
 
   const mode = tickMode(points);
-  const xTicks = timeTicks(points, mode, narrow);
+  const xTicks = timeTicks(points, mode, width);
   const activePoint = active === null ? null : points[active];
   const range = data.dateRange ? formatDateRange(data.dateRange, " to ") : "";
   const gaps = points.filter((point) =>

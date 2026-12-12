@@ -32,6 +32,17 @@ function field(value: unknown): string {
   return textField(JSON.stringify(value));
 }
 
+/** Column names made unique: a repeated "tmean" becomes "tmean_2". */
+export function uniqueColumnNames(names: readonly string[]): string[] {
+  const seen = new Set<string>();
+  return names.map((name) => {
+    let unique = name;
+    for (let n = 2; seen.has(unique); n += 1) unique = `${name}_${n}`;
+    seen.add(unique);
+    return unique;
+  });
+}
+
 export function tableToCsv(tableData: TableData): string {
   const columns = [...tableData.columns]
     .sort((a, b) => a.columnNumber - b.columnNumber)

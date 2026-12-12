@@ -57,7 +57,11 @@ export interface InterpretOptions {
 }
 
 const MIN_CHART_POINTS = 2;
-const NUMBER_TEXT = /^-?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/;
+/**
+ * A number written as text: no leading zeros (codes such as "00123" stay
+ * text) and at most 15 digits before the point (longer IDs stay text).
+ */
+const NUMBER_TEXT = /^-?(0|[1-9]\d{0,14})(\.\d+)?([eE][-+]?\d+)?$/;
 
 /** Cells by column name; a missing cell has no key. */
 export function cellsByColumn(
@@ -76,7 +80,11 @@ export function cellsByColumn(
 const isMissing = (value: unknown) =>
   value === undefined || value === null || value === "";
 
-function numberOf(value: unknown, numericStrings: boolean): number | null {
+/** A finite number, or a number written as text when `numericStrings` is on. */
+export function numberOf(
+  value: unknown,
+  numericStrings: boolean,
+): number | null {
   if (typeof value === "number") return Number.isFinite(value) ? value : null;
   if (
     numericStrings &&
@@ -120,7 +128,8 @@ export function interpretAnswerData(
     return null;
   }
   // Every answer with a table passes through here, so anything malformed
-  // falls back to the plain table instead of breaking the message.
+  // gives null (the answer says its table couldn't be shown) instead of
+  // breaking the message.
   if (
     tableData.columns.length === 0 ||
     !tableData.columns.every(

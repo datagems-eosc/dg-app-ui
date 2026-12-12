@@ -4,7 +4,7 @@
  * parts are read in UTC, so output never depends on the viewer's locale or
  * time zone.
  */
-import type { AnswerColumn, AnswerData } from "./interpret";
+import { type AnswerColumn, type AnswerData, numberOf } from "./interpret";
 import { parseTimeValue, type TimeValue } from "./timeValue";
 
 const MONTHS = [
@@ -121,16 +121,9 @@ export function notPlottedNote(notPlotted: {
   return `Not plotted: ${list}.`;
 }
 
-const NUMBER_TEXT = /^-?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/;
 const NARROW_SPACE = " ";
 
-function asNumber(value: unknown): number | null {
-  if (typeof value === "number") return Number.isFinite(value) ? value : null;
-  if (typeof value === "string" && NUMBER_TEXT.test(value.trim())) {
-    return Number(value.trim());
-  }
-  return null;
-}
+const asNumber = (value: unknown) => numberOf(value, true);
 
 function groupThousands(value: number): string {
   const sign = value < 0 ? "-" : "";

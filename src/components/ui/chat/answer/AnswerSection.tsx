@@ -2,6 +2,7 @@
 
 import { useMemo } from "react";
 import { AnswerSqlView } from "@/components/PowerSearch/AnswerSqlView";
+import { InlineNotice } from "@/components/ui/Notice";
 import { interpretAnswerData } from "@/lib/answerData/interpret";
 import type { QueryLocation } from "@/lib/answerData/queryLocation";
 import type { Message } from "@/types/chat";
@@ -26,10 +27,17 @@ export function AnswerSection({ message, location }: AnswerSectionProps) {
   const sqlView = message.sqlQuery ? (
     <AnswerSqlView sql={message.sqlQuery} />
   ) : undefined;
-  if (!data && !sqlView && !location) return null;
+  const unreadable = message.tableData !== undefined && data === null;
+  if (!data && !sqlView && !location && !unreadable) return null;
 
   return (
     <div className="flex flex-col gap-4">
+      {unreadable && (
+        <InlineNotice
+          tone="neutral"
+          title="The answer's table couldn't be shown."
+        />
+      )}
       {(data || sqlView) && (
         <AnswerDataPanel
           data={data}

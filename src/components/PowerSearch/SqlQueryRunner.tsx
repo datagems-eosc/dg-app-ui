@@ -12,6 +12,7 @@ import { Select } from "@/components/ui/Select";
 import { SqlEditor } from "@/components/ui/SqlEditor";
 import { WorkingStatus } from "@/components/ui/WorkingStatus";
 import { APP_ROUTES } from "@/config/appUrls";
+import { uniqueColumnNames } from "@/lib/answerData/csv";
 import { interpretAnswerData } from "@/lib/answerData/interpret";
 import { saveOriginalFile } from "@/lib/fileDownload";
 import { withReference } from "@/lib/gatewayError";
@@ -29,6 +30,7 @@ import {
 } from "@/lib/powerSearch/sqlBinding";
 import type { QueryableTable } from "@/lib/powerSearch/tables";
 import type { TableData } from "@/types/chat";
+import { ReadsFrom } from "./ReadsFrom";
 import type { PowerSearchAccess } from "./usePowerSearchAccess";
 
 const PREVIEW_ROWS = 50;
@@ -131,7 +133,7 @@ type Run =
       signature: string;
       id: string;
       /** Seconds from Run to the returned run. */
-      seconds?: number;
+      seconds: number;
       preview: "loading" | "failed" | Preview;
     };
 
@@ -146,24 +148,32 @@ const toPreview = (table: CsvTable): Preview => ({
   cut: table.rows.length > PREVIEW_ROWS,
 });
 
-const toTableData = (table: CsvTable): TableData => ({
-  columns: table.columns.map((name, index) => ({
-    columnNumber: index + 1,
-    name,
-  })),
-  rows: table.rows.map((row, rowIndex) => ({
-    rowNumber: rowIndex + 1,
-    cells: table.columns.map((column, index) => ({
-      column,
-      value: row[index] ?? "",
+const toTableData = (table: CsvTable): TableData => {
+  // Cells are keyed by column name, so a repeated name ("tmean" from two
+  // joined tables) gets a suffix instead of hiding the first column.
+  const names = uniqueColumnNames(table.columns);
+  return {
+    columns: names.map((name, index) => ({ columnNumber: index + 1, name })),
+    rows: table.rows.map((row, rowIndex) => ({
+      rowNumber: rowIndex + 1,
+      cells: names.map((column, index) => ({
+        column,
+        value: row[index] ?? "",
+      })),
     })),
-  })),
-});
+  };
+};
 
-const rowCount = (preview: Preview) =>
-  preview.cut
-    ? `First ${PREVIEW_ROWS} rows`
-    : `${preview.table.rows.length} ${preview.table.rows.length === 1 ? "row" : "rows"}`;
+const rowsLabel = (count: number) => `${count} ${count === 1 ? "row" : "rows"}`;
+
+/** What still keeps Run off when no blocker applies: a table to bind. */
+function unboundReason(rows: readonly BindingRow[]): string | null {
+  const missing = rows.find((row) => row.status === "unmatched");
+  if (missing) return `To run, add the dataset that holds ${missing.name}.`;
+  const open = rows.filter((row) => row.table === null);
+  if (open.length === 0) return null;
+  return `To run, choose a table for ${open.map((row) => row.name).join(", ")}.`;
+}
 
 /**
  * How a dataset is named in lists: its name, plus a short ID when another
@@ -311,43 +321,6 @@ function TableRow({
   );
 }
 
-/** One quiet line when every table is bound: table · dataset, and Change. */
-function ReadsFromLine({
-  rows,
-  labels,
-  onChange,
-}: {
-  rows: BindingRow[];
-  labels: ReadonlyMap<string, string>;
-  onChange: () => void;
-}) {
-  return (
-    <div className="flex flex-wrap items-center gap-2 text-body-14-regular text-gray-650">
-      Reads from
-      {rows.map((row) =>
-        row.table ? (
-          <span
-            key={row.id}
-            className="inline-flex h-7 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 text-descriptions-12-regular text-slate-850"
-          >
-            <code className="font-mono">{row.table.name}</code>·{" "}
-            {labels.get(row.table.datasetId) ?? row.table.datasetName}
-          </span>
-        ) : null,
-      )}
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        className="shadow-none"
-        onClick={onChange}
-      >
-        Change
-      </Button>
-    </div>
-  );
-}
-
 function RunResult({
   run,
   outdated,
@@ -448,22 +421,17 @@ function RunResult({
         const data = interpretAnswerData(toTableData(run.preview.table), {
           numericStrings: true,
         });
-        announcement = run.preview.cut
-          ? `Query ran: first ${PREVIEW_ROWS} rows shown.`
-          : `Query ran: ${rowCount(run.preview)}.`;
+        const shown = run.preview.cut
+          ? `first ${PREVIEW_ROWS} rows`
+          : rowsLabel(run.preview.table.rows.length);
+        announcement = `Query ran: ${shown}.`;
         content = data ? (
           <div className="space-y-2">
             <AnswerDataPanel
               data={data}
               title="Run result"
-              detail={[
-                run.preview.cut ? `first ${PREVIEW_ROWS} shown` : null,
-                run.seconds === undefined
-                  ? null
-                  : `${run.seconds.toFixed(1)} s`,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
+              rowsLabel={shown}
+              detail={`${run.seconds.toFixed(1)} s`}
               onDownloadCsv={onDownload}
               onDownloadChart={(chart) =>
                 downloadChartImage(chart, data.dateRange)
@@ -481,8 +449,22 @@ function RunResult({
       break;
   }
 
+  // A shown result carries its title and note in the answer panel.
+  const inPanel =
+    run.status === "ran" &&
+    typeof run.preview === "object" &&
+    run.preview.table.rows.length > 0;
+
   return (
     <div className="space-y-3">
+      {inPanel ? null : (
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+          <h4 className="text-body-14-semibold text-slate-850">Run result</h4>
+          <p className="text-descriptions-12-regular text-gray-650">
+            Not saved to the conversation
+          </p>
+        </div>
+      )}
       <p role="status" className="sr-only">
         {announcement}
       </p>
@@ -667,18 +649,15 @@ export function SqlQueryRunner({
   };
 
   const noDatasets = datasetIds.length === 0;
-  // A shown result carries its own title and note in the answer panel.
-  const resultInPanel =
-    run.status === "ran" &&
-    typeof run.preview === "object" &&
-    run.preview.table.rows.length > 0;
   const allBound =
     binding.rows.length > 0 &&
     binding.rows.every((row) => row.table !== null && !row.selectedInEditor);
   const blockedReason =
-    tablesState.status === "read" && !noDatasets && binding.blocker
-      ? BINDING_BLOCKER_TEXT[binding.blocker]
-      : null;
+    tablesState.status !== "read" || noDatasets
+      ? null
+      : binding.blocker
+        ? BINDING_BLOCKER_TEXT[binding.blocker]
+        : unboundReason(binding.rows);
 
   if (access.status === "denied") {
     const lost = ACCESS_LOST[access.reason];
@@ -821,7 +800,7 @@ export function SqlQueryRunner({
               </p>
             )}
             {allBound && !showTables ? (
-              <ReadsFromLine
+              <ReadsFrom
                 rows={binding.rows}
                 labels={labels}
                 onChange={() => setShowTables(true)}
@@ -843,7 +822,8 @@ export function SqlQueryRunner({
         )}
       </section>
 
-      <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-end">
+      {/* On a phone (editor sheet) the Run bar stays at the bottom. */}
+      <div className="flex flex-col-reverse gap-3 max-sm:sticky max-sm:bottom-0 max-sm:z-10 max-sm:-mx-4 max-sm:border-t max-sm:border-slate-200 max-sm:bg-white max-sm:px-4 max-sm:py-3 sm:flex-row sm:items-center sm:justify-end">
         {access.status === "checking" ? (
           <div className="sm:mr-auto">
             <InlineNotice tone="neutral" active title="Checking your access…" />
@@ -872,21 +852,6 @@ export function SqlQueryRunner({
           aria-label="Run result"
           className="space-y-3 border-t border-slate-200 pt-4"
         >
-          {resultInPanel ? null : (
-            <>
-              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                <h4
-                  id={`${resultId}-title`}
-                  className="text-body-14-semibold text-slate-850"
-                >
-                  Run result
-                </h4>
-                <p className="text-descriptions-12-regular text-gray-650">
-                  Not saved to the conversation
-                </p>
-              </div>
-            </>
-          )}
           <RunResult
             run={run}
             outdated={run.status !== "running" && run.signature !== signature}

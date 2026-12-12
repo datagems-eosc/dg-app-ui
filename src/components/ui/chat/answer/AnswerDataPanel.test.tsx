@@ -106,6 +106,36 @@ describe("AnswerDataPanel", () => {
     expect(screen.getByText("40°")).toBeInTheDocument();
   });
 
+  it("draws the new columns when the data changes", async () => {
+    const user = userEvent.setup();
+    const props = { onDownloadCsv: vi.fn(), onDownloadChart: vi.fn() };
+    const first = interpretAnswerData(
+      table(
+        ["date", "a"],
+        [
+          [day(1), 1],
+          [day(2), 2],
+        ],
+      ),
+    );
+    const next = interpretAnswerData(
+      table(
+        ["date", "b"],
+        [
+          [day(1), 3],
+          [day(2), 4],
+        ],
+      ),
+    );
+    const view = render(<AnswerDataPanel data={first} {...props} />);
+    await user.click(screen.getByRole("tab", { name: "Chart" }));
+    view.rerender(<AnswerDataPanel data={next} {...props} />);
+    const lines = document.querySelectorAll("[data-series]");
+    expect([...lines].map((line) => line.getAttribute("data-series"))).toEqual([
+      "b",
+    ]);
+  });
+
   it("starts with only the first column when the units differ, on a plain axis", async () => {
     const user = userEvent.setup();
     renderPanel(

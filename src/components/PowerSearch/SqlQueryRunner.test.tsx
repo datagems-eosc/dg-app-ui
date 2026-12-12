@@ -255,6 +255,9 @@ describe("SqlQueryRunner", () => {
       within(row).getByText("Isn't in your selected datasets."),
     ).toBeInTheDocument();
     expect(runButton()).toBeDisabled();
+    expect(
+      screen.getByText("To run, add the dataset that holds rainfall."),
+    ).toBeVisible();
 
     const editor = screen.getByRole("textbox", { name: "SQL" });
     await user.clear(editor);
@@ -265,6 +268,32 @@ describe("SqlQueryRunner", () => {
       `No table in the SQL yet. ${hint}`,
     );
     expect(runButton()).toBeDisabled();
+  });
+
+  it("names the table still to choose next to Run", async () => {
+    renderRunner("SELECT * FROM stations", ["meteo", "hydro"]);
+    await screen.findByRole("group", { name: "Table stations" });
+    expect(
+      screen.getByText("To run, choose a table for stations."),
+    ).toBeVisible();
+  });
+
+  it("keeps both columns of a result with a repeated column name", async () => {
+    const gateway = fakeGateway({
+      preview: {
+        kind: "read",
+        table: {
+          columns: ["day", "tmean", "tmean"],
+          rows: [["1991-01-01", "4.2", "7.5"]],
+        },
+      },
+    });
+    const { user } = renderRunner("SELECT * FROM tmean", ["era5"], gateway);
+    await tablesBound();
+    await user.click(runButton());
+    const result = await screen.findByRole("region", { name: "Run result" });
+    expect(await within(result).findByText("4.2")).toBeVisible();
+    expect(within(result).getByText("7.5")).toBeVisible();
   });
 
   it("requires a deliberate choice from the readable tables when another dataset's list is unreadable", async () => {
@@ -418,7 +447,7 @@ describe("SqlQueryRunner", () => {
         const result = await runWith(previewOf(5000, headerCounted));
         expect(
           await within(result).findByTestId("answer-panel-title"),
-        ).toHaveTextContent("Run result · 50 rows · first 50 shown");
+        ).toHaveTextContent(/^Run result · first 50 rows ·/);
         expect(within(result).getByText("row-50")).toBeInTheDocument();
         expect(within(result).queryByText("row-51")).toBeNull();
       },
@@ -504,12 +533,22 @@ describe("SqlQueryRunner", () => {
 
   it("tells same-named datasets apart by a short ID", async () => {
     TABLES.era5b = [table("era5b-0000-1111", "Era5land", "tmean")];
-    renderRunner("SELECT t.x FROM tmean t", ["era5", "era5b"]);
-    const row = await screen.findByRole("group", { name: "Table tmean" });
-    expect(
-      within(row).getByText("In 2 selected datasets. Choose one."),
-    ).toBeVisible();
-    delete TABLES.era5b;
+    try {
+      const { user } = renderRunner("SELECT t.x FROM tmean t", [
+        "era5",
+        "era5b",
+      ]);
+      const row = await screen.findByRole("group", { name: "Table tmean" });
+      expect(
+        within(row).getByText("In 2 selected datasets. Choose one."),
+      ).toBeVisible();
+      await user.click(
+        within(row).getByRole("button", { name: "Choose a table" }),
+      );
+      expect(screen.getByText("Era5land · era5b-00")).toBeVisible();
+    } finally {
+      delete TABLES.era5b;
+    }
   });
 
   it("offers Change to reopen the table choices once every table is bound", async () => {

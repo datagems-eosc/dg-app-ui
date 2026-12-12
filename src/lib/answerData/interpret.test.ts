@@ -205,3 +205,24 @@ describe("interpretAnswerData", () => {
     expect(data?.canChart).toBe(false);
   });
 });
+
+describe("text that only looks like a number", () => {
+  it("keeps codes with leading zeros and long digit strings as text", () => {
+    const data = interpretAnswerData(
+      table(
+        ["date", "station_code", "id", "value"],
+        [
+          ["2020-07-01", "00123", "12345678901234567890", "1.5"],
+          ["2020-07-02", "00456", "12345678901234567891", "2"],
+        ],
+      ),
+      { numericStrings: true },
+    );
+    expect(data?.columns.map((c) => c.kind)).toEqual([
+      "time",
+      "text",
+      "text",
+      "number",
+    ]);
+  });
+});

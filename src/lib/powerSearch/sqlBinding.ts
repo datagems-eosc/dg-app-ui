@@ -475,8 +475,6 @@ const MODIFYING = new Set([
   "create",
   "grant",
   "revoke",
-  "copy",
-  "call",
 ]);
 
 /** Index just past the bracket group that opens at `start`, or -1. */
@@ -544,7 +542,8 @@ export function findLimitIssues(sql: string): {
     const before = tokens[index - 1];
     if (
       isWord(token, "into") ||
-      (isWord(token, "with") && index > 0) ||
+      // A nested WITH clause; "WITH TIME ZONE" and "WITH ORDINALITY" are fine.
+      (isWord(token, "with") && isPunctuation(before, "(")) ||
       (token.kind === "word" && MODIFYING.has(token.value.toLowerCase())) ||
       (isPunctuation(token, ";") && index < tokens.length - 1)
     ) {
@@ -616,7 +615,8 @@ export function closeTableMatch(
       tie = true;
     }
   }
-  return bestDistance > 0 && bestDistance <= limit && !tie ? best : undefined;
+  // Distance 0 is a quoted name that differs only in case.
+  return bestDistance <= limit && !tie ? best : undefined;
 }
 
 function isPunctuation(token: Token | undefined, value: string): boolean {

@@ -73,7 +73,6 @@ describe("AnswerSqlView", () => {
     });
     renderPanel(null);
     expect(screen.getByText("SELECT * FROM tmean")).toBeVisible();
-    expect(screen.getByText(HINT)).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Copy SQL" }));
     expect(writeText).toHaveBeenCalledWith("SELECT * FROM tmean");
     expect(await screen.findByRole("button", { name: "Copied" })).toBeVisible();
@@ -82,7 +81,8 @@ describe("AnswerSqlView", () => {
   it.each([
     { access: { status: "denied", reason: "not-granted" }, hint: true },
     { access: CHECKING, hint: false },
-    { access: null, hint: true },
+    // Editing switched off for everyone: no access to explain.
+    { access: null, hint: false },
   ] satisfies Array<{ access: PowerSearchAccess | null; hint: boolean }>)(
     "offers no editing without a grant: %j",
     ({ access, hint }) => {
@@ -91,6 +91,13 @@ describe("AnswerSqlView", () => {
       expect(screen.queryByText(HINT) !== null).toBe(hint);
     },
   );
+
+  it("says a table's dataset didn't load instead of calling it missing", async () => {
+    gateway.readTables.mockResolvedValueOnce({ kind: "failed" } as never);
+    renderPanel(GRANTED);
+    expect(await screen.findByText(/tables didn’t load/)).toBeVisible();
+    expect(screen.queryByText(/not in your selected datasets/)).toBeNull();
+  });
 
   it("opens the editor with Edit query, runs, and shows the result in the answer panel", async () => {
     gateway.readTables.mockClear();
@@ -115,6 +122,21 @@ describe("AnswerSqlView", () => {
     expect(
       within(result).getByRole("button", { name: "Download CSV" }),
     ).toBeVisible();
+  });
+
+  it("on a phone, closes the editor sheet and reopens it with the draft kept", async () => {
+    const user = userEvent.setup();
+    renderPanel(GRANTED);
+    await user.click(screen.getByRole("button", { name: "Edit query" }));
+    await user.type(screen.getByRole("textbox", { name: "SQL" }), " LIMIT 3");
+    await user.click(screen.getByRole("button", { name: "Close editor" }));
+    await user.click(screen.getByRole("button", { name: "Continue editing" }));
+    expect(screen.getByRole("textbox", { name: "SQL" })).toHaveValue(
+      "SELECT * FROM tmean LIMIT 3",
+    );
+    expect(
+      screen.queryByRole("button", { name: "Continue editing" }),
+    ).toBeNull();
   });
 
   it("keeps the edited SQL while access is checked again, with Run off", async () => {
