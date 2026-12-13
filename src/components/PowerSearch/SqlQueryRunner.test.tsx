@@ -446,25 +446,30 @@ describe("SqlQueryRunner", () => {
       ).toBeInTheDocument();
     });
 
-    it("shows a complete result for 50 rows", async () => {
-      const result = await runWith(previewOf(50, true));
+    it("shows a complete result for 500 rows", async () => {
+      const result = await runWith(previewOf(500, true));
       expect(
         await within(result).findByTestId("answer-panel-title"),
-      ).toHaveTextContent(/^Run result · 50 rows/);
+      ).toHaveTextContent(/^Run result · 500 rows/);
       expect(
         within(result).getByTestId("answer-panel-title"),
-      ).not.toHaveTextContent("first 50 shown");
+      ).not.toHaveTextContent("first 500");
     });
 
     it.each([true, false])(
-      "shows only the first 50 of a larger result (header counted: %s)",
+      "shows only the first 500 of a larger result (header counted: %s)",
       async (headerCounted) => {
         const result = await runWith(previewOf(5000, headerCounted));
         expect(
           await within(result).findByTestId("answer-panel-title"),
-        ).toHaveTextContent(/^Run result · first 50 rows ·/);
-        expect(within(result).getByText("row-50")).toBeInTheDocument();
-        expect(within(result).queryByText("row-51")).toBeNull();
+        ).toHaveTextContent(/^Run result · first 500 rows ·/);
+        expect(within(result).getByText("row-500")).toBeInTheDocument();
+        expect(within(result).queryByText("row-501")).toBeNull();
+        expect(
+          within(result).getByText(
+            "Not saved to the conversation. Download CSV gets the full result; the table and chart show the first 500 rows.",
+          ),
+        ).toBeInTheDocument();
       },
     );
   });

@@ -14,7 +14,13 @@ import {
   loopbackOrigin,
   startServer,
 } from "./dataset-permissions/harness.mjs";
-import { ADIGE, ARPAV, ERA5, FILES } from "./power-user-sql/fixtures.mjs";
+import {
+  ADIGE,
+  ARPAV,
+  ERA5,
+  FILES,
+  GENERATED_SQL,
+} from "./power-user-sql/fixtures.mjs";
 import {
   CHAT_PATH,
   createWorld,
@@ -134,8 +140,16 @@ try {
           (element) => document.activeElement === element,
         )),
     );
+    // More rows than the preview shows, so the download must hold the rest.
+    await sqlEditor.fill(GENERATED_SQL.replace("LIMIT 100", "LIMIT 600"));
     await sqlEditor.press("ControlOrMeta+Enter");
     await result(page).getByRole("table").waitFor();
+    check(
+      "the run result shows the first 500 rows",
+      /first 500 rows/.test(
+        await result(page).getByTestId("answer-panel-title").innerText(),
+      ),
+    );
 
     const [download] = await Promise.all([
       page.waitForEvent("download"),
@@ -149,7 +163,7 @@ try {
       "the CSV download includes data beyond the preview",
       /^query-result-.+\.csv$/.test(filename) &&
         header === "date,lat,lon,t2m_mean,t2m_min" &&
-        rows.length > 50,
+        rows.length === 600,
       `${filename}: ${rows.length} data rows`,
     );
 

@@ -42,7 +42,7 @@ import type { PowerSearchAccess } from "./usePowerSearchAccess";
 const NO_TABLES: QueryableTable[] = [];
 const NO_USES: readonly ColumnUse[] = [];
 
-const PREVIEW_ROWS = 50;
+const PREVIEW_ROWS = 500;
 /**
  * The Gateway does not say whether the header counts as a preview line nor
  * how many rows the result has. Two extra lines tell a result of exactly
@@ -264,7 +264,7 @@ function RunResult({
             />
             <p className="text-descriptions-12-regular text-gray-650">
               Not saved to the conversation. Download CSV gets the full result;
-              the table shows the first {PREVIEW_ROWS} rows.
+              the table and chart show the first {PREVIEW_ROWS} rows.
             </p>
           </div>
         ) : (

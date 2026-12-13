@@ -34,7 +34,7 @@ interface AnswerDataPanelProps {
   sqlView?: ReactNode;
   /** Leading title, e.g. "Run result". */
   title?: string;
-  /** Replaces the row count in the header, e.g. "first 50 rows". */
+  /** Replaces the row count in the header, e.g. "first 500 rows". */
   rowsLabel?: string;
   /** Extra header detail after the row count, e.g. the run time. */
   detail?: string;
