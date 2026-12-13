@@ -152,7 +152,11 @@ async function answerGateway(route, world, local) {
         ...datasetSummary(found),
         ...(search.includes("permissions")
           ? {
-              permissions: ["browsedataset", "powersearchdataset"],
+              permissions: [
+                "browsedataset",
+                "searchdataset",
+                "powersearchdataset",
+              ],
             }
           : {}),
       }),
@@ -162,9 +166,18 @@ async function answerGateway(route, world, local) {
   if (method === "POST" && pathname === "/dataset/query") {
     const filter = JSON.parse(request.postData() ?? "{}");
     const ids = Array.isArray(filter.ids) ? filter.ids : null;
+    // The Chat selection keeps only datasets the caller can search.
+    const withPermissions = JSON.stringify(filter.project ?? {}).includes(
+      "permissions",
+    );
     const items = DATASETS.filter(
       (item) => ids === null || ids.includes(item.id),
-    ).map(datasetSummary);
+    ).map((item) => ({
+      ...datasetSummary(item),
+      ...(withPermissions
+        ? { permissions: ["browsedataset", "searchdataset"] }
+        : {}),
+    }));
     return route.fulfill(json({ items, count: items.length }));
   }
 

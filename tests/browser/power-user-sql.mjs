@@ -160,7 +160,7 @@ try {
     const { world, page, context } = await openChat();
     await openSqlPanel(page);
     const sql = editor(page);
-    const list = page.getByRole("listbox", { name: "Tables" });
+    const list = page.getByRole("listbox", { name: "Suggestions" });
     const options = list.getByRole("option");
     await sql.fill("SELECT * FROM ");
     await sql.press("End");
@@ -229,6 +229,41 @@ try {
     await context.close();
   });
 
+  await scenario("Table list in the last table row", async () => {
+    const { page, context } = await openChat();
+    await openSqlPanel(page);
+    const row = tableRow(page, "tmin");
+    await row.getByRole("button", { name: "tmin" }).first().click();
+    // The open list follows its trigger and reaches past the bottom of the
+    // answer panel; no box around it may cut it off there.
+    const layout = await row.evaluate((element) => {
+      const list = element.querySelector("button + div");
+      const bottom = list.getBoundingClientRect().bottom;
+      const panel = element.closest('[role="tabpanel"]').parentElement;
+      const clipping = [];
+      for (let box = list.parentElement; box; box = box.parentElement) {
+        const overflow = getComputedStyle(box).overflowY;
+        if (
+          (overflow === "hidden" || overflow === "clip") &&
+          box.getBoundingClientRect().bottom < bottom
+        ) {
+          clipping.push(String(box.className).slice(0, 60));
+        }
+      }
+      return {
+        pastPanel: bottom > panel.getBoundingClientRect().bottom,
+        clipping,
+      };
+    });
+    await shot(page, "table-list-last-row");
+    check(
+      "the table list reaches past the panel edge without being cut off",
+      layout.pastPanel && layout.clipping.length === 0,
+      JSON.stringify(layout),
+    );
+    await context.close();
+  });
+
   await scenario("Table autocomplete on a narrow touch screen", async () => {
     const { world, page, context } = await openChat(
       { datasets: [ARPAV] },
@@ -244,7 +279,7 @@ try {
     await sql.press("End");
     await page.keyboard.type("@");
     const options = page
-      .getByRole("listbox", { name: "Tables" })
+      .getByRole("listbox", { name: "Suggestions" })
       .getByRole("option");
     const observations = options.filter({ hasText: "observations_2023.csv" });
     await observations.tap();

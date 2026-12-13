@@ -155,7 +155,7 @@ export function AnswerDataPanel({
         : { label: "Download CSV", onClick: onDownloadCsv };
 
   return (
-    <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+    <div className="rounded-xl border border-slate-200 bg-white">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-slate-200 py-2.5 pr-2.5 pl-3">
         <div
           role="tablist"
@@ -237,7 +237,11 @@ export function AnswerDataPanel({
         id={panelId}
         role="tabpanel"
         aria-labelledby={`${panelId}-${active}`}
-        className={active === "table" ? undefined : "px-3 pt-3 pb-2"}
+        // Only the table needs its corners cut; lists opened in the other
+        // views may reach past the bottom of the panel.
+        className={
+          active === "table" ? "overflow-hidden rounded-b-xl" : "px-3 pt-3 pb-2"
+        }
       >
         {active === "value" && data?.single && (
           <p className="py-1 text-H2-24-semibold text-slate-850 tabular-nums">
