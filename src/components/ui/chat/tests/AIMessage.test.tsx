@@ -98,6 +98,28 @@ describe("AIMessage", () => {
     expect(screen.getByText("643 452")).toBeInTheDocument();
   });
 
+  it("shows no empty text block when the data panel is the whole answer", () => {
+    render(
+      <AIMessage
+        message={{
+          ...defaultMessage,
+          content: "",
+          tableData: {
+            columns: [{ columnNumber: 1, name: "city" }],
+            rows: [
+              { rowNumber: 1, cells: [{ column: "city", value: "Athens" }] },
+            ],
+          },
+        }}
+      />,
+    );
+
+    expect(screen.queryByTestId("ai-message-content")).toBeNull();
+    expect(
+      screen.getByRole("tablist", { name: "Show as" }),
+    ).toBeInTheDocument();
+  });
+
   it("shows the query location map instead of the heat map when the SQL names one place", () => {
     render(
       <AIMessage

@@ -77,7 +77,9 @@ export function AIMessage({
               requireTableData={false}
             />
           )}
-          <AIMessageContent content={message.content} />
+          {message.content.trim() !== "" && (
+            <AIMessageContent content={message.content} />
+          )}
           <AnswerSection message={message} location={location} />
           <AIMessageActions
             sources={message.sources}

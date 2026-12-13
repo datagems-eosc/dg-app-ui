@@ -223,7 +223,8 @@ export function parseConversationMessage(
         tableData = entries[0].result.table;
         const table = entries[0].result.table;
         if (table.columns && table.rows) {
-          content = `Table Results:\n`;
+          // The data panel is the answer; no heading text above it.
+          content = "";
         } else {
           content = "Data analysis completed.";
         }
@@ -349,7 +350,7 @@ export function parseSearchInDataExploreResponse(
     if (extractedTableData) {
       tableData = extractedTableData;
       if (extractedTableData.columns && extractedTableData.rows) {
-        content = "Table Results:\n";
+        content = "";
       } else {
         content = "Data analysis completed.";
       }
