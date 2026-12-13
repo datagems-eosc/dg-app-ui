@@ -16,11 +16,13 @@ export function SqlEditor({
   onChange,
   onSubmit,
   describedBy,
+  readOnly,
 }: SqlEditorProps) {
   return (
     <textarea
       aria-label={label}
       aria-describedby={describedBy}
+      readOnly={readOnly}
       value={value}
       onChange={(event) => onChange(event.target.value)}
       onKeyDown={(event) => {

@@ -119,8 +119,9 @@ describe("Chat – SQL view and editing", () => {
     api.powerSearchGateway = { ...gateway };
     view.rerender(chatWith(chatProps));
     await user.click(await screen.findByRole("button", { name: "Edit query" }));
+    // The fresh editor starts from the tidied answer SQL, without the draft.
     expect(screen.getByRole("textbox", { name: "SQL" })).toHaveValue(
-      "SELECT * FROM tmean",
+      "SELECT *\nFROM tmean",
     );
   });
 

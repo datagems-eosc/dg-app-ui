@@ -28,6 +28,7 @@ const table = (
   name,
   kind: "csv",
   sqlNames: [name],
+  columns: null,
   ...extra,
 });
 
@@ -224,9 +225,9 @@ describe("SqlQueryRunner", () => {
         "hydro",
       ]);
       const row = await screen.findByRole("group", { name: "Table stations" });
-      expect(
-        within(row).getByText("In 2 selected datasets. Choose one."),
-      ).toBeInTheDocument();
+      expect(row).toHaveTextContent(
+        "stations is in 2 selected datasets: Meteo stations and Hydro stations. Choose one.",
+      );
       expect(runButton()).toBeDisabled();
       await user.click(
         within(row).getByRole("button", { name: "Choose a table" }),
@@ -251,9 +252,7 @@ describe("SqlQueryRunner", () => {
   it("guides the user when a table is missing or the SQL has no table yet", async () => {
     const { user } = renderRunner("SELECT * FROM rainfall", ["era5"]);
     const row = await screen.findByRole("group", { name: "Table rainfall" });
-    expect(
-      within(row).getByText("Isn't in your selected datasets."),
-    ).toBeInTheDocument();
+    expect(row).toHaveTextContent("rainfall isn’t in your selected datasets.");
     expect(runButton()).toBeDisabled();
     expect(
       screen.getByText("To run, add the dataset that holds rainfall."),
@@ -261,11 +260,11 @@ describe("SqlQueryRunner", () => {
 
     const editor = screen.getByRole("textbox", { name: "SQL" });
     await user.clear(editor);
-    const hint =
-      "Type @ after FROM or JOIN to pick a table from your selected datasets.";
-    expect(editor).toHaveAccessibleDescription(expect.stringContaining(hint));
+    expect(editor).toHaveAccessibleDescription(
+      expect.stringContaining("@ picks a table · . picks a column"),
+    );
     expect(screen.getByRole("region", { name: "Tables" })).toHaveTextContent(
-      `No table in the SQL yet. ${hint}`,
+      "No table in the SQL yet. Type @ after FROM or JOIN to pick a table from your selected datasets.",
     );
     expect(runButton()).toBeDisabled();
   });
@@ -413,9 +412,7 @@ describe("SqlQueryRunner", () => {
     expect(screen.getByText("Loading tables…")).toBeInTheDocument();
     release();
     const row = await screen.findByRole("group", { name: "Table tmean" });
-    expect(
-      within(row).getByText("Isn't in your selected datasets."),
-    ).toBeInTheDocument();
+    expect(row).toHaveTextContent("tmean isn’t in your selected datasets.");
     expect(runButton()).toBeDisabled();
   });
 
@@ -540,9 +537,11 @@ describe("SqlQueryRunner", () => {
   it("offers the close match for a mistyped table", async () => {
     const { user, gateway } = renderRunner("SELECT t.x FROM tmen t", ["era5"]);
     const row = await screen.findByRole("group", { name: "Table tmen" });
+    expect(row).toHaveTextContent(
+      "No table tmen in your selected datasets. Did you mean tmean?",
+    );
     expect(screen.getByText("To run, choose a table for tmen.")).toBeVisible();
     await user.click(within(row).getByRole("button", { name: "Use tmean" }));
-    await tablesBound();
     await user.click(runButton());
     expect(gateway.evaluate).toHaveBeenCalledWith(
       expect.objectContaining({ query: "SELECT t.x FROM {{arg1}} t" }),
@@ -558,9 +557,9 @@ describe("SqlQueryRunner", () => {
         "era5b",
       ]);
       const row = await screen.findByRole("group", { name: "Table tmean" });
-      expect(
-        within(row).getByText("In 2 selected datasets. Choose one."),
-      ).toBeVisible();
+      expect(row).toHaveTextContent(
+        "tmean is in 2 selected datasets: Era5land · era5 and Era5land · era5b-00. Choose one.",
+      );
       await user.click(
         within(row).getByRole("button", { name: "Choose a table" }),
       );
@@ -574,5 +573,193 @@ describe("SqlQueryRunner", () => {
     const { user } = renderRunner("SELECT t.x FROM tmean t", ["era5"]);
     await user.click(await tablesBound());
     expect(screen.getByRole("group", { name: "Table tmean" })).toBeVisible();
+  });
+
+  it("explains once why tables are asked for", async () => {
+    renderRunner("SELECT * FROM stations", ["meteo", "hydro"]);
+    await screen.findByRole("group", { name: "Table stations" });
+    expect(screen.getByRole("region", { name: "Tables" })).toHaveTextContent(
+      "Choose the tables to run on. The SQL names tables but not the dataset they come from.",
+    );
+  });
+
+  it("keeps the form open after the user's own choice, until Done", async () => {
+    const { user } = renderRunner("SELECT * FROM stations", ["meteo", "hydro"]);
+    const row = await screen.findByRole("group", { name: "Table stations" });
+    await user.click(
+      within(row).getByRole("button", { name: "Choose a table" }),
+    );
+    await user.click(screen.getAllByRole("button", { name: "stations" })[0]);
+
+    expect(screen.getByRole("group", { name: "Table stations" })).toBeVisible();
+    expect(runButton()).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Done" }));
+    expect(await tablesBound()).toBeVisible();
+    expect(screen.queryByRole("group", { name: "Table stations" })).toBeNull();
+  });
+
+  it("shows the SQL name and the chosen table when they differ", async () => {
+    const { user } = renderRunner("SELECT r.x FROM rain r", ["era5"]);
+    const row = await screen.findByRole("group", { name: "Table rain" });
+    await user.click(
+      within(row).getByRole("button", { name: "Choose a table" }),
+    );
+    await user.click(screen.getByRole("button", { name: "tmean" }));
+    await user.click(screen.getByRole("button", { name: "Done" }));
+
+    expect((await tablesBound()).parentElement).toHaveTextContent(
+      "rain → tmean · Era5land",
+    );
+  });
+
+  describe("table choices follow the columns the SQL uses", () => {
+    const withColumns = () => {
+      TABLES.meteo = [
+        { ...STATIONS_METEO, columns: ["id", "name", "elevation"] },
+      ];
+      TABLES.hydro = [{ ...STATIONS_HYDRO, columns: ["id", "flow"] }];
+    };
+    const restore = () => {
+      TABLES.meteo = [STATIONS_METEO];
+      TABLES.hydro = [STATIONS_HYDRO];
+    };
+
+    it("lists only the tables with those columns, the rest under Show all tables", async () => {
+      withColumns();
+      try {
+        const { user } = renderRunner("SELECT s.elevation FROM stations s", [
+          "meteo",
+          "hydro",
+        ]);
+        const row = await screen.findByRole("group", {
+          name: "Table stations",
+        });
+        await user.click(
+          within(row).getByRole("button", {
+            name: "Choose a table with these columns",
+          }),
+        );
+        expect(
+          screen.getAllByRole("button", { name: "stations" }),
+        ).toHaveLength(1);
+        expect(screen.queryByText("stations · lacks elevation")).toBeNull();
+
+        await user.click(
+          within(row).getByRole("button", { name: "Show all tables" }),
+        );
+        await user.click(
+          within(row).getByRole("button", { name: /Choose a table/ }),
+        );
+        await user.click(
+          screen.getByRole("button", { name: "stations · lacks elevation" }),
+        );
+        expect(row).toHaveTextContent(
+          "This table has no elevation, which the SQL uses. The run will likely fail.",
+        );
+        expect(runButton()).toBeEnabled();
+      } finally {
+        restore();
+      }
+    });
+
+    it("says when no selected dataset has a table with them", async () => {
+      withColumns();
+      try {
+        renderRunner("SELECT r.mm FROM rainfall r", ["meteo"]);
+        const row = await screen.findByRole("group", {
+          name: "Table rainfall",
+        });
+        expect(row).toHaveTextContent(
+          "No selected dataset has a table with mm. Find datasets",
+        );
+        expect(
+          within(row).getByRole("link", { name: "Find datasets" }),
+        ).toBeVisible();
+      } finally {
+        restore();
+      }
+    });
+  });
+
+  describe("How to edit", () => {
+    beforeEach(() => window.localStorage.clear());
+
+    it("starts collapsed when browser storage is unavailable", async () => {
+      const getItem = vi
+        .spyOn(Storage.prototype, "getItem")
+        .mockImplementation(() => {
+          throw new Error("blocked");
+        });
+      try {
+        renderRunner("SELECT * FROM tmean", ["era5"]);
+        await tablesBound();
+        expect(
+          screen.getByText("How to edit").closest("details"),
+        ).not.toHaveAttribute("open");
+      } finally {
+        getItem.mockRestore();
+      }
+    });
+
+    it("starts collapsed, names the shortcuts and has no Insert table button", async () => {
+      renderRunner("SELECT * FROM tmean", ["era5"]);
+      await tablesBound();
+      const help = screen.getByText("How to edit").closest("details");
+      expect(help).not.toHaveAttribute("open");
+      expect(help).toHaveTextContent("@ picks a table · . picks a column");
+      expect(screen.queryByRole("button", { name: /Insert table/ })).toBeNull();
+    });
+
+    it("remembers that it was opened", async () => {
+      const { user, unmount } = renderRunner("SELECT * FROM tmean", ["era5"]);
+      await tablesBound();
+      await user.click(screen.getByText("How to edit"));
+      expect(window.localStorage.getItem("dg.sqlEditingHelp.open")).toBe("1");
+      unmount();
+
+      renderRunner("SELECT * FROM tmean", ["era5"]);
+      await tablesBound();
+      expect(
+        screen.getByText("How to edit").closest("details"),
+      ).toHaveAttribute("open");
+    });
+  });
+
+  it("says why Run is off when every table is bound but the SQL can't run", async () => {
+    renderRunner("SELECT t.x FROM tmean t JOIN @", ["era5"]);
+    expect(
+      await screen.findByText("Finish choosing a table in the SQL."),
+    ).toBeVisible();
+    expect(runButton()).toBeDisabled();
+    expect(await tablesBound()).toBeVisible();
+  });
+
+  it("reads a public. prefix as the same table, not a different choice", async () => {
+    renderRunner("SELECT t.x FROM public.tmean t", ["era5"]);
+    const line = (await tablesBound()).parentElement;
+    expect(line).toHaveTextContent(/Reads from\s*tmean\s*·\s*Era5land/);
+    expect(line).not.toHaveTextContent("→");
+  });
+
+  it("keeps tables with unknown columns among the suggestions", async () => {
+    TABLES.meteo = [{ ...STATIONS_METEO, columns: ["id", "name"] }];
+    try {
+      const { user } = renderRunner("SELECT s.elevation FROM stations s", [
+        "meteo",
+        "hydro",
+      ]);
+      const row = await screen.findByRole("group", { name: "Table stations" });
+      expect(row).not.toHaveTextContent("No selected dataset has a table");
+      await user.click(
+        within(row).getByRole("button", {
+          name: "Choose a table with these columns",
+        }),
+      );
+      expect(screen.getAllByRole("button", { name: "stations" })).toHaveLength(
+        1,
+      );
+    } finally {
+      TABLES.meteo = [STATIONS_METEO];
+    }
   });
 });

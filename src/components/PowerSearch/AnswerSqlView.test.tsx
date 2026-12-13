@@ -1,5 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { AnswerDataPanel } from "@ui/chat/answer/AnswerDataPanel";
 import { describe, expect, it, vi } from "vitest";
 import type { PowerSearchGateway } from "@/lib/powerSearch/gateway";
 import type { QueryableTable } from "@/lib/powerSearch/tables";
@@ -18,6 +19,7 @@ const tables = ["Tmean data", "Tmean archive"].map(
     kind: "csv",
     name,
     sqlNames: ["tmean"],
+    columns: null,
   }),
 );
 
@@ -72,9 +74,11 @@ describe("AnswerSqlView", () => {
       configurable: true,
     });
     renderPanel(null);
-    expect(screen.getByText("SELECT * FROM tmean")).toBeVisible();
+    expect(
+      screen.getByRole("textbox", { name: "SQL behind this answer" }),
+    ).toHaveValue("SELECT *\nFROM tmean");
     await user.click(screen.getByRole("button", { name: "Copy SQL" }));
-    expect(writeText).toHaveBeenCalledWith("SELECT * FROM tmean");
+    expect(writeText).toHaveBeenCalledWith("SELECT *\nFROM tmean");
     expect(await screen.findByRole("button", { name: "Copied" })).toBeVisible();
   });
 
@@ -141,7 +145,7 @@ describe("AnswerSqlView", () => {
     ).toHaveFocus();
     await user.click(screen.getByRole("button", { name: "Continue editing" }));
     expect(screen.getByRole("textbox", { name: "SQL" })).toHaveValue(
-      "SELECT * FROM tmean LIMIT 3",
+      "SELECT *\nFROM tmean LIMIT 3",
     );
     expect(
       screen.queryByRole("button", { name: "Continue editing" }),
@@ -185,5 +189,37 @@ describe("AnswerSqlView", () => {
 
     view.rerender(panel(GRANTED));
     expect(screen.getByRole("textbox", { name: "SQL" })).toBeInTheDocument();
+  });
+
+  it("shows the service's one-line SQL tidied", () => {
+    render(
+      <AnswerSqlView sql="SELECT a, b FROM tmean WHERE a = 1 AND b = 2" />,
+    );
+    expect(
+      screen.getByRole("textbox", { name: "SQL behind this answer" }),
+    ).toHaveValue("SELECT a,\n  b\nFROM tmean\nWHERE a = 1\n  AND b = 2");
+  });
+
+  it("puts Edit query and Copy in the answer panel's top row", () => {
+    render(
+      <PowerSearchProvider
+        value={{ access: GRANTED, recheck, gateway, datasetIds: ["era5"] }}
+      >
+        <AnswerDataPanel
+          data={null}
+          sqlView={<AnswerSqlView sql="SELECT * FROM tmean" />}
+          onDownloadCsv={vi.fn()}
+          onDownloadChart={vi.fn()}
+        />
+      </PowerSearchProvider>,
+    );
+    const topRow = screen.getByRole("tablist").parentElement as HTMLElement;
+    expect(topRow).toHaveTextContent("SQL behind this answer");
+    expect(
+      within(topRow).getByRole("button", { name: "Edit query" }),
+    ).toBeVisible();
+    expect(
+      within(topRow).getByRole("button", { name: "Copy SQL" }),
+    ).toBeVisible();
   });
 });

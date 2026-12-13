@@ -374,3 +374,13 @@ export function getMimeTypeName(mimeType?: string): string {
   const parts = mimeType.split("/");
   return parts.length > 1 ? parts[1] : parts[0];
 }
+
+/**
+ * Cuts a long name in the middle, keeping its start and its end (`.csv`,
+ * a hash suffix), which is what tells generated file names apart.
+ */
+export function middleEllipsis(text: string, max = 40): string {
+  if (text.length <= max) return text;
+  const tail = Math.ceil((max - 1) / 3);
+  return `${text.slice(0, max - 1 - tail)}…${text.slice(-tail)}`;
+}

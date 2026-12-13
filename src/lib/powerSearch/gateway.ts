@@ -6,8 +6,9 @@
  *  - `GET /principal/me?f=permissions`: global `PowerSearchDataset` (admin).
  *  - `GET /dataset/{id}?f=permissions.powerSearchDataset`: context grant; null
  *    for an admin, whose grant is global.
- *  - `GET /dataset/{id}/properties`: distributions to bind tables to. Never
- *    projects `contentUrl`: on a database connection it is the connection.
+ *  - `GET /dataset/{id}/properties`: distributions to bind tables to, and the
+ *    record-set fields that name their columns. Never projects `contentUrl`:
+ *    on a database connection it is the connection.
  *  - `POST /search/ad-hoc/evaluate`: runs `{ query, arguments }`.
  *  - `GET /search/ad-hoc/{id}/preview/{lines}`: CSV text as a JSON string.
  *  - `GET /storage/download/ad-hoc-query/{id}`: the CSV.
@@ -74,6 +75,8 @@ const PROPERTY_FIELDS = [
   ...["id", "kind", "labels", "name", "encodingFormat", "containedIn"].map(
     (field) => `distributions.${field}`,
   ),
+  "recordSets.fields.name",
+  "recordSets.fields.sources",
 ];
 
 const holdsPowerSearch = (permissions: unknown): boolean =>

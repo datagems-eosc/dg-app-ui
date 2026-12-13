@@ -5,8 +5,21 @@ import {
   findLimitIssues,
   findTableMention,
   findTableReferences,
+  tokenize,
 } from "./sqlBinding";
 import type { QueryableTable } from "./tables";
+
+describe("tokenize", () => {
+  it("keeps comments as tokens only when asked", () => {
+    const sql = "SELECT a -- note\nFROM t /* b */";
+    expect(tokenize(sql).map((token) => token.kind)).not.toContain("comment");
+    expect(
+      tokenize(sql, { keepComments: true })
+        .filter((token) => token.kind === "comment")
+        .map((token) => token.value),
+    ).toEqual(["-- note", "/* b */"]);
+  });
+});
 
 describe("findTableReferences", () => {
   const names = (sql: string) =>
@@ -51,6 +64,19 @@ describe("findTableReferences", () => {
     expect(ref).toMatchObject({ name: "t", hasAlias: false });
   });
 
+  it.each([
+    ["SELECT * FROM meteo_tmin AS mtm", "mtm"],
+    ["SELECT * FROM meteo_tmin mtm WHERE true", "mtm"],
+    ["SELECT * FROM meteo_tmin AS MTM", "mtm"],
+    ['SELECT * FROM meteo_tmin AS "Mtm"', "Mtm"],
+    ['SELECT * FROM "Meteo" "M x"', "M x"],
+    ["SELECT * FROM meteo_tmin", null],
+    ["SELECT * FROM meteo_tmin WHERE true", null],
+    ["SELECT * FROM public.meteo_tmin JOIN t ON true", null],
+  ])("reads the alias of %s", (sql, alias) => {
+    expect(findTableReferences(sql)[0].alias).toBe(alias);
+  });
+
   it("skips placeholders that are already bound", () => {
     expect(names("SELECT * FROM {{arg1}} a JOIN t ON true")).toEqual(["t"]);
   });
@@ -68,6 +94,7 @@ const table = (
   name,
   kind: "csv",
   sqlNames: [name],
+  columns: null,
   ...extra,
 });
 
@@ -418,6 +445,47 @@ describe("closeTableMatch", () => {
 
   it("offers the table a quoted name differs from only in case", () => {
     expect(closeTableMatch('"Tmean"', [TMEAN, TMIN])).toBe(TMEAN);
+  });
+
+  describe("with the columns the SQL uses", () => {
+    const meteoTmin = table("e", "meteo_tmin", {
+      columns: ["id", "tmin", "time"],
+    });
+    const meteoTmax = table("e", "meteo_tmax", {
+      columns: ["id", "tmax", "time"],
+    });
+    const use = (name: string) => ({
+      name,
+      quoted: false,
+      start: 0,
+      end: name.length,
+    });
+
+    it("offers a close table only when it has those columns", () => {
+      expect(closeTableMatch("meteo_tmn", [meteoTmin], [use("tmin")])).toBe(
+        meteoTmin,
+      );
+      expect(
+        closeTableMatch("meteo_tmn", [meteoTmin], [use("tmax")]),
+      ).toBeUndefined();
+    });
+
+    it("offers the close table that fits among equally close ones", () => {
+      expect(
+        closeTableMatch("meteo_tm", [meteoTmin, meteoTmax], [use("tmax")]),
+      ).toBe(meteoTmax);
+      expect(
+        closeTableMatch("meteo_tm", [meteoTmin, meteoTmax], [use("time")]),
+      ).toBeUndefined();
+    });
+
+    it("still offers a close table whose columns are unknown, or with no column used", () => {
+      const unknown = { ...meteoTmin, columns: null };
+      expect(closeTableMatch("meteo_tmn", [unknown], [use("tmax")])).toBe(
+        unknown,
+      );
+      expect(closeTableMatch("meteo_tmn", [meteoTmin], [])).toBe(meteoTmin);
+    });
   });
 
   it("offers nothing for a distant or ambiguous name", () => {

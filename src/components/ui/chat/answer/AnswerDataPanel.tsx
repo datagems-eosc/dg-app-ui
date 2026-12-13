@@ -4,6 +4,7 @@ import { Button } from "@ui/Button";
 import { Tooltip } from "@ui/Tooltip";
 import { ChartLine, Code, Download, Hash, Table } from "lucide-react";
 import {
+  createContext,
   type KeyboardEvent,
   type ReactNode,
   useId,
@@ -60,6 +61,12 @@ function defaultDrawn(data: AnswerData | null): string[] {
 }
 
 /**
+ * Where the SQL view puts its actions (Edit query, Copy): the panel's top row,
+ * while the SQL view is shown. Null when that row isn't there.
+ */
+export const AnswerPanelActions = createContext<HTMLElement | null>(null);
+
+/**
  * One panel for an answer's data: the views that apply, always in the order
  * Table · Chart · SQL (Value instead of Table for a single value), a title
  * with rows and dates, and one download that follows the view.
@@ -99,6 +106,7 @@ export function AnswerDataPanel({
     setDrawn(next);
     setColors(assignColors(next, {}));
   }
+  const [actions, setActions] = useState<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const tabs = useRef<Array<HTMLButtonElement | null>>([]);
   const panelId = useId();
@@ -186,9 +194,23 @@ export function AnswerDataPanel({
           data-testid="answer-panel-title"
           className="order-3 min-w-0 basis-full text-descriptions-12-regular text-gray-650 sm:order-none sm:flex-1 sm:basis-auto"
         >
-          <b className="text-body-14-medium text-gray-750">{heading[0]}</b>
-          {heading.length > 1 ? ` · ${heading.slice(1).join(" · ")}` : ""}
+          {active === "sql" ? (
+            <b className="text-body-14-medium text-gray-750">
+              SQL behind this answer
+            </b>
+          ) : (
+            <>
+              <b className="text-body-14-medium text-gray-750">{heading[0]}</b>
+              {heading.length > 1 ? ` · ${heading.slice(1).join(" · ")}` : ""}
+            </>
+          )}
         </p>
+        {active === "sql" && (
+          <div
+            ref={setActions}
+            className="ml-auto flex flex-wrap items-center gap-2 empty:hidden"
+          />
+        )}
         {download && (
           <div className="ml-auto">
             <Tooltip
@@ -242,7 +264,15 @@ export function AnswerDataPanel({
             />
           </div>
         )}
-        {sqlVisited && <div hidden={active !== "sql"}>{sqlView}</div>}
+        {sqlVisited && (
+          <div hidden={active !== "sql"}>
+            <AnswerPanelActions.Provider
+              value={active === "sql" ? actions : null}
+            >
+              {sqlView}
+            </AnswerPanelActions.Provider>
+          </div>
+        )}
       </div>
     </div>
   );

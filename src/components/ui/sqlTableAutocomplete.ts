@@ -1,4 +1,7 @@
-import { autocompletion } from "@codemirror/autocomplete";
+import {
+  autocompletion,
+  type CompletionSource,
+} from "@codemirror/autocomplete";
 import { invertedEffects, isolateHistory } from "@codemirror/commands";
 import {
   type ChangeDesc,
@@ -18,6 +21,8 @@ export interface SqlTableOption {
   datasetName: string;
   identifier: string;
   tableKey: string;
+  /** Column names from the profile; null when unknown. */
+  columns: readonly string[] | null;
 }
 
 function mapSelections(
@@ -87,16 +92,21 @@ export function selectSqlTable(
   });
 }
 
-export function sqlTableAutocomplete(tables: readonly SqlTableOption[]) {
+/** The `@` table list after FROM or JOIN; `before` sources are asked first. */
+export function sqlTableAutocomplete(
+  tables: readonly SqlTableOption[],
+  before: readonly CompletionSource[] = [],
+) {
   if (tables.length === 0) return [];
   return [
-    EditorState.phrases.of({ Completions: "Tables" }),
+    EditorState.phrases.of({ Completions: "Suggestions" }),
     autocompletion({
       activateOnTypingDelay: 0,
       interactionDelay: 0,
       aboveCursor: true,
       icons: false,
       override: [
+        ...before,
         ({ state, pos }) => {
           if (state.readOnly || !state.selection.main.empty) return null;
           const mention = findTableMention(state.doc.toString(), pos);

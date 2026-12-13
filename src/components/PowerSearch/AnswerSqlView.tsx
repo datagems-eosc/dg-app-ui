@@ -1,16 +1,30 @@
 "use client";
 
 import { Button } from "@ui/Button";
+import { AnswerPanelActions } from "@ui/chat/answer/AnswerDataPanel";
+import { SqlEditor } from "@ui/SqlEditor";
 import { Check, Copy, Pencil } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { createPortal } from "react-dom";
+import { formatSql } from "@/lib/powerSearch/formatSql";
 import { bindTables } from "@/lib/powerSearch/sqlBinding";
 import { type PowerSearchValue, usePowerSearch } from "./PowerSearchContext";
-import { ReadsFrom } from "./ReadsFrom";
 import {
+  boundTables,
   datasetLabels,
-  SqlQueryRunner,
+  editorTableOptions,
   useQueryableTables,
-} from "./SqlQueryRunner";
+} from "./queryableTables";
+import { ReadsFrom } from "./ReadsFrom";
+import { SqlQueryRunner } from "./SqlQueryRunner";
 
 interface AnswerSqlViewProps {
   sql: string;
@@ -33,8 +47,22 @@ function useIsPhone() {
   return phone;
 }
 
-/** Which tables the SQL reads, from the tables of the selected datasets. */
-function AnswerReadsFrom({
+const ignoreEdit = () => {};
+
+/** The SQL, coloured and read only, with the tables it reads marked. */
+function SqlRead({ sql }: { sql: string }) {
+  return (
+    <SqlEditor
+      label="SQL behind this answer"
+      value={sql}
+      onChange={ignoreEdit}
+      readOnly
+    />
+  );
+}
+
+/** As `SqlRead`, with the tables matched to the selected datasets. */
+function SqlReadWithTables({
   sql,
   powerSearch,
 }: {
@@ -45,11 +73,46 @@ function AnswerReadsFrom({
     powerSearch.gateway,
     powerSearch.datasetIds,
   );
-  if (tablesState.status !== "read") return null;
-  const { rows } = bindTables(sql, tablesState.tables, {}, [], {
-    catalogueComplete: tablesState.failedDatasetIds.length === 0,
-  });
-  return <ReadsFrom rows={rows} labels={datasetLabels(tablesState.tables)} />;
+  const tables = tablesState.status === "read" ? tablesState.tables : null;
+  const labels = useMemo(() => datasetLabels(tables ?? []), [tables]);
+  const tableOptions = useMemo(
+    () => editorTableOptions(tables ?? [], labels),
+    [tables, labels],
+  );
+  const rows = useMemo(
+    () =>
+      tablesState.status === "read"
+        ? bindTables(sql, tablesState.tables, {}, [], {
+            catalogueComplete: tablesState.failedDatasetIds.length === 0,
+          }).rows
+        : null,
+    [sql, tablesState],
+  );
+  const bound = useMemo(() => boundTables(rows ?? []), [rows]);
+  return (
+    <>
+      <SqlEditor
+        label="SQL behind this answer"
+        value={sql}
+        onChange={ignoreEdit}
+        tableOptions={tableOptions}
+        bound={bound}
+        readOnly
+      />
+      {rows && <ReadsFrom rows={rows} labels={labels} />}
+    </>
+  );
+}
+
+/** Actions in the panel's top row when it offers one, else above the SQL. */
+function Actions({ children }: { children: ReactNode }) {
+  const slot = useContext(AnswerPanelActions);
+  if (slot) return createPortal(children, slot);
+  return (
+    <div className="flex flex-wrap items-center justify-end gap-2">
+      {children}
+    </div>
+  );
 }
 
 /**
@@ -57,7 +120,9 @@ function AnswerReadsFrom({
  * power-search access open it for editing with Edit query; once open, the
  * editor stays while access is read again or lost, and says why.
  */
-export function AnswerSqlView({ sql }: AnswerSqlViewProps) {
+export function AnswerSqlView({ sql: original }: AnswerSqlViewProps) {
+  // The service sends SQL on one line; it is shown, copied and edited tidied.
+  const sql = useMemo(() => formatSql(original), [original]);
   const powerSearch = usePowerSearch();
   const [editing, setEditing] = useState(false);
   // On a phone the editor is a full-height sheet above the chat input;
@@ -159,7 +224,7 @@ export function AnswerSqlView({ sql }: AnswerSqlViewProps) {
 
   return (
     <div className="flex flex-col gap-3 pb-1">
-      <div className="flex flex-wrap items-center justify-end gap-2">
+      <Actions>
         {status === "granted" && (
           <Button
             type="button"
@@ -188,11 +253,12 @@ export function AnswerSqlView({ sql }: AnswerSqlViewProps) {
           )}
           {copied ? "Copied" : "Copy"}
         </Button>
-      </div>
-      <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-lg border border-slate-200 bg-slate-75 px-3 py-2 font-mono text-sm/6 text-slate-850">
-        {sql}
-      </pre>
-      {powerSearch && <AnswerReadsFrom sql={sql} powerSearch={powerSearch} />}
+      </Actions>
+      {powerSearch ? (
+        <SqlReadWithTables sql={sql} powerSearch={powerSearch} />
+      ) : (
+        <SqlRead sql={sql} />
+      )}
       {status === "denied" && (
         <p className="text-descriptions-12-regular text-gray-650">
           Editing and running SQL needs power-search access on the datasets it

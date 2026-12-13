@@ -333,7 +333,7 @@ describe("ad-hoc runs", () => {
 });
 
 describe("tables", () => {
-  it("reads only the properties the binding needs, never a contentUrl", async () => {
+  it("reads only the properties the binding and column suggestions need, never a contentUrl", async () => {
     const { gateway, transport } = gatewayWith(
       json({ distributions: [] }),
       json({}, 403),
@@ -344,7 +344,7 @@ describe("tables", () => {
     });
     await expect(gateway.readTables("d1")).resolves.toEqual({ kind: "failed" });
     expect(transport.mock.calls[0][0]).toBe(
-      "/dataset/d1/properties?f=dataset.name&f=distributions.id&f=distributions.kind&f=distributions.labels&f=distributions.name&f=distributions.encodingFormat&f=distributions.containedIn",
+      "/dataset/d1/properties?f=dataset.name&f=distributions.id&f=distributions.kind&f=distributions.labels&f=distributions.name&f=distributions.encodingFormat&f=distributions.containedIn&f=recordSets.fields.name&f=recordSets.fields.sources",
     );
   });
 });

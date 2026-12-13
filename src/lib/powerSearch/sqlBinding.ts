@@ -1,4 +1,5 @@
-import type { QueryableTable } from "./tables";
+import type { ColumnUse } from "./sqlColumns";
+import { type QueryableTable, tableFit } from "./tables";
 
 export interface TableReference {
   /** Dot-joined name with unquoted parts folded to lowercase. */
@@ -10,10 +11,12 @@ export interface TableReference {
   start: number;
   end: number;
   hasAlias: boolean;
+  /** The alias after the table, folded to lowercase unless quoted. */
+  alias: string | null;
 }
 
-type Token = {
-  kind: "word" | "quoted" | "punct" | "mention";
+export type Token = {
+  kind: "word" | "quoted" | "punct" | "mention" | "comment";
   value: string;
   start: number;
   end: number;
@@ -58,18 +61,31 @@ function quotedEnd(sql: string, start: number, escaped = false) {
   return sql.length;
 }
 
-function tokenize(sql: string): Token[] {
+/**
+ * Splits SQL into words, quoted names, punctuation and `@` mentions. A string
+ * literal becomes one `'` token spanning the literal. Comments are dropped
+ * unless `keepComments` is set, then each is one `comment` token.
+ */
+export function tokenize(sql: string, { keepComments = false } = {}): Token[] {
   const tokens: Token[] = [];
   let i = 0;
   while (i < sql.length) {
     const char = sql[i];
     if (/\s/.test(char)) {
       i += 1;
-    } else if (sql.startsWith("--", i)) {
-      const next = sql.indexOf("\n", i);
-      i = next === -1 ? sql.length : next;
-    } else if (sql.startsWith("/*", i)) {
-      i = blockCommentEnd(sql, i);
+    } else if (sql.startsWith("--", i) || sql.startsWith("/*", i)) {
+      const line = sql.startsWith("--", i);
+      const next = line ? sql.indexOf("\n", i) : blockCommentEnd(sql, i);
+      const end = line && next === -1 ? sql.length : next;
+      if (keepComments) {
+        tokens.push({
+          kind: "comment",
+          value: sql.slice(i, end),
+          start: i,
+          end,
+        });
+      }
+      i = end;
     } else if (
       char === "'" ||
       ((char === "E" || char === "e") && sql[i + 1] === "'")
@@ -208,12 +224,12 @@ function scanTables(sql: string) {
       unsupportedSource = true;
     }
     const last = parts[parts.length - 1];
-    let hasAlias = false;
+    let alias: Token | undefined;
     if (isWord(tokens[i], "as") && isIdentifier(tokens[i + 1])) {
-      hasAlias = true;
+      alias = tokens[i + 1];
       i += 2;
     } else if (isIdentifier(tokens[i])) {
-      hasAlias = true;
+      alias = tokens[i];
       i += 1;
     }
     refs.push({
@@ -229,7 +245,8 @@ function scanTables(sql: string) {
       lastPart: sql.slice(last.start, last.end),
       start: first.start,
       end: last.end,
-      hasAlias,
+      hasAlias: alias !== undefined,
+      alias: alias ? namePart(alias) : null,
     });
     return i;
   };
@@ -494,7 +511,7 @@ function closeOf(tokens: Token[], start: number): number {
  * The names a leading WITH clause defines, when the statement after it is a
  * SELECT; null when the query does not start with WITH or is not that shape.
  */
-function withNames(tokens: Token[]): Set<string> | null {
+export function withNames(tokens: Token[]): Set<string> | null {
   if (!isWord(tokens[0], "with")) return null;
   const names = new Set<string>();
   let i = isWord(tokens[1], "recursive") ? 2 : 1;
@@ -587,10 +604,15 @@ const editDistance = (a: string, b: string): number => {
   return row[b.length];
 };
 
-/** The one table of the selection a small typo away from `name`, if any. */
+/**
+ * The one table of the selection a small typo away from `name`, if any. With
+ * the columns the SQL uses from it, a table known to lack one of them does
+ * not count.
+ */
 export function closeTableMatch(
   name: string,
   tables: readonly QueryableTable[],
+  uses?: readonly ColumnUse[],
 ): QueryableTable | undefined {
   const wanted = name
     .replace(PUBLIC_SCHEMA, "")
@@ -602,6 +624,7 @@ export function closeTableMatch(
   let bestDistance = Number.POSITIVE_INFINITY;
   let tie = false;
   for (const table of tables) {
+    if (uses && tableFit(table, uses)?.fits === false) continue;
     const distance = Math.min(
       ...table.sqlNames.map((candidate) =>
         editDistance(wanted, candidate.toLowerCase()),

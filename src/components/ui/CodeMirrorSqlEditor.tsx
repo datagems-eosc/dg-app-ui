@@ -1,6 +1,5 @@
 "use client";
 
-import { startCompletion } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { sql } from "@codemirror/lang-sql";
 import {
@@ -12,10 +11,14 @@ import { Compartment, EditorState, Prec, Transaction } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import { useEffect, useRef } from "react";
+import type { SqlTableSelection } from "@/lib/powerSearch/sqlBinding";
 import {
-  findTableMention,
-  type SqlTableSelection,
-} from "@/lib/powerSearch/sqlBinding";
+  nameCompletionSources,
+  pickAtCursor,
+  sqlDialect,
+  sqlEditorNames,
+  sqlNameExtensions,
+} from "./sqlEditorNames";
 import {
   clearTableSelections,
   type SqlTableOption,
@@ -33,14 +36,15 @@ export interface SqlEditorProps {
   onSubmit?: () => void;
   describedBy?: string;
   tableOptions?: readonly SqlTableOption[];
+  /** The table each table name in the SQL is bound to; null when unbound. */
+  bound?: Readonly<Record<string, string | null>>;
   resetVersion?: number;
-  /** Bumped to open the table list at the cursor, as typing @ does. */
-  insertTableVersion?: number;
-  /** Called after an insert request: false when no table can go at the cursor. */
-  onInsertTable?: (inserted: boolean) => void;
+  /** Shows the SQL coloured and marked, without editing. */
+  readOnly?: boolean;
 }
 
 const NO_TABLES: readonly SqlTableOption[] = [];
+const NOTHING_BOUND: Readonly<Record<string, string | null>> = {};
 
 const highlight = HighlightStyle.define([
   { tag: tags.keyword, color: "var(--color-blue-700)", fontWeight: "500" },
@@ -65,6 +69,9 @@ const highlight = HighlightStyle.define([
   { tag: [tags.operator, tags.punctuation], color: "var(--color-slate-600)" },
 ]);
 
+/** Geist, as `globals.css` sets it; the editor itself is monospace. */
+const SANS = "var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif";
+
 const theme = EditorView.theme({
   "&": {
     fontSize: "0.875rem",
@@ -79,7 +86,27 @@ const theme = EditorView.theme({
     overflow: "auto",
   },
   ".cm-content": { minHeight: "7rem", padding: "0.5rem 0" },
-  ".cm-line": { padding: "0 0.75rem" },
+  // Read only, the whole query shows: nothing scrolls out of keyboard reach.
+  "&.cm-readonly": { maxHeight: "none" },
+  "&.cm-readonly .cm-content": { minHeight: "0" },
+  // Wrapped parts of a long line hang under its start.
+  ".cm-line": {
+    padding: "0 0.75rem 0 calc(0.75rem + 4ch)",
+    textIndent: "-4ch",
+  },
+  ".cm-tooltip": {
+    fontFamily: SANS,
+    backgroundColor: "var(--color-white)",
+    border: "1px solid var(--color-slate-200)",
+    borderRadius: "0.5rem",
+    boxShadow: "0 6px 16px -6px var(--color-slate-400)",
+  },
+  ".cm-tooltip-autocomplete completion-section": {
+    padding: "0.375rem 0.75rem 0.25rem",
+    fontSize: "0.75rem",
+    color: "var(--color-gray-650)",
+    borderBottom: "1px solid var(--color-slate-200)",
+  },
   "&.cm-focused .cm-matchingBracket": {
     backgroundColor: "var(--color-blue-100)",
     outline: "1px solid var(--color-blue-300)",
@@ -95,7 +122,7 @@ const theme = EditorView.theme({
     overflow: "hidden",
   },
   ".cm-tooltip.cm-tooltip-autocomplete > ul": {
-    fontFamily: "var(--font-sans)",
+    fontFamily: SANS,
     fontSize: "0.875rem",
     minWidth: "min(12rem, 75vw)",
     maxWidth: "min(22rem, 85vw)",
@@ -142,18 +169,18 @@ export default function CodeMirrorSqlEditor({
   onSubmit,
   describedBy,
   tableOptions = NO_TABLES,
+  bound = NOTHING_BOUND,
   resetVersion,
-  insertTableVersion,
-  onInsertTable,
+  readOnly = false,
 }: SqlEditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const settings = useRef(new Compartment());
   const autocompleteSettings = useRef(new Compartment());
+  const names = useRef(new Compartment());
   const previousResetVersion = useRef(resetVersion);
-  const latest = useRef({ value, onChange, onSubmit, onInsertTable });
-  latest.current = { value, onChange, onSubmit, onInsertTable };
-  const previousInsertVersion = useRef(insertTableVersion);
+  const latest = useRef({ value, onChange, onSubmit });
+  latest.current = { value, onChange, onSubmit };
 
   useEffect(() => {
     if (!host.current) return;
@@ -164,6 +191,9 @@ export default function CodeMirrorSqlEditor({
         extensions: [
           Prec.highest(
             keymap.of([
+              // Ctrl-Space switches input sources on macOS; F2 works there.
+              { key: "Ctrl-Space", run: pickAtCursor },
+              { key: "F2", run: pickAtCursor },
               {
                 key: "Mod-Enter",
                 run: () => {
@@ -178,7 +208,7 @@ export default function CodeMirrorSqlEditor({
           history(),
           sqlTableSelections,
           keymap.of([...defaultKeymap, ...historyKeymap]),
-          sql(),
+          sql({ dialect: sqlDialect }),
           syntaxHighlighting(highlight),
           bracketMatching(),
           EditorView.lineWrapping,
@@ -191,7 +221,18 @@ export default function CodeMirrorSqlEditor({
             autocapitalize: "off",
           }),
           settings.current.of(accessibleNameAndDescription(label, describedBy)),
-          autocompleteSettings.current.of(sqlTableAutocomplete(tableOptions)),
+          names.current.of(sqlEditorNames.of({ tables: tableOptions, bound })),
+          sqlNameExtensions({ editable: !readOnly }),
+          readOnly
+            ? [
+                EditorState.readOnly.of(true),
+                EditorView.editable.of(false),
+                EditorView.editorAttributes.of({ class: "cm-readonly" }),
+                EditorView.contentAttributes.of({ "aria-readonly": "true" }),
+              ]
+            : autocompleteSettings.current.of(
+                sqlTableAutocomplete(tableOptions, nameCompletionSources),
+              ),
           EditorView.updateListener.of((update) => {
             if (update.transactions.some((tr) => tr.isUserEvent("reset.value")))
               return;
@@ -240,42 +281,32 @@ export default function CodeMirrorSqlEditor({
   }, [label, describedBy]);
 
   useEffect(() => {
-    const editor = view.current;
-    if (!editor || previousInsertVersion.current === insertTableVersion) return;
-    previousInsertVersion.current = insertTableVersion;
-    const at = editor.state.selection.main.head;
-    editor.focus();
-    editor.dispatch({
-      changes: { from: at, insert: "@" },
-      selection: { anchor: at + 1 },
-      userEvent: "input.type",
-    });
-    const fits =
-      findTableMention(editor.state.doc.toString(), at + 1) !== undefined;
-    if (fits) startCompletion(editor);
-    else {
-      // No table can go here: take the @ back out.
-      editor.dispatch({
-        changes: { from: at, to: at + 1 },
-        selection: { anchor: at },
-        userEvent: "delete",
-      });
-    }
-    latest.current.onInsertTable?.(fits);
-  }, [insertTableVersion]);
-
-  useEffect(() => {
     view.current?.dispatch({
-      effects: autocompleteSettings.current.reconfigure(
-        sqlTableAutocomplete(tableOptions),
+      effects: names.current.reconfigure(
+        sqlEditorNames.of({ tables: tableOptions, bound }),
       ),
     });
-  }, [tableOptions]);
+  }, [tableOptions, bound]);
+
+  // Only a new table list rebuilds the completion: rebuilding it on every
+  // edit would drop an open `@` list mid-typing.
+  useEffect(() => {
+    if (readOnly) return;
+    view.current?.dispatch({
+      effects: autocompleteSettings.current.reconfigure(
+        sqlTableAutocomplete(tableOptions, nameCompletionSources),
+      ),
+    });
+  }, [tableOptions, readOnly]);
 
   return (
     <div
       ref={host}
-      className="w-full overflow-hidden rounded-lg border font-mono border-slate-200 bg-white focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500"
+      className={`w-full overflow-hidden rounded-lg border font-mono border-slate-200 ${
+        readOnly
+          ? "bg-slate-75"
+          : "bg-white focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500"
+      }`}
     />
   );
 }
