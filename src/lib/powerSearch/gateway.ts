@@ -13,7 +13,8 @@
  *  - `GET /search/ad-hoc/{id}/preview/{lines}`: CSV text as a JSON string.
  *  - `GET /storage/download/ad-hoc-query/{id}`: the CSV.
  *
- * One transport call per operation, no retry.
+ * One transport call per operation. The transport renews an expired token and
+ * sends the call again once (`useApi`); a 401 left after that is handed back.
  */
 
 import { buildFieldQuery } from "@/lib/datasetPermissions/gateway";

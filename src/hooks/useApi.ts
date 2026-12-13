@@ -373,13 +373,19 @@ export function useApi() {
 
   const powerSearchGateway = useMemo<PowerSearchGateway>(
     () =>
+      // A run refused with 401 has not started: the Gateway checks and
+      // exchanges the token before forwarding it. So an expired token is
+      // renewed and the run sent again once, as long as the session still
+      // belongs to the same user.
       createPowerSearchGateway((path, init) =>
         makeRequest(
           path,
           init,
-          init.method === "GET" && principalId !== null
-            ? { expectedPrincipalId: principalId }
-            : { retryOn401: false },
+          principalId === null
+            ? { retryOn401: false }
+            : init.method === "GET"
+              ? { expectedPrincipalId: principalId }
+              : { expectedPrincipalId: principalId, signOutOnFailure: false },
         ),
       ),
     [makeRequest, principalId],
