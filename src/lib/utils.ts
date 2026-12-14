@@ -104,6 +104,13 @@ export interface AuthRetryPolicy {
    * another account's credentials, and that account is not logged out either.
    */
   readonly expectedPrincipalId?: string;
+  /**
+   * `false` never signs out: when the refresh fails, yields the same token or
+   * the retry is refused again, the last 401 received is returned for the
+   * caller to classify. For a request whose 401 can also mean a refusal the
+   * caller reports itself, such as a missing grant.
+   */
+  readonly signOutOnFailure?: boolean;
 }
 
 const abortError = (): DOMException =>
@@ -208,6 +215,10 @@ export async function fetchWithAuth(
     return response;
   }
 
+  // Without a sign-out, a failed renewal hands back the last 401 received.
+  const giveUp = (last: Response) =>
+    policy?.signOutOnFailure === false ? last : forceLogoutResponse();
+
   let freshSession: any = null;
   try {
     freshSession = await getSession();
@@ -237,7 +248,7 @@ export async function fetchWithAuth(
   const refreshFailed = freshSession?.error === "RefreshAccessTokenError";
 
   if (!newToken || refreshFailed) {
-    return forceLogoutResponse();
+    return giveUp(response);
   }
 
   const retryHeaders = new Headers(init?.headers);
@@ -246,7 +257,7 @@ export async function fetchWithAuth(
     ?.replace(/^Bearer\s+/i, "");
 
   if (previousToken && previousToken === newToken) {
-    return forceLogoutResponse();
+    return giveUp(response);
   }
 
   retryHeaders.set("Authorization", `Bearer ${newToken}`);
@@ -266,7 +277,7 @@ export async function fetchWithAuth(
   if (optedIn) throwIfAborted(init?.signal);
 
   if (response.status === 401) {
-    return forceLogoutResponse();
+    return giveUp(response);
   }
 
   return response;
@@ -399,4 +410,14 @@ export function getMimeTypeName(mimeType?: string): string {
   if (!mimeType) return "-";
   const parts = mimeType.split("/");
   return parts.length > 1 ? parts[1] : parts[0];
+}
+
+/**
+ * Cuts a long name in the middle, keeping its start and its end (`.csv`,
+ * a hash suffix), which is what tells generated file names apart.
+ */
+export function middleEllipsis(text: string, max = 40): string {
+  if (text.length <= max) return text;
+  const tail = Math.ceil((max - 1) / 3);
+  return `${text.slice(0, max - 1 - tail)}…${text.slice(-tail)}`;
 }

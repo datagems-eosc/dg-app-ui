@@ -41,7 +41,9 @@ import { getNavigationUrl } from "@/lib/utils";
 import type { Message } from "@/types/chat";
 import type { ApiCollection, Collection } from "@/types/collection";
 import AddDatasetsModal from "../AddDatasetsModal";
+import { PowerSearchProvider } from "../PowerSearch/PowerSearchContext";
 import SelectedDatasetsPanel from "../SelectedDatasetsPanel";
+import { useChatPowerSearch } from "./useChatPowerSearch";
 
 interface ChatProps {
   selectedDatasets: string[];
@@ -263,6 +265,11 @@ export default function Chat({
   >({});
   const router = useRouter();
   const api = useApi();
+  const { powerSearch } = useChatPowerSearch({
+    powerSearchGateway: api.powerSearchGateway,
+    sessionPrincipalId: api.sessionPrincipalId,
+    datasetIds: selectedDatasets,
+  });
 
   // Determine initial visibility of the right panel responsively (show on >= sm)
   useEffect(() => {
@@ -1273,20 +1280,27 @@ export default function Chat({
                 className={`${messages.length === 0 && isGeneratingAIResponse ? "min-h-[200px]" : "min-h-0"}`}
                 ref={messagesEndRef}
               >
-                <ChatMessages
-                  messages={messages}
-                  isMessagesLoading={isMessagesLoading}
-                  pendingStep={isGeneratingAIResponse ? workingStep : undefined}
-                  messagesEndRef={messagesEndRef}
-                  onSourcesClick={handleSourcesClick}
-                  onRecommendationClick={handleRecommendationClick}
-                  onDatasetProposalConfirm={handleDatasetProposalConfirm}
-                  onDatasetProposalReselect={handleDatasetProposalReselect}
-                  onDatasetProposalToggle={handleDatasetProposalToggle}
-                  selectedDatasetIds={selectedDatasets}
-                  isRequestPending={isInputDisabled}
-                  showSelectedPanel={showSelectedPanel}
-                />
+                <PowerSearchProvider
+                  key={api.sessionPrincipalId}
+                  value={powerSearch}
+                >
+                  <ChatMessages
+                    messages={messages}
+                    isMessagesLoading={isMessagesLoading}
+                    pendingStep={
+                      isGeneratingAIResponse ? workingStep : undefined
+                    }
+                    messagesEndRef={messagesEndRef}
+                    onSourcesClick={handleSourcesClick}
+                    onRecommendationClick={handleRecommendationClick}
+                    onDatasetProposalConfirm={handleDatasetProposalConfirm}
+                    onDatasetProposalReselect={handleDatasetProposalReselect}
+                    onDatasetProposalToggle={handleDatasetProposalToggle}
+                    selectedDatasetIds={selectedDatasets}
+                    isRequestPending={isInputDisabled}
+                    showSelectedPanel={showSelectedPanel}
+                  />
+                </PowerSearchProvider>
               </div>
             )
           )}

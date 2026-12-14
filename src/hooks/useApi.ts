@@ -50,6 +50,11 @@ import {
   logWarn,
 } from "@/lib/logger";
 import {
+  createPowerSearchGateway,
+  type PowerSearchGateway,
+} from "@/lib/powerSearch/gateway";
+import { readablePrincipalId } from "@/lib/sessionPrincipal";
+import {
   type AuthRetryPolicy,
   fetchWithAuth,
   getApiBaseUrl,
@@ -142,9 +147,6 @@ const gatewayRequestUrl = (baseUrl: string, endpoint: string): string => {
   if (!baseUrl) throw new Error("The Gateway URL is not configured.");
   return `${baseUrl}/gw/api${endpoint}`;
 };
-
-const readablePrincipalId = (value: unknown): string | null =>
-  typeof value === "string" && value.trim() !== "" ? value : null;
 
 const failedRequest = async (
   operation: string,
@@ -367,6 +369,26 @@ export function useApi() {
       ),
     };
   }, [makeRequest, authAvailability, principalId, gatewayOrigin]);
+
+  const powerSearchGateway = useMemo<PowerSearchGateway>(
+    () =>
+      // A run refused with 401 has not started: the Gateway checks and
+      // exchanges the token before forwarding it. So an expired token is
+      // renewed and the run sent again once, as long as the session still
+      // belongs to the same user.
+      createPowerSearchGateway((path, init) =>
+        makeRequest(
+          path,
+          init,
+          principalId === null
+            ? { retryOn401: false }
+            : init.method === "GET"
+              ? { expectedPrincipalId: principalId }
+              : { expectedPrincipalId: principalId, signOutOnFailure: false },
+        ),
+      ),
+    [makeRequest, principalId],
+  );
 
   const queryDatasets = useCallback(
     async (payload: any): Promise<any> => {
@@ -1968,6 +1990,7 @@ export function useApi() {
     sessionPrincipalId: authAvailability === "available" ? principalId : null,
     datasetOnboarding,
     datasetPermissions,
+    powerSearchGateway,
     classifyIntent,
     queryDatasets,
     queryCollections,

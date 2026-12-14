@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { tabbableWithin } from "@/hooks/useModalFocus";
+import { SESSION_RECORD_KEY } from "@/lib/datasetOnboarding/recovery";
 import DashboardLayout from "./DashboardLayout";
 
 let session: { user: { name: string } } | null = { user: { name: "Test" } };
@@ -14,9 +15,10 @@ vi.mock("@/contexts/CollectionsContext", () => ({
   useCollections: () => collections,
 }));
 vi.mock("@/hooks/useApi", () => ({ useApi: () => ({ hasToken: true }) }));
+const signOut = vi.hoisted(() => vi.fn());
 vi.mock("next-auth/react", () => ({
   useSession: () => ({ data: session }),
-  signOut: vi.fn(),
+  signOut,
 }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
@@ -30,16 +32,23 @@ vi.mock("@ui/MainHeader", () => ({
   MainHeader: ({
     isSidebarOpen,
     onToggleSidebar,
+    onLogout,
   }: {
     isSidebarOpen: boolean;
     onToggleSidebar: () => void;
+    onLogout: () => void;
   }) => (
-    <button
-      type="button"
-      aria-label="Navigation"
-      aria-expanded={isSidebarOpen}
-      onClick={onToggleSidebar}
-    />
+    <>
+      <button
+        type="button"
+        aria-label="Navigation"
+        aria-expanded={isSidebarOpen}
+        onClick={onToggleSidebar}
+      />
+      <button type="button" tabIndex={-1} onClick={onLogout}>
+        Sign out
+      </button>
+    </>
   ),
 }));
 vi.mock("../CollectionSettingsModal", () => ({ default: () => null }));
@@ -48,6 +57,51 @@ describe("DashboardLayout", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     session = { user: { name: "Test" } };
+  });
+
+  describe("sign-out", () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+      sessionStorage.clear();
+    });
+
+    it("removes the stored Language run before the session ends", () => {
+      sessionStorage.setItem("language_analysis", "{}");
+      let storedAtSignOut: string | null = "not called";
+      signOut.mockImplementation(() => {
+        storedAtSignOut = sessionStorage.getItem("language_analysis");
+      });
+      render(<DashboardLayout>page</DashboardLayout>);
+
+      fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+
+      expect(signOut).toHaveBeenCalledWith({ callbackUrl: "/" });
+      expect(storedAtSignOut).toBeNull();
+    });
+
+    it("removes the dataset onboarding record before the session ends", () => {
+      sessionStorage.setItem(SESSION_RECORD_KEY, "{}");
+      let storedAtSignOut: string | null = "not called";
+      signOut.mockImplementation(() => {
+        storedAtSignOut = sessionStorage.getItem(SESSION_RECORD_KEY);
+      });
+      render(<DashboardLayout>page</DashboardLayout>);
+
+      fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+
+      expect(storedAtSignOut).toBeNull();
+    });
+
+    it("still signs out when storage is blocked", () => {
+      vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
+        throw new Error("SecurityError");
+      });
+      render(<DashboardLayout>page</DashboardLayout>);
+
+      fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+
+      expect(signOut).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("leaves loading the collection lists to the provider", () => {

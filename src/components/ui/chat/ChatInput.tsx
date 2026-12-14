@@ -2,14 +2,12 @@
 
 import { ArrowUpRight, CloudSun } from "lucide-react";
 import React, { useEffect, useImperativeHandle, useRef, useState } from "react";
-import { useFeatureFlag } from "@/contexts/FeatureFlagsContext";
 import type { ShownError } from "@/lib/gatewayError";
 import { cn } from "@/lib/utils";
 import type { ApiCollection, Collection } from "@/types/collection";
 import { Button } from "../Button";
 import { CollectionsDropdown } from "../CollectionsDropdown";
 import { ErrorMessage } from "../ErrorMessage";
-import SmartSwitch from "../SmartSwitch";
 
 interface ChatInputProps {
   value: string;
@@ -62,31 +60,7 @@ export const ChatInput = React.forwardRef<ChatInputRef, ChatInputProps>(
     const [_isFocused, setIsFocused] = useState(false);
     const [showTopFade, setShowTopFade] = useState(false);
     const [showBottomFade, setShowBottomFade] = useState(false);
-    const [isExpertMode, setIsExpertMode] = useState(false);
-    const expertModeEnabled = useFeatureFlag("expertMode");
     const hasText = value.trim().length > 0;
-
-    useEffect(() => {
-      try {
-        const saved = window.localStorage.getItem("expertMode");
-        if (saved === "1") setIsExpertMode(true);
-        if (saved === "0") setIsExpertMode(false);
-      } catch {}
-    }, []);
-
-    useEffect(() => {
-      try {
-        window.localStorage.setItem("expertMode", isExpertMode ? "1" : "0");
-      } catch {}
-
-      try {
-        window.dispatchEvent(
-          new CustomEvent("expert-mode-change", {
-            detail: { enabled: isExpertMode },
-          }),
-        );
-      } catch {}
-    }, [isExpertMode]);
 
     // Expose focus and setCursorToEnd methods to parent
     useImperativeHandle(ref, () => ({
@@ -237,46 +211,6 @@ export const ChatInput = React.forwardRef<ChatInputRef, ChatInputProps>(
                         : "Collections"}
                     </Button>
                   ) : null}
-
-                  {expertModeEnabled && (
-                    <div
-                      className={cn(
-                        "inline-flex items-center gap-3 rounded-3xl shadow-s1 border border-slate-350 bg-white h-10 px-4 py-2",
-                        disabled &&
-                          "opacity-50 cursor-not-allowed pointer-events-none",
-                      )}
-                    >
-                      <SmartSwitch
-                        checked={isExpertMode}
-                        onChange={setIsExpertMode}
-                        ariaLabel="Expert mode"
-                        disabled={disabled}
-                        size="sm"
-                      />
-                      <span
-                        role="button"
-                        tabIndex={disabled ? -1 : 0}
-                        onClick={() => {
-                          if (disabled) return;
-                          setIsExpertMode((current) => !current);
-                        }}
-                        onKeyDown={(e) => {
-                          if (disabled) return;
-                          if (e.key === "Enter" || e.key === " ") {
-                            e.preventDefault();
-                            setIsExpertMode((current) => !current);
-                          }
-                        }}
-                        className={cn(
-                          "text-body-14-regular text-gray-750 whitespace-nowrap select-none",
-                          disabled ? "cursor-not-allowed" : "cursor-pointer",
-                        )}
-                        aria-label="Toggle expert mode"
-                      >
-                        Expert Mode
-                      </span>
-                    </div>
-                  )}
                 </div>
 
                 <Button

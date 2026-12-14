@@ -1,5 +1,9 @@
 import { render } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const signOut = vi.hoisted(() => vi.fn());
+vi.mock("next-auth/react", () => ({ signOut }));
+
 import {
   readConversationSelection,
   storeConversationSelection,
@@ -8,12 +12,8 @@ import {
   chatUrlForDatasets,
   readChatSelection,
 } from "@/lib/chatSelection/handover";
+import { SESSION_RECORD_KEY } from "@/lib/datasetOnboarding/recovery";
 import LogoutPage from "./page";
-
-const signOut = vi.fn();
-vi.mock("next-auth/react", () => ({
-  signOut: (...args: unknown[]) => signOut(...args),
-}));
 
 const CONV = "c0ffee00-0000-4000-8000-0000000000f1";
 const A = "3e0a9d64-2c51-4b8f-9a7d-6f1b0c2e4d75";
@@ -23,6 +23,40 @@ const longList = Array.from(
 );
 
 describe("LogoutPage", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    sessionStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("removes the stored Language run before signing out", () => {
+    sessionStorage.setItem("language_analysis", "{}");
+    let storedAtSignOut: string | null = "not called";
+    signOut.mockImplementation(() => {
+      storedAtSignOut = sessionStorage.getItem("language_analysis");
+    });
+
+    render(<LogoutPage />);
+
+    expect(signOut).toHaveBeenCalledTimes(1);
+    expect(storedAtSignOut).toBeNull();
+  });
+
+  it("removes the dataset onboarding record before signing out", () => {
+    sessionStorage.setItem(SESSION_RECORD_KEY, "{}");
+    let storedAtSignOut: string | null = "not called";
+    signOut.mockImplementation(() => {
+      storedAtSignOut = sessionStorage.getItem(SESSION_RECORD_KEY);
+    });
+
+    render(<LogoutPage />);
+
+    expect(storedAtSignOut).toBeNull();
+  });
+
   it("removes every chat selection this tab keeps before signing out", () => {
     storeConversationSelection(CONV, "user-1", [A]);
     const url = chatUrlForDatasets(longList, "user-1");
@@ -34,5 +68,15 @@ describe("LogoutPage", () => {
       readChatSelection(new URLSearchParams(url.split("?")[1]), "user-1"),
     ).toEqual([]);
     expect(signOut).toHaveBeenCalledOnce();
+  });
+
+  it("still signs out when storage is blocked", () => {
+    vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
+      throw new Error("SecurityError");
+    });
+
+    render(<LogoutPage />);
+
+    expect(signOut).toHaveBeenCalledTimes(1);
   });
 });
