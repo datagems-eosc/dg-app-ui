@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Message } from "@/types/chat";
 import { AIMessage } from "../AIMessage";
 
@@ -137,11 +137,132 @@ describe("AIMessage", () => {
     );
 
     expect(
-      screen.getByRole("button", { name: "Open dataset Rainfall" }),
+      screen.getByRole("button", { name: "Rainfall" }),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: /sources?$/i }),
     ).not.toBeInTheDocument();
+  });
+
+  describe("dataset proposal follows the chat selection", () => {
+    const proposal: Message = {
+      ...defaultMessage,
+      datasetProposal: [
+        { id: "d1", title: "Rainfall" },
+        { id: "d2", title: "Stations" },
+      ],
+    };
+
+    afterEach(() => {
+      flags.datasetRecommendation = true;
+    });
+
+    it("offers to put the proposal back when nothing is selected", async () => {
+      const onReselect = vi.fn();
+      render(
+        <AIMessage
+          message={proposal}
+          selectedDatasetIds={[]}
+          onDatasetProposalReselect={onReselect}
+        />,
+      );
+
+      await userEvent.click(
+        screen.getByRole("button", { name: "Select these datasets" }),
+      );
+
+      expect(onReselect).toHaveBeenCalledOnce();
+    });
+
+    it("offers to answer from the selection otherwise", () => {
+      render(<AIMessage message={proposal} selectedDatasetIds={["d1"]} />);
+
+      expect(
+        screen.getByRole("button", {
+          name: "Answer from the selected dataset",
+        }),
+      ).toBeEnabled();
+    });
+
+    it("greys a proposed dataset the user removed from the selection", () => {
+      render(<AIMessage message={proposal} selectedDatasetIds={["d1"]} />);
+
+      expect(
+        screen.getByRole("button", { name: "Rainfall", pressed: true }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Stations", pressed: false }),
+      ).toBeInTheDocument();
+    });
+
+    it("toggles a dataset from its chip", async () => {
+      const onToggle = vi.fn();
+      render(
+        <AIMessage
+          message={proposal}
+          selectedDatasetIds={["d1"]}
+          onDatasetProposalToggle={onToggle}
+        />,
+      );
+
+      await userEvent.click(screen.getByRole("button", { name: "Stations" }));
+
+      expect(onToggle).toHaveBeenCalledWith("d2", "Stations");
+    });
+
+    it("shows no button on an earlier proposal, only the chips", () => {
+      render(
+        <AIMessage
+          message={proposal}
+          selectedDatasetIds={["d1"]}
+          isLatestProposal={false}
+        />,
+      );
+
+      expect(
+        screen.queryByRole("button", { name: /^(Answer|Select)/ }),
+      ).toBeNull();
+      expect(screen.getByRole("button", { name: "Rainfall" })).toBeEnabled();
+    });
+
+    it("disables the proposal button while a request is pending", () => {
+      render(
+        <AIMessage
+          message={proposal}
+          selectedDatasetIds={["d1"]}
+          isRequestPending
+        />,
+      );
+
+      expect(
+        screen.getByRole("button", {
+          name: "Answer from the selected dataset",
+        }),
+      ).toBeDisabled();
+    });
+
+    it("disables reselecting the proposal while a request is pending", () => {
+      render(
+        <AIMessage
+          message={proposal}
+          selectedDatasetIds={[]}
+          isRequestPending
+        />,
+      );
+
+      expect(
+        screen.getByRole("button", { name: "Select these datasets" }),
+      ).toBeDisabled();
+    });
+
+    it("renders no proposal button with the flag off", () => {
+      flags.datasetRecommendation = false;
+      render(<AIMessage message={proposal} selectedDatasetIds={[]} />);
+
+      expect(
+        screen.queryByRole("button", { name: /^(Answer|Select)/ }),
+      ).toBeNull();
+    });
   });
 
   it("places the suggestions after the Sources row", () => {

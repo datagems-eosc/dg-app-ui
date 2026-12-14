@@ -52,6 +52,7 @@ const mockDatasets = [
     access: "Open Access" as const,
     lastUpdated: "2024-01-01",
     tags: ["test"],
+    permissions: ["searchdataset"],
   },
 ];
 
@@ -500,7 +501,78 @@ describe("Browse selection availability", () => {
     mockUseFeatureFlag.mockReturnValue(true);
     renderBrowse();
     await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Add to collection" }),
+    );
     expect(screen.getByText("Add to Collection")).toBeInTheDocument();
+  });
+
+  it("drops a dataset from the collection list once the page no longer shows it", async () => {
+    const { rerender } = render(
+      <Browse
+        datasets={mockDatasets}
+        title="Favorites"
+        subtitle=""
+        collectionListShownOnly
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(screen.getByText("1 to add")).toBeInTheDocument();
+
+    rerender(
+      <Browse
+        datasets={[]}
+        title="Favorites"
+        subtitle=""
+        collectionListShownOnly
+      />,
+    );
+
+    expect(screen.queryByText("1 to add")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Add to collection" }),
+    ).toBeDisabled();
+  });
+
+  it("keeps the collection list across searches by default", async () => {
+    const { rerender } = render(
+      <Browse datasets={mockDatasets} title="Browse" subtitle="" />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+
+    rerender(<Browse datasets={[]} title="Browse" subtitle="" />);
+
+    expect(screen.getByText("1 to add")).toBeInTheDocument();
+  });
+
+  it("still names a dataset on the collection list after a search hides it", async () => {
+    const { rerender } = render(
+      <Browse datasets={mockDatasets} title="Browse" subtitle="" />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+
+    rerender(<Browse datasets={[]} title="Browse" subtitle="" />);
+
+    expect(screen.getByText("Test Dataset")).toBeVisible();
+    expect(
+      screen.queryByText("Dataset details not available."),
+    ).not.toBeInTheDocument();
+  });
+
+  it("takes a dataset a search hides off the collection list", async () => {
+    const { rerender } = render(
+      <Browse datasets={mockDatasets} title="Browse" subtitle="" />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    rerender(<Browse datasets={[]} title="Browse" subtitle="" />);
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Remove Test Dataset" }),
+    );
+
+    expect(screen.queryByText("Test Dataset")).not.toBeInTheDocument();
+    rerender(<Browse datasets={mockDatasets} title="Browse" subtitle="" />);
+    expect(screen.getByRole("button", { name: "Add" })).toBeInTheDocument();
   });
 
   it.each(["grid", "list"] as const)(
@@ -935,7 +1007,6 @@ describe("Browse – selected datasets actions", () => {
         showSelectedPanel
         selectedPackageIds={["pkg-1"]}
         onChatWithData={vi.fn()}
-        onAddToCollection={vi.fn()}
       />,
     );
 
@@ -944,6 +1015,9 @@ describe("Browse – selected datasets actions", () => {
       screen.getByRole("button", { name: /Climate Analysis Bundle/ }),
     );
     expect(screen.getByText("ERA5land")).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: /^Remove / }),
+    ).not.toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Chat with your data" }),
     ).toBeDisabled();

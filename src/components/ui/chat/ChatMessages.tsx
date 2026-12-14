@@ -21,6 +21,10 @@ interface ChatMessagesProps {
   onSourcesClick?: (messageId: string) => void;
   onRecommendationClick?: (recommendation: string) => void;
   onDatasetProposalConfirm?: (messageId: string) => void;
+  onDatasetProposalReselect?: (messageId: string) => void;
+  onDatasetProposalToggle?: (id: string, title: string) => void;
+  selectedDatasetIds?: string[];
+  isRequestPending?: boolean;
   showSelectedPanel?: boolean;
 }
 
@@ -32,6 +36,10 @@ export default function ChatMessages({
   onSourcesClick,
   onRecommendationClick,
   onDatasetProposalConfirm,
+  onDatasetProposalReselect,
+  onDatasetProposalToggle,
+  selectedDatasetIds,
+  isRequestPending,
   showSelectedPanel,
 }: ChatMessagesProps) {
   const isPending = pendingStep !== undefined;
@@ -72,6 +80,9 @@ export default function ChatMessages({
   const lastAIMessageId = [...sortedMessages]
     .reverse()
     .find((msg) => msg.type === "ai")?.id;
+  const latestProposalId = [...sortedMessages]
+    .reverse()
+    .find((msg) => (msg.datasetProposal?.length ?? 0) > 0)?.id;
 
   return (
     <div
@@ -86,6 +97,11 @@ export default function ChatMessages({
           onSourcesClick={onSourcesClick}
           onRecommendationClick={onRecommendationClick}
           onDatasetProposalConfirm={onDatasetProposalConfirm}
+          onDatasetProposalReselect={onDatasetProposalReselect}
+          onDatasetProposalToggle={onDatasetProposalToggle}
+          selectedDatasetIds={selectedDatasetIds}
+          isRequestPending={isRequestPending}
+          isLatestProposal={message.id === latestProposalId}
           isLastAIMessage={
             message.type === "ai" && message.id === lastAIMessageId
           }

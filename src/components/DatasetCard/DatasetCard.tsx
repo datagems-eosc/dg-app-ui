@@ -12,12 +12,13 @@ import {
   ChevronUp,
   FileCheck,
   HardDrive,
+  PackageCheck,
   PackagePlus,
   Star,
   X,
 } from "lucide-react";
 import type React from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import {
   getDisplayCollectionName,
   getDisplayCollections,
@@ -90,9 +91,11 @@ interface DatasetCardProps {
   viewMode?: "grid" | "list";
   onAddToCollection?: (dataset: Dataset) => void;
   showAddButton?: boolean; // NEW PROP
+  isAddedToCollection?: boolean;
   hasSidePanelOpen?: boolean; // NEW PROP to indicate if side panels are open
   isSmartSearchEnabled?: boolean; // NEW PROP for smart search functionality
   defaultExpanded?: boolean; // TEMP: opens card by default in smart test mode
+  selectDisabledReason?: string;
 }
 
 export default function DatasetCard({
@@ -107,10 +110,13 @@ export default function DatasetCard({
   viewMode = "grid",
   onAddToCollection,
   showAddButton = true, // default true for backward compatibility
+  isAddedToCollection = false,
   hasSidePanelOpen = false, // NEW PROP to indicate if side panels are open
   isSmartSearchEnabled = false, // NEW PROP for smart search functionality
   defaultExpanded = false,
+  selectDisabledReason,
 }: DatasetCardProps) {
+  const selectReasonId = useId();
   const { toggleFavorite, isFavorite } = useDataset();
   const isStarred = isFavorite(dataset.id);
   const isListMode = viewMode === "list";
@@ -181,11 +187,9 @@ export default function DatasetCard({
           ? "min-h-[280px]"
           : ""
       } ${
-        isSelected
+        isSelected || isMultiSelected || isAddedToCollection
           ? "border-blue-650 shadow-s2 bg-blue-75"
-          : isMultiSelected
-            ? "border-blue-650 shadow-s2 bg-blue-75"
-            : "border-slate-200 bg-white"
+          : "border-slate-200 bg-white"
       }`}
       onClick={onClick}
     >
@@ -336,19 +340,44 @@ export default function DatasetCard({
         {/* Action buttons */}
         {!isEditMode && (
           <div className="flex items-center gap-2">
-            {showSelectButton && onSelect && (
-              <Button variant="outline" size="sm" onClick={handleSelectClick}>
-                {isMultiSelected ? "Deselect" : "Select"}
-              </Button>
-            )}
+            {showSelectButton &&
+              onSelect &&
+              (selectDisabledReason && !isMultiSelected ? (
+                <Tooltip content={selectDisabledReason} position="top">
+                  <span
+                    data-testid="select-disabled-reason"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled
+                      aria-describedby={selectReasonId}
+                    >
+                      Select
+                    </Button>
+                    <span id={selectReasonId} className="sr-only">
+                      {selectDisabledReason}
+                    </span>
+                  </span>
+                </Tooltip>
+              ) : (
+                <Button variant="outline" size="sm" onClick={handleSelectClick}>
+                  {isMultiSelected ? "Deselect" : "Select"}
+                </Button>
+              ))}
             {showAddButton && (
               <Button
                 variant="outline"
                 size="sm"
                 onClick={handleAddToCollectionClick}
               >
-                <PackagePlus className="w-4 h-4 mr-1 text-icon" />
-                Add
+                {isAddedToCollection ? (
+                  <PackageCheck className="w-4 h-4 mr-1 text-icon" />
+                ) : (
+                  <PackagePlus className="w-4 h-4 mr-1 text-icon" />
+                )}
+                {isAddedToCollection ? "Added" : "Add"}
               </Button>
             )}
           </div>
