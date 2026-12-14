@@ -129,7 +129,7 @@ describe("parseSearchInDataExploreResponse", () => {
       ["d-1"],
     );
 
-    expect(parsed?.content).toBe("Table Results:\n");
+    expect(parsed?.content).toBe("");
     expect(parsed?.tableData).toEqual(table);
     expect(logWarn).not.toHaveBeenCalled();
   });
@@ -219,7 +219,7 @@ describe("an answer with no result", () => {
       1,
     );
 
-    expect(parsed.content).toBe("Table Results:\n");
+    expect(parsed.content).toBe("");
     expect(parsed.tableData).toEqual(TABLE);
   });
 });

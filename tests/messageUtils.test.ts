@@ -213,7 +213,7 @@ test("parseConversationMessage - kind 3 (new AI format) with table data", () => 
   const result = parseConversationMessage(msg, 0);
 
   assert.equal(result.type, "ai");
-  assert.equal(result.content, "Table Results:\n");
+  assert.equal(result.content, "");
   assert.ok(result.tableData);
   assert.equal(result.tableData?.columns.length, 2);
   assert.equal(result.tableData?.rows.length, 1);
@@ -348,7 +348,7 @@ test("parseSearchInDataExploreResponse - returns message with table data", () =>
 
   assert.ok(result);
   assert.equal(result?.type, "ai");
-  assert.equal(result?.content, "Table Results:\n");
+  assert.equal(result?.content, "");
   assert.ok(result?.tableData);
   assert.equal(result?.tableData?.columns.length, 2);
   assert.equal(result?.tableData?.rows.length, 1);

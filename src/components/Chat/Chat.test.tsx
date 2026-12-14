@@ -42,6 +42,9 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/chat",
   useSearchParams: () => address.params,
 }));
+vi.mock("@/contexts/FeatureFlagsContext", () => ({
+  useFeatureFlag: () => false,
+}));
 vi.mock("@/hooks/useApi", () => ({ useApi: () => apiProxy }));
 vi.mock("@/contexts/CollectionsContext", () => ({
   useCollections: () => ({

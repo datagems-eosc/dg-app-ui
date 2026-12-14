@@ -295,6 +295,57 @@ describe("default callers keep their existing behaviour", () => {
 // Principal-verified retry — onboarding reads
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// No sign-out — power-search runs
+// ---------------------------------------------------------------------------
+
+describe("signOutOnFailure: false", () => {
+  const policy: AuthRetryPolicy = { signOutOnFailure: false };
+
+  it("still refreshes and retries once with the new credentials", async () => {
+    const ok = new Response("{}", { status: 200 });
+    const { calls } = createFetch((call) =>
+      call === 1 ? unauthorized("expired") : ok,
+    );
+    mockGetSession.mockResolvedValue({ accessToken: "new-token" });
+
+    expect(await fetchWithAuth(URL_UNDER_TEST, BEARER_INIT, policy)).toBe(ok);
+    expect(calls).toHaveLength(2);
+    expect(headerOf(calls[1], "Authorization")).toBe("Bearer new-token");
+  });
+
+  it.each([
+    ["the refresh yields no token", null],
+    [
+      "the refresh itself failed",
+      { accessToken: "new-token", error: "RefreshAccessTokenError" },
+    ],
+    ["the refreshed token is unchanged", { accessToken: "old-token" }],
+  ])("returns the original 401 when %s", async (_label, fresh) => {
+    const original = unauthorized("kept");
+    const { calls } = createFetch(() => original);
+    mockGetSession.mockResolvedValue(fresh);
+
+    const response = await fetchWithAuth(URL_UNDER_TEST, BEARER_INIT, policy);
+
+    expect(calls).toHaveLength(1);
+    expect(response).toBe(original);
+  });
+
+  it("returns the retry's 401 when the retry is refused as well", async () => {
+    const second = unauthorized("second");
+    const { calls } = createFetch((call) =>
+      call === 1 ? unauthorized("first") : second,
+    );
+    mockGetSession.mockResolvedValue({ accessToken: "new-token" });
+
+    const response = await fetchWithAuth(URL_UNDER_TEST, BEARER_INIT, policy);
+
+    expect(calls).toHaveLength(2);
+    expect(response).toBe(second);
+  });
+});
+
 describe("expectedPrincipalId", () => {
   it("refreshes and retries once for the same verified principal", async () => {
     const original = unauthorized("same-principal");
