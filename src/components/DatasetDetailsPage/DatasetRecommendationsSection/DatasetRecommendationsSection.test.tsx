@@ -141,6 +141,46 @@ describe("DatasetRecommendationsSection — notes", () => {
   );
 });
 
+describe("DatasetRecommendationsSection — error details", () => {
+  const REFERENCE = "924cb525-fdb6-4049-ac05-79c5a28f077b";
+
+  it.each<[string, () => void]>([
+    [
+      "the recommend request",
+      () =>
+        getDatasetRecommendations.mockResolvedValue({
+          status: "failed",
+          reference: REFERENCE,
+        }),
+    ],
+    [
+      "the feature status",
+      () =>
+        getDatasetFeatures.mockResolvedValue({
+          unread: true,
+          reference: REFERENCE,
+        }),
+    ],
+  ])(
+    "keeps the reference of a failure of %s behind the error details",
+    async (_, arrange) => {
+      arrange();
+
+      render(<DatasetRecommendationsSection datasetId="d1" />);
+
+      const notice = await screen.findByTestId("notice");
+      expect(notice).toHaveTextContent(FAILED_NOTE);
+      expect(notice).not.toHaveTextContent(REFERENCE);
+      fireEvent.click(
+        within(notice).getByRole("button", { name: "Show error details" }),
+      );
+      expect(
+        screen.getByRole("dialog", { name: "Error details" }),
+      ).toHaveTextContent(`Reference: ${REFERENCE}`);
+    },
+  );
+});
+
 describe("DatasetRecommendationsSection — feature status", () => {
   it.each<[string, () => void, string]>([
     [
@@ -159,7 +199,7 @@ describe("DatasetRecommendationsSection — feature status", () => {
     ],
     [
       "cannot be read (refused, failed, no session)",
-      () => getDatasetFeatures.mockResolvedValue(null),
+      () => getDatasetFeatures.mockResolvedValue({ unread: true }),
       FAILED_NOTE,
     ],
     [
@@ -581,7 +621,7 @@ describe("DatasetRecommendationsSection — session token refresh", () => {
   });
 
   it("reads the feature status once more with a refreshed token after it could not be read", async () => {
-    getDatasetFeatures.mockResolvedValueOnce(null);
+    getDatasetFeatures.mockResolvedValueOnce({ unread: true });
     getDatasetRecommendations.mockResolvedValue(
       datasets({ id: "r1", name: "Alpha Dataset" }),
     );
@@ -633,7 +673,7 @@ describe("DatasetRecommendationsSection — session token refresh", () => {
     mocks.token = "second";
     rerender(<DatasetRecommendationsSection datasetId="d1" />);
     await act(async () => {
-      resolveFirst(null);
+      resolveFirst({ unread: true });
     });
 
     expect(await screen.findByText("Alpha Dataset")).toBeInTheDocument();
@@ -642,7 +682,7 @@ describe("DatasetRecommendationsSection — session token refresh", () => {
   });
 
   it("keeps the not-available note when the feature status still cannot be read with the refreshed token", async () => {
-    getDatasetFeatures.mockResolvedValue(null);
+    getDatasetFeatures.mockResolvedValue({ unread: true });
     const { rerender } = render(
       <DatasetRecommendationsSection datasetId="d1" />,
     );

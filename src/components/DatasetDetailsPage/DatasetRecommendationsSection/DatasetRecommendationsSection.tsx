@@ -1,6 +1,7 @@
 "use client";
 
 import { Chip } from "@ui/Chip";
+import { ErrorMessage } from "@ui/ErrorMessage";
 import FormattedText from "@ui/FormattedText";
 import { Notice } from "@ui/Notice";
 import { WorkingStatus } from "@ui/WorkingStatus";
@@ -82,7 +83,20 @@ export default function DatasetRecommendationsSection({
           )}
           {/* Mount the live region before its announcement. */}
           <div role="status">
-            {note && <Notice tone="neutral" title={note} />}
+            {note && (
+              <Notice
+                tone="neutral"
+                title={
+                  <ErrorMessage
+                    error={
+                      result?.status === "failed" && result.reference
+                        ? { text: note, reference: result.reference }
+                        : { text: note }
+                    }
+                  />
+                }
+              />
+            )}
           </div>
         </div>
       </div>

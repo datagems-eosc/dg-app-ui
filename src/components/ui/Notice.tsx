@@ -133,7 +133,7 @@ export function InlineNotice({
 
 interface NoticeProps {
   tone: NoticeTone;
-  title: string;
+  title: ReactNode;
   /**
    * Text or markup (paragraphs, a list) under the title. Absent when the
    * title already says everything useful.

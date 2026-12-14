@@ -14,6 +14,18 @@ export type DatasetFeatures = {
   recommendation?: boolean;
 };
 
+/**
+ * The feature status could not be read (no session, refused, failed, no
+ * `features` in the answer), with the Gateway's reference when it gave one.
+ */
+export type FeaturesUnread = {
+  readonly unread: true;
+  readonly reference?: string;
+};
+
+export const featuresUnread = (reference?: string | null): FeaturesUnread =>
+  reference ? { unread: true, reference } : { unread: true };
+
 const FLAGS = ["profiled", "packaged", "recommendation"] as const;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>

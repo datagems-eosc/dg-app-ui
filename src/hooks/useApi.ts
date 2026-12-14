@@ -8,7 +8,12 @@ import type {
   ConversationDatasetLinks,
   ConversationDatasetPatchItem,
 } from "@/lib/chatSelection/conversationSelection";
-import { type DatasetFeatures, featuresFromBody } from "@/lib/datasetFeatures";
+import {
+  type DatasetFeatures,
+  type FeaturesUnread,
+  featuresFromBody,
+  featuresUnread,
+} from "@/lib/datasetFeatures";
 import {
   createDatasetAccessReader,
   type DatasetAccessReader,
@@ -1386,12 +1391,15 @@ export function useApi() {
         );
 
         if (!response.ok) {
-          logApiError(
+          const error = reportGatewayError(
             "getDatasetRecommendations",
-            { status: response.status },
+            await readGatewayError(response),
             { datasetId },
           );
-          return recommendationsFromStatus(response.status);
+          const result = recommendationsFromStatus(response.status);
+          return result.status === "failed" && error.correlationId
+            ? { ...result, reference: error.correlationId }
+            : result;
         }
 
         const result = recommendationsFromBody(await response.json());
@@ -1421,8 +1429,8 @@ export function useApi() {
     async (
       datasetId: string,
       { signal }: { signal?: AbortSignal } = {},
-    ): Promise<DatasetFeatures | null> => {
-      if (!credentialsRef.current.token) return null;
+    ): Promise<DatasetFeatures | FeaturesUnread> => {
+      if (!credentialsRef.current.token) return featuresUnread();
       try {
         const endpoint = `/dataset/${encodeURIComponent(
           datasetId,
@@ -1439,21 +1447,21 @@ export function useApi() {
           { retryOn401: false },
         );
         if (!response.ok) {
-          logApiError(
+          const error = reportGatewayError(
             "getDatasetFeatures",
-            { status: response.status },
+            await readGatewayError(response),
             { datasetId },
           );
-          return null;
+          return featuresUnread(error.correlationId);
         }
         const features = featuresFromBody(await response.json());
         logApiResponse("getDatasetFeatures", { datasetId, features });
-        return features;
+        return features ?? featuresUnread();
       } catch (error) {
         if (!signal?.aborted) {
           logApiError("getDatasetFeatures", error, { datasetId });
         }
-        return null;
+        return featuresUnread();
       }
     },
     [makeRequest],
