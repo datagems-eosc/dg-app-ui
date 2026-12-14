@@ -5,12 +5,14 @@ import { downloadChartImage } from "@ui/chat/answer/downloads";
 import { Download } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
+import { ErrorMessage } from "@/components/ui/ErrorMessage";
 import { InlineNotice, Notice } from "@/components/ui/Notice";
 import { SqlEditor } from "@/components/ui/SqlEditor";
 import { WorkingStatus } from "@/components/ui/WorkingStatus";
 import { uniqueColumnNames } from "@/lib/answerData/csv";
 import { interpretAnswerData } from "@/lib/answerData/interpret";
 import { saveOriginalFile } from "@/lib/fileDownload";
+import type { ShownError } from "@/lib/gatewayError";
 import type { CsvTable } from "@/lib/powerSearch/csv";
 import type { PowerSearchGateway } from "@/lib/powerSearch/gateway";
 import {
@@ -121,6 +123,18 @@ const toTableData = (table: CsvTable): TableData => {
   };
 };
 
+const failureMessage = (
+  run: Extract<Run, { status: "failed" }>,
+  warnings: readonly LimitWarning[],
+): ShownError => {
+  if (run.reason !== null) return { text: run.reason };
+  const text =
+    warnings.length > 0
+      ? FAILURE_TEXT[warnings[0]]
+      : "The service didn't say why. Check the SQL and the limits above, then try again.";
+  return run.reference === null ? { text } : { text, reference: run.reference };
+};
+
 const rowsLabel = (count: number) => `${count} ${count === 1 ? "row" : "rows"}`;
 
 /** What still keeps Run off when no blocker applies: a table to bind. */
@@ -213,12 +227,7 @@ function RunResult({
         <Notice
           tone="problem"
           title="The query didn't run"
-          body={
-            run.reason ??
-            (warnings.length > 0
-              ? FAILURE_TEXT[warnings[0]]
-              : "The service didn't say why. Check the SQL and the limits above, then try again.")
-          }
+          body={<ErrorMessage error={failureMessage(run, warnings)} />}
         />
       );
       break;

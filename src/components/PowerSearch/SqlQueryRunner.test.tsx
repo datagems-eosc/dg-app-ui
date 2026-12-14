@@ -372,7 +372,7 @@ describe("SqlQueryRunner", () => {
     },
   );
 
-  it("gives a generic message without the reference when the service gave no reason", async () => {
+  it("keeps the reference of a run the service gave no reason for in the error details", async () => {
     const { user } = renderRunner(
       "SELECT t.x FROM tmean t",
       ["era5"],
@@ -386,11 +386,89 @@ describe("SqlQueryRunner", () => {
     );
     await tablesBound();
     await user.click(runButton());
+    const result = await screen.findByRole("region", { name: "Run result" });
     expect(
-      await screen.findByText(
+      await within(result).findByText(
+        /The service didn't say why\. Check the SQL and the limits above, then try again\./,
+      ),
+    ).toBeInTheDocument();
+    expect(result).not.toHaveTextContent("b985fe9c");
+
+    await user.click(
+      within(result).getByRole("button", { name: "Show error details" }),
+    );
+    const dialog = screen.getByRole("dialog", { name: "Error details" });
+    expect(dialog).toHaveTextContent(
+      "Reference: b985fe9c-0c2b-40ba-be09-64edafac8454",
+    );
+  });
+
+  it("keeps the reference behind the limit hint when the SQL trips a known limit", async () => {
+    const { user } = renderRunner(
+      "SELECT * FROM tmean",
+      ["era5"],
+      fakeGateway({
+        evaluate: { kind: "failed", reason: null, reference: "abc-123" },
+      }),
+    );
+    await tablesBound();
+    await user.click(runButton());
+    const result = await screen.findByRole("region", { name: "Run result" });
+    expect(
+      await within(result).findByText(
+        /SELECT \* isn't supported yet: list the columns you need\./,
+      ),
+    ).toBeInTheDocument();
+    await user.click(
+      within(result).getByRole("button", { name: "Show error details" }),
+    );
+    expect(
+      screen.getByRole("dialog", { name: "Error details" }),
+    ).toHaveTextContent("Reference: abc-123");
+  });
+
+  it("shows the service's own reason without error details", async () => {
+    const { user } = renderRunner(
+      "SELECT t.x FROM tmean t",
+      ["era5"],
+      fakeGateway({
+        evaluate: {
+          kind: "failed",
+          reason: "Column x does not exist.",
+          reference: "abc-123",
+        },
+      }),
+    );
+    await tablesBound();
+    await user.click(runButton());
+    const result = await screen.findByRole("region", { name: "Run result" });
+    expect(
+      await within(result).findByText("Column x does not exist."),
+    ).toBeInTheDocument();
+    expect(
+      within(result).queryByRole("button", { name: "Show error details" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows the generic message without error details when no reference came back", async () => {
+    const { user } = renderRunner(
+      "SELECT t.x FROM tmean t",
+      ["era5"],
+      fakeGateway({
+        evaluate: { kind: "failed", reason: null, reference: null },
+      }),
+    );
+    await tablesBound();
+    await user.click(runButton());
+    const result = await screen.findByRole("region", { name: "Run result" });
+    expect(
+      await within(result).findByText(
         "The service didn't say why. Check the SQL and the limits above, then try again.",
       ),
     ).toBeInTheDocument();
+    expect(
+      within(result).queryByRole("button", { name: "Show error details" }),
+    ).not.toBeInTheDocument();
   });
 
   it("never binds against the previous selection's tables", async () => {
