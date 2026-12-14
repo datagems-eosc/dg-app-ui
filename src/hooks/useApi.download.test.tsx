@@ -87,7 +87,7 @@ it("does not replay an original download with another account's refreshed creden
     .downloadDatasetFile("dataset", "file", new AbortController().signal)
     .catch((error) => error);
   expect(fetch).toHaveBeenCalledTimes(1);
-  expect(outcome).toMatchObject({ status: 401 });
+  expect(outcome).toMatchObject({ details: { status: 401 } });
 });
 
 it.each([undefined, "", 42])(
@@ -104,7 +104,7 @@ it.each([undefined, "", 42])(
     const { result } = renderHook(() => useApi());
     await expect(
       result.current.downloadDatasetFile("dataset", "file"),
-    ).rejects.toMatchObject({ status: 401 });
+    ).rejects.toMatchObject({ details: { status: 401 } });
     expect(fetch).toHaveBeenCalledTimes(1);
   },
 );

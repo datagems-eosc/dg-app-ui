@@ -2,6 +2,7 @@
 
 import { Button } from "@ui/Button";
 import { Checkbox } from "@ui/Checkbox";
+import { ErrorMessage } from "@ui/ErrorMessage";
 import { Input } from "@ui/Input";
 import { Toast } from "@ui/Toast";
 import { FileText, Loader2, Plus, X } from "lucide-react";
@@ -15,6 +16,7 @@ import type { Dataset } from "@/data/dataset";
 import { useApi } from "@/hooks/useApi";
 import { useCollectionPicker } from "@/hooks/useCollectionPicker";
 import { useModalFocus } from "@/hooks/useModalFocus";
+import { ownCopy } from "@/lib/gatewayError";
 import { logError } from "@/lib/logger";
 
 interface CreateCollectionModalProps {
@@ -334,7 +336,12 @@ export default function CreateCollectionModal({
                       aria-hidden="true"
                     />
                     <p role="alert" className="text-descriptions-12-regular">
-                      {"We couldn't load your collections."}
+                      <ErrorMessage
+                        error={ownCopy(
+                          picker.failure,
+                          "We couldn't load your collections.",
+                        )}
+                      />
                     </p>
                     <Button
                       variant="outline"

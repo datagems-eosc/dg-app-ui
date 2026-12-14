@@ -1302,13 +1302,10 @@ export function useApi() {
       );
 
       if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        if (errorData && Object.keys(errorData).length > 0) {
-          logApiError("getDatasetById", errorData, { id });
-        }
-        throw Object.assign(
-          new Error(ApiErrorMessage.FETCH_DATASET_DETAILS_FAILED),
-          { status: response.status },
+        throw reportGatewayError(
+          "getDatasetById",
+          await readGatewayError(response),
+          { id },
         );
       }
 
@@ -1340,16 +1337,11 @@ export function useApi() {
       );
 
       if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        if (errorData && Object.keys(errorData).length > 0) {
-          logApiError("downloadDatasetFile", errorData, {
-            datasetId,
-            fileObjectNodeId,
-          });
-        }
-        throw Object.assign(new Error(ApiErrorMessage.DOWNLOAD_FILE_FAILED), {
-          status: response.status,
-        });
+        throw reportGatewayError(
+          "downloadDatasetFile",
+          await readGatewayError(response),
+          { datasetId, fileObjectNodeId },
+        );
       }
 
       logApiResponse("downloadDatasetFile", { datasetId, fileObjectNodeId });

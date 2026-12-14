@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -719,6 +720,45 @@ describe("Browse – search box follows Smart search", () => {
     expect(screen.getByText(/1 of 201 results/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Load more datasets" }));
     expect(onLoadMore).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the reference of a failed load more behind the error details", async () => {
+    const one = {
+      id: "d1",
+      title: "Rainfall",
+      description: "",
+      license: "MIT",
+      size: "N/A",
+      datePublished: "2024-01-01",
+      category: "Math" as const,
+      access: "Open Access" as const,
+      lastUpdated: "2024-01-01",
+      tags: [],
+    };
+    render(
+      <Browse
+        datasets={[one]}
+        title="Datasets"
+        subtitle=""
+        totalCount={201}
+        hasMore
+        onLoadMore={vi.fn()}
+        loadMoreError={{
+          text: "Couldn't load more datasets. Try again.",
+          reference: "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+        }}
+      />,
+    );
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Couldn't load more datasets. Try again.");
+    expect(alert).not.toHaveTextContent("7c9e6679");
+    fireEvent.click(
+      within(alert).getByRole("button", { name: "Show error details" }),
+    );
+    expect(
+      screen.getByRole("dialog", { name: "Error details" }),
+    ).toHaveTextContent("Reference: 7c9e6679-7425-40de-944b-e07fc1f90ae7");
   });
 
   it("offers no size sorting", async () => {

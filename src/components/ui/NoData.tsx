@@ -1,8 +1,9 @@
 import type { LucideIcon } from "lucide-react";
+import type { ReactNode } from "react";
 
 interface NoDataProps {
   icon: LucideIcon;
-  title: string;
+  title: ReactNode;
   description?: string;
   className?: string;
 }

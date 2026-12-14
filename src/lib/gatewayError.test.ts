@@ -5,6 +5,7 @@ import {
   gatewayErrorFromNetworkFailure,
   gatewayErrorFromResponse,
   namesDataLocations,
+  ownCopy,
   shownError,
 } from "./gatewayError";
 import {
@@ -162,6 +163,35 @@ describe("gatewayErrorFromNetworkFailure", () => {
     expect(error.details.status).toBeNull();
     expect(error.message).toBe("The service is temporarily unavailable.");
     expect(error.reference).toBeNull();
+  });
+});
+
+describe("ownCopy", () => {
+  it("keeps the screen's text and adds the whole reference of a Gateway error", () => {
+    expect(
+      ownCopy(
+        gatewayErrorFromResponse(
+          424,
+          commonErrorBody({ causes: [upstreamErrorCause(500)] }),
+        ),
+        "Couldn't load more datasets.",
+      ),
+    ).toEqual({
+      text: "Couldn't load more datasets.",
+      reference: CORRELATION_ID,
+    });
+  });
+
+  it("shows only the screen's text when there is no reference", () => {
+    expect(
+      ownCopy(
+        gatewayErrorFromNetworkFailure(new TypeError("offline")),
+        "Couldn't load more datasets.",
+      ),
+    ).toEqual({ text: "Couldn't load more datasets." });
+    expect(ownCopy(new Error("boom"), "Couldn't load more datasets.")).toEqual({
+      text: "Couldn't load more datasets.",
+    });
   });
 });
 

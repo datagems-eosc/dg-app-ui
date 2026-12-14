@@ -1,6 +1,12 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { gatewayErrorFromResponse } from "@/lib/gatewayError";
+import {
+  CORRELATION_ID,
+  commonErrorBody,
+  upstreamErrorCause,
+} from "@/lib/gatewayError.fixtures";
 import { CollectionsProvider, useCollections } from "./CollectionsContext";
 
 const api = {
@@ -47,7 +53,7 @@ describe("CollectionsProvider", () => {
 
     expect(result.current.apiCollections).toEqual([{ id: "lang" }]);
     expect(result.current.extraCollections).toEqual([{ id: "mine" }]);
-    expect(result.current.apiCollectionsFailed).toBe(false);
+    expect(result.current.apiCollectionsError).toBeNull();
     expect(api.queryCollections).toHaveBeenCalledTimes(1);
     expect(api.queryUserCollections).toHaveBeenCalledTimes(1);
   });
@@ -128,7 +134,9 @@ describe("CollectionsProvider", () => {
     const { result } = renderCollections();
     await waitFor(() => expect(settled(result.current)).toBe(true));
 
-    expect(result.current.apiCollectionsFailed).toBe(true);
+    expect(result.current.apiCollectionsError).toEqual({
+      text: "Failed to fetch collections",
+    });
     expect(result.current.apiCollections).toEqual([]);
     expect(result.current.extraCollections).toEqual([{ id: "mine" }]);
   });
@@ -144,7 +152,7 @@ describe("CollectionsProvider", () => {
     await waitFor(() =>
       expect(result.current.apiCollections).toEqual([{ id: "lang" }]),
     );
-    expect(result.current.apiCollectionsFailed).toBe(false);
+    expect(result.current.apiCollectionsError).toBeNull();
     expect(api.queryCollections).toHaveBeenCalledTimes(2);
     expect(api.queryUserCollections).toHaveBeenCalledTimes(1);
   });
@@ -188,6 +196,23 @@ describe("CollectionsProvider", () => {
     await act(async () => {});
 
     expect(api.queryCollections).toHaveBeenCalledTimes(2);
-    expect(result.current.apiCollectionsFailed).toBe(true);
+    expect(result.current.apiCollectionsError).not.toBeNull();
+  });
+
+  it("keeps the Gateway's reference of a failed built-in list", async () => {
+    api.queryCollections.mockRejectedValueOnce(
+      gatewayErrorFromResponse(
+        424,
+        commonErrorBody({ causes: [upstreamErrorCause(500)] }),
+      ),
+    );
+
+    const { result } = renderCollections();
+    await waitFor(() => expect(settled(result.current)).toBe(true));
+
+    expect(result.current.apiCollectionsError).toEqual({
+      text: "Failed to fetch collections",
+      reference: CORRELATION_ID,
+    });
   });
 });

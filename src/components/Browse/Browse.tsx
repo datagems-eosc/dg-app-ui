@@ -137,7 +137,7 @@ interface BrowseProps {
   isLoadingMore?: boolean;
   onLoadMore?: () => void;
   /** Shown beside "Load more"; the list already loaded stays. */
-  loadMoreError?: string | null;
+  loadMoreError?: ShownError | null;
   /**
    * The current sort value (controlled from parent).
    */
@@ -1364,7 +1364,7 @@ export default function Browse({
               <div className="flex flex-col items-center gap-2 py-6">
                 {loadMoreError && (
                   <p role="alert" className="text-body-14-regular text-red-600">
-                    {loadMoreError}
+                    <ErrorMessage error={loadMoreError} />
                   </p>
                 )}
                 <button

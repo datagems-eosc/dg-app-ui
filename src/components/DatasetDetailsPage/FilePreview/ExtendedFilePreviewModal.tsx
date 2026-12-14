@@ -1,9 +1,11 @@
 "use client";
 
+import { ErrorMessage } from "@ui/ErrorMessage";
 import { Download, X } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { useModalFocus } from "@/hooks/useModalFocus";
 import type { OriginalDownloadStatus } from "@/hooks/useOriginalFileDownload";
+import type { ShownError } from "@/lib/gatewayError";
 import type {
   FileColumn,
   FilePreviewData,
@@ -27,6 +29,7 @@ interface ExtendedFilePreviewModalProps {
   onDownload?: () => void;
   /** The original file's download, as the card shows it. */
   downloadStatus?: OriginalDownloadStatus;
+  downloadError?: ShownError | null;
   onSaveColumns: (columns: FileColumn[]) => void;
 }
 
@@ -39,6 +42,7 @@ export default function ExtendedFilePreviewModal({
   onTabChange,
   onDownload,
   downloadStatus = "idle",
+  downloadError = null,
   onSaveColumns,
 }: ExtendedFilePreviewModalProps) {
   const downloading = downloadStatus === "pending";
@@ -71,9 +75,9 @@ export default function ExtendedFilePreviewModal({
               <span className={styles.extendedModal__filesize}>
                 {fileData.fileSize}
               </span>
-              {downloadStatus === "error" && (
+              {downloadError && (
                 <p role="alert" className="text-sm text-red-550">
-                  Download failed. Try again.
+                  <ErrorMessage error={downloadError} />
                 </p>
               )}
             </div>

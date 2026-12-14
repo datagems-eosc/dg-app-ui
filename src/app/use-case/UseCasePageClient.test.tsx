@@ -29,7 +29,7 @@ const collectionsState = {
     return [...this.apiCollections, ...this.extraCollections];
   },
   isLoadingApiCollections: false,
-  apiCollectionsFailed: false,
+  apiCollectionsError: null as { text: string; reference?: string } | null,
 };
 vi.mock("@/contexts/CollectionsContext", () => ({
   useCollections: () => collectionsState,
@@ -50,13 +50,18 @@ vi.mock("@/components/Browse", () => ({
     onApplyFilters?: (filters: unknown) => void;
     onLoadMore?: () => void;
     hasMore?: boolean;
-    error?: { text: string } | null;
+    error?: { text: string; reference?: string } | null;
     datasets: { id: string; access?: string }[];
     onSelectedDatasetsChange?: (ids: string[]) => void;
     onChatWithData?: () => void;
   }) => (
     <div>
-      {props.error && <p data-testid="error">{props.error.text}</p>}
+      {props.error && (
+        <>
+          <p data-testid="error">{props.error.text}</p>
+          <p data-testid="error-reference">{props.error.reference}</p>
+        </>
+      )}
       <button
         type="button"
         onClick={() =>
@@ -151,7 +156,7 @@ beforeEach(() => {
   collectionsState.apiCollections = [{ id: "col-math", name: "Math" }];
   collectionsState.extraCollections = [];
   collectionsState.isLoadingApiCollections = false;
-  collectionsState.apiCollectionsFailed = false;
+  collectionsState.apiCollectionsError = null;
   api.persistConversation.mockResolvedValue({ id: "conv-1" });
   api.searchCrossDataset.mockResolvedValue({ result: [] });
   api.queryDatasets.mockResolvedValue({ items: [] });
@@ -215,7 +220,10 @@ describe("UseCasePageClient – opening", () => {
 
   it("says the collections failed to load rather than that the collection is missing", async () => {
     collectionsState.apiCollections = [];
-    collectionsState.apiCollectionsFailed = true;
+    collectionsState.apiCollectionsError = {
+      text: "Failed to fetch collections",
+      reference: "ref-1",
+    };
     const view = renderMath();
 
     await waitFor(() =>
@@ -223,6 +231,7 @@ describe("UseCasePageClient – opening", () => {
         "Failed to fetch collections",
       ),
     );
+    expect(view.getByTestId("error-reference")).toHaveTextContent("ref-1");
     expect(api.queryDatasets).not.toHaveBeenCalled();
     expect(view.getByTestId("shown")).toHaveTextContent("0");
   });

@@ -173,6 +173,11 @@ const shownGatewayError = (err: GatewayError): ShownError => {
   return { text: err.message };
 };
 
+export const ownCopy = (err: unknown, text: string): ShownError =>
+  err instanceof GatewayError && err.correlationId !== null
+    ? { text, reference: err.correlationId }
+    : { text };
+
 export const shownError = (err: unknown, fallback: string): ShownError =>
   err instanceof GatewayError ? shownGatewayError(err) : { text: fallback };
 

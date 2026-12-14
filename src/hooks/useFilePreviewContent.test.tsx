@@ -1,5 +1,11 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
+import { gatewayErrorFromResponse } from "@/lib/gatewayError";
+import {
+  CORRELATION_ID,
+  commonErrorBody,
+  upstreamErrorCause,
+} from "@/lib/gatewayError.fixtures";
 import { useFilePreviewContent } from "./useFilePreviewContent";
 
 const entry = {
@@ -14,24 +20,41 @@ const entry = {
     content: "",
   },
 };
-it.each([403, 500])(
-  "shows an explicit byte-preview failure for %s",
-  async (status) => {
-    const download = vi
-      .fn()
-      .mockRejectedValue(Object.assign(new Error("private"), { status }));
-    const { result } = renderHook(() =>
-      useFilePreviewContent("dataset", entry, download),
+it.each([
+  [403, { text: "Previewing this file needs download access." }],
+  [500, { text: "We couldn't load the preview." }],
+])("shows an explicit byte-preview failure for %s", async (status, error) => {
+  const download = vi
+    .fn()
+    .mockRejectedValue(
+      gatewayErrorFromResponse(status, { message: "private" }),
     );
-    await waitFor(() => expect(result.current.status).toBe("error"));
-    expect(result.current).toMatchObject({
-      message:
-        status === 403
-          ? "Previewing this file needs download access."
-          : "We couldn't load the preview.",
-    });
-  },
-);
+  const { result } = renderHook(() =>
+    useFilePreviewContent("dataset", entry, download),
+  );
+  await waitFor(() => expect(result.current.status).toBe("error"));
+  expect(result.current).toMatchObject({ error });
+});
+it("keeps the Gateway's reference of a failed byte preview", async () => {
+  const download = vi
+    .fn()
+    .mockRejectedValue(
+      gatewayErrorFromResponse(
+        424,
+        commonErrorBody({ causes: [upstreamErrorCause(500)] }),
+      ),
+    );
+  const { result } = renderHook(() =>
+    useFilePreviewContent("dataset", entry, download),
+  );
+  await waitFor(() => expect(result.current.status).toBe("error"));
+  expect(result.current).toMatchObject({
+    error: {
+      text: "We couldn't load the preview.",
+      reference: CORRELATION_ID,
+    },
+  });
+});
 it("ignores delayed content after dataset or file changes", async () => {
   let resolve!: (response: Response) => void;
   const pending = new Promise<Response>((done) => {

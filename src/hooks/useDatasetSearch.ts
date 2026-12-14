@@ -19,7 +19,12 @@ import {
 } from "@/lib/datasetMapping";
 import { sortDatasetsWithSecondaryRules } from "@/lib/datasetSorting";
 import { fieldOfScienceFilterValues } from "@/lib/fieldsOfScience";
-import { GatewayError, type ShownError, shownError } from "@/lib/gatewayError";
+import {
+  GatewayError,
+  ownCopy,
+  type ShownError,
+  shownError,
+} from "@/lib/gatewayError";
 import { logError } from "@/lib/logger";
 import { loadFieldsOfScience } from "@/lib/vocabularyService";
 
@@ -180,12 +185,7 @@ class ListFailure extends Error {
  * search by name, and only adds the reference of a classified failure.
  */
 const smartSearchShownFor = (err: unknown): ShownError =>
-  err instanceof GatewayError && err.correlationId !== null
-    ? {
-        text: ApiErrorMessage.SMART_SEARCH_FAILED,
-        reference: err.correlationId,
-      }
-    : { text: ApiErrorMessage.SMART_SEARCH_FAILED };
+  ownCopy(err, ApiErrorMessage.SMART_SEARCH_FAILED);
 
 const logFailure = (logAs: string, reason: unknown): void => {
   if (reason instanceof GatewayError) {

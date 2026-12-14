@@ -12,7 +12,6 @@ export enum ApiErrorMessage {
   NO_AUTH_TOKEN_FOUND = "No authentication token found. Please log in again.",
   FETCH_DATASET_DETAILS_FAILED = "Failed to fetch dataset details. Please try again.",
   UPLOAD_DATASET_FAILED = "Failed to upload dataset files",
-  DOWNLOAD_FILE_FAILED = "Failed to download file",
   SMART_SEARCH_FAILED = "Smart search is not available right now. Try again, or turn off Smart search to search dataset names and descriptions.",
   LOAD_MORE_DATASETS_FAILED = "Couldn't load more datasets. Try again.",
   ANALYSIS_FAILED = "Analysis failed.",
