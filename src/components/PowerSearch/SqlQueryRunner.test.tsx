@@ -497,6 +497,7 @@ describe("SqlQueryRunner", () => {
           reason:
             "The request could not be completed because a platform service failed.",
           reference: "924cb525-fdb6-4049-ac05-79c5a28f077b",
+          genericReason: true,
           chain: [
             {
               message:
@@ -518,6 +519,66 @@ describe("SqlQueryRunner", () => {
     expect(
       screen.getByRole("dialog", { name: "Error details" }),
     ).toHaveTextContent("Reference: 924cb525-fdb6-4049-ac05-79c5a28f077b");
+  });
+
+  it("prefers the limit hint to the Gateway's generic message", async () => {
+    const { user } = renderRunner(
+      "SELECT * FROM tmean",
+      ["era5"],
+      fakeGateway({
+        evaluate: {
+          kind: "failed",
+          reason:
+            "The request could not be completed because a platform service failed.",
+          reference: "corr-wrapper",
+          genericReason: true,
+          chain: [
+            {
+              message:
+                "The request could not be completed because a platform service failed.",
+              correlationId: "corr-wrapper",
+            },
+          ],
+        },
+      }),
+    );
+    await tablesBound();
+    await user.click(runButton());
+    const result = await screen.findByRole("region", { name: "Run result" });
+    expect(
+      await within(result).findByText(
+        /SELECT \* isn't supported yet: list the columns you need\./,
+      ),
+    ).toBeInTheDocument();
+    expect(result).not.toHaveTextContent("a platform service failed");
+    await user.click(
+      within(result).getByRole("button", { name: "Show error details" }),
+    );
+    expect(
+      screen.getByRole("dialog", { name: "Error details" }),
+    ).toHaveTextContent("Reference: corr-wrapper");
+  });
+
+  it("keeps a specific service message over the limit hint", async () => {
+    const { user } = renderRunner(
+      "SELECT * FROM tmean",
+      ["era5"],
+      fakeGateway({
+        evaluate: {
+          kind: "failed",
+          reason: "Column tmean.x does not exist.",
+          reference: "corr-cause",
+          genericReason: false,
+        },
+      }),
+    );
+    await tablesBound();
+    await user.click(runButton());
+    const result = await screen.findByRole("region", { name: "Run result" });
+    expect(
+      await within(result).findByText("Column tmean.x does not exist."),
+    ).toBeInTheDocument();
+    expect(result).not.toHaveTextContent("SELECT * isn't supported yet");
   });
 
   it("shows the generic message without error details when no reference came back", async () => {

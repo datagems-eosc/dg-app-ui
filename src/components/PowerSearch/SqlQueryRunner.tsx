@@ -86,6 +86,7 @@ type Run =
       signature: string;
       reason: string | null;
       reference: string | null;
+      genericReason?: boolean;
       chain?: readonly ErrorChainEntry[];
     }
   | {
@@ -128,11 +129,13 @@ const failureMessage = (
   run: Extract<Run, { status: "failed" }>,
   warnings: readonly LimitWarning[],
 ): ShownError => {
-  if (run.reason !== null) return { text: run.reason, chain: run.chain };
+  const limitHint = warnings.length > 0 ? FAILURE_TEXT[warnings[0]] : null;
+  const serviceReason =
+    run.genericReason && limitHint !== null ? null : run.reason;
+  if (serviceReason !== null) return { text: serviceReason, chain: run.chain };
   const text =
-    warnings.length > 0
-      ? FAILURE_TEXT[warnings[0]]
-      : "The service didn't say why. Check the SQL and the limits above, then try again.";
+    limitHint ??
+    "The service didn't say why. Check the SQL and the limits above, then try again.";
   return run.reference === null ? { text } : { text, reference: run.reference };
 };
 

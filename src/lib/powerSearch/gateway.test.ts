@@ -98,6 +98,7 @@ describe("ad-hoc runs", () => {
       kind: "failed",
       reason: "Invalid SELECT from customer_data.",
       reference: "corr-safe-1234",
+      genericReason: true,
       chain: [
         {
           message: "Invalid SELECT from customer_data.",
@@ -169,6 +170,7 @@ describe("ad-hoc runs", () => {
       await expect(gateway.evaluate(request)).resolves.toMatchObject({
         kind: "failed",
         reason: "Subqueries are not supported.",
+        genericReason: false,
       });
     });
 
@@ -192,6 +194,7 @@ describe("ad-hoc runs", () => {
         kind: "failed",
         reason: null,
         reference: "corr-legacy",
+        genericReason: false,
         chain: [],
       });
     });
@@ -240,6 +243,7 @@ describe("ad-hoc runs", () => {
         kind: "failed",
         reason: "UNION is not supported.",
         reference: "corr-new",
+        genericReason: false,
         chain: [
           {
             message:
@@ -270,6 +274,7 @@ describe("ad-hoc runs", () => {
         reason:
           "The request could not be completed because a platform service failed.",
         reference: "corr-new",
+        genericReason: true,
         chain: [
           {
             message:
@@ -297,6 +302,7 @@ describe("ad-hoc runs", () => {
         kind: "failed",
         reason: null,
         reference: "corr-sys",
+        genericReason: false,
         chain: [],
       });
     });
@@ -315,6 +321,7 @@ describe("ad-hoc runs", () => {
       kind: "failed",
       reason: null,
       reference: null,
+      genericReason: false,
       chain: [],
     });
   });

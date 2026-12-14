@@ -45,6 +45,7 @@ export type EvaluateOutcome =
       kind: "failed";
       reason: string | null;
       reference: string | null;
+      genericReason?: boolean;
       chain?: readonly ErrorChainEntry[];
     };
 
@@ -116,28 +117,41 @@ const parsedJson = (value: unknown): unknown => {
  *
  * - Common error format (Gateway `main`, `ErrorHandlingMiddleware.cs`): the
  *   last cause with `visibility: "user"`, else the outer message when it is
- *   for users.
+ *   for users. An outer message over causes that are all `system` is the
+ *   Gateway's fixed wrapper for a failed platform service: `generic`.
  * - Legacy Gateway format: `message.payload` holds
  *   the upstream body, kept only as a user-facing error object or a
  *   validation body.
  */
-function failureReason(body: unknown): string | null {
+interface FailureReason {
+  text: string;
+  generic: boolean;
+}
+
+const specific = (text: string | null): FailureReason | null =>
+  text === null ? null : { text, generic: false };
+
+function failureReason(body: unknown): FailureReason | null {
   const outer = asRecord(body);
   if (outer === null) return null;
   const legacy = asRecord(outer.message);
   if (legacy !== null) {
     const payload = asRecord(parsedJson(legacy.payload));
-    return (
+    return specific(
       userMessage(payload) ??
-      (payload?.code === 102 ? readServiceMessage(payload) : null)
+        (payload?.code === 102 ? readServiceMessage(payload) : null),
     );
   }
 
   const causes = Array.isArray(outer.causes) ? outer.causes : [];
-  return (
-    causes.map(userMessage).findLast((message) => message !== null) ??
-    userMessage(outer)
-  );
+  const causeText = causes
+    .map(userMessage)
+    .findLast((message): message is string => message !== null);
+  if (causeText !== undefined) return specific(causeText);
+  const outerText = userMessage(outer);
+  return outerText === null
+    ? null
+    : { text: outerText, generic: causes.length > 0 };
 }
 
 /** Forbidden: 403, or 401 with code 101 (still thrown as 401 at many sites). */
@@ -214,7 +228,13 @@ export function createPowerSearchGateway(
         );
       } catch (error) {
         if (signal?.aborted) throw error;
-        return { kind: "failed", reason: null, reference: null, chain: [] };
+        return {
+          kind: "failed",
+          reason: null,
+          reference: null,
+          genericReason: false,
+          chain: [],
+        };
       }
       const body: unknown = await response.json().catch(() => undefined);
       if (isRefusal(response.status, body)) return { kind: "refused" };
@@ -231,10 +251,12 @@ export function createPowerSearchGateway(
       reportGatewayError("evaluatePowerSearch", error, {
         correlationId: reference,
       });
+      const reason = failureReason(errorBody);
       return {
         kind: "failed",
-        reason: failureReason(errorBody)?.slice(0, REASON_LENGTH) ?? null,
+        reason: reason?.text.slice(0, REASON_LENGTH) ?? null,
         reference,
+        genericReason: reason?.generic ?? false,
         chain: error.chain,
       };
     },
