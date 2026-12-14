@@ -450,6 +450,43 @@ describe("SqlQueryRunner", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("keeps the chain of user messages behind the service's reason", async () => {
+    const { user } = renderRunner(
+      "SELECT t.x FROM tmean t",
+      ["era5"],
+      fakeGateway({
+        evaluate: {
+          kind: "failed",
+          reason: "UNION is not supported.",
+          reference: "corr-new",
+          chain: [
+            {
+              message:
+                "The request could not be completed because a platform service failed.",
+              correlationId: "corr-new",
+            },
+            { message: "UNION is not supported." },
+          ],
+        },
+      }),
+    );
+    await tablesBound();
+    await user.click(runButton());
+    const result = await screen.findByRole("region", { name: "Run result" });
+    expect(
+      await within(result).findByText(/UNION is not supported\./),
+    ).toBeInTheDocument();
+    await user.click(
+      within(result).getByRole("button", { name: "Show error details" }),
+    );
+    const dialog = screen.getByRole("dialog", { name: "Error details" });
+    expect(dialog).toHaveTextContent(
+      "The request could not be completed because a platform service failed.",
+    );
+    expect(dialog).toHaveTextContent("Reference: corr-new");
+    expect(dialog).toHaveTextContent("UNION is not supported.");
+  });
+
   it("shows the generic message without error details when no reference came back", async () => {
     const { user } = renderRunner(
       "SELECT t.x FROM tmean t",

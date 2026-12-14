@@ -12,7 +12,7 @@ import { WorkingStatus } from "@/components/ui/WorkingStatus";
 import { uniqueColumnNames } from "@/lib/answerData/csv";
 import { interpretAnswerData } from "@/lib/answerData/interpret";
 import { saveOriginalFile } from "@/lib/fileDownload";
-import type { ShownError } from "@/lib/gatewayError";
+import type { ErrorChainEntry, ShownError } from "@/lib/gatewayError";
 import type { CsvTable } from "@/lib/powerSearch/csv";
 import type { PowerSearchGateway } from "@/lib/powerSearch/gateway";
 import {
@@ -86,6 +86,7 @@ type Run =
       signature: string;
       reason: string | null;
       reference: string | null;
+      chain?: readonly ErrorChainEntry[];
     }
   | {
       status: "ran";
@@ -127,7 +128,7 @@ const failureMessage = (
   run: Extract<Run, { status: "failed" }>,
   warnings: readonly LimitWarning[],
 ): ShownError => {
-  if (run.reason !== null) return { text: run.reason };
+  if (run.reason !== null) return { text: run.reason, chain: run.chain };
   const text =
     warnings.length > 0
       ? FAILURE_TEXT[warnings[0]]

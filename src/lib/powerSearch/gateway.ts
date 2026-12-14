@@ -21,6 +21,7 @@ import { buildFieldQuery } from "@/lib/datasetPermissions/gateway";
 import {
   asRecord,
   asString,
+  type ErrorChainEntry,
   gatewayErrorFromResponse,
   readServiceMessage,
   reportGatewayError,
@@ -40,7 +41,12 @@ export type EvaluateOutcome =
   | { kind: "ran"; id: string }
   | { kind: "refused" }
   | { kind: "signed-out" }
-  | { kind: "failed"; reason: string | null; reference: string | null };
+  | {
+      kind: "failed";
+      reason: string | null;
+      reference: string | null;
+      chain?: readonly ErrorChainEntry[];
+    };
 
 export type PreviewOutcome =
   | { kind: "read"; table: CsvTable }
@@ -208,7 +214,7 @@ export function createPowerSearchGateway(
         );
       } catch (error) {
         if (signal?.aborted) throw error;
-        return { kind: "failed", reason: null, reference: null };
+        return { kind: "failed", reason: null, reference: null, chain: [] };
       }
       const body: unknown = await response.json().catch(() => undefined);
       if (isRefusal(response.status, body)) return { kind: "refused" };
@@ -229,6 +235,7 @@ export function createPowerSearchGateway(
         kind: "failed",
         reason: failureReason(errorBody)?.slice(0, REASON_LENGTH) ?? null,
         reference,
+        chain: error.chain,
       };
     },
 
