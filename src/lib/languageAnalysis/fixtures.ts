@@ -1,39 +1,27 @@
-/**
- * Language pilot — fixtures shaped like the Gateway model
- * (`dg-app-api` `Model/LanguagePilot.cs`, `CorpusAnalysisResponse.cs`,
- * `SearchResult.cs`). Values follow one dev response inspected on 10 November:
- * `count` carries occurrences, `frequency` is `count` over the chunk total.
- */
-
 export const DATASET_ID = "5f0c1d2e-0000-4000-8000-000000000001";
 export const PASSAGE_OBJECT_ID = "5f0c1d2e-0000-4000-8000-0000000000a1";
 export const CONVERSATION_ID = "5f0c1d2e-0000-4000-8000-0000000000c1";
+export const ENTRY_ID = "article_Danube";
+
+const DANUBE_METADATA = {
+  id: ENTRY_ID,
+  title: "Danube",
+  year: "1911",
+  language: "en",
+  file_name: "danube.xml",
+  file_object_id: "5f0c1d2e-0000-4000-8000-0000000000f1",
+  original_filename: "danube-original.xml",
+};
 
 export const analysisPayload = {
-  rag_output: {
-    query_time: 1.2,
-    results: [
-      {
-        content: "Vienna lies on the Danube.",
-        dataset_id: DATASET_ID,
-        object_id: PASSAGE_OBJECT_ID,
-        similarity: 0.71,
-        metadata: { source: "chunk-1" },
-      },
-      {
-        content: "The old town of Vienna is a heritage site.",
-        dataset_id: DATASET_ID,
-        object_id: "5f0c1d2e-0000-4000-8000-0000000000a2",
-        similarity: 0.88,
-        metadata: {},
-      },
-    ],
-  },
-  features: [
+  query_time: 0.9,
+  results: [
     {
+      content: "Vienna lies on the Danube.",
       dataset_id: DATASET_ID,
-      object_id: "chunk-1",
+      object_id: PASSAGE_OBJECT_ID,
       similarity: 0.71,
+      metadata: DANUBE_METADATA,
       term_frequency: [
         { term: "vienna", frequency: 0.052632, count: 3 },
         { term: "danube", frequency: 0.035088, count: 2 },
@@ -52,9 +40,11 @@ export const analysisPayload = {
       ],
     },
     {
+      content: "The old town of Vienna is a heritage site.",
       dataset_id: DATASET_ID,
-      object_id: "chunk-2",
+      object_id: "5f0c1d2e-0000-4000-8000-0000000000a2",
       similarity: 0.88,
+      metadata: {},
       term_frequency: [{ term: "vienna", frequency: 0.017544, count: 1 }],
       sentiment_profile: {
         label: "positive",
@@ -71,61 +61,59 @@ export const analysisPayload = {
       ],
     },
   ],
-  used_chunks: [
-    { dataset_id: DATASET_ID, object_id: "chunk-1", similarity: 0.71 },
-  ],
 };
 
-/** Current Gateway: `SearchResult<LanguagePilotResponse>`. */
 export const envelopedWithData = {
   result: analysisPayload,
   conversationId: CONVERSATION_ID,
 };
 
-/** Older Gateway, or a result stored in the tab before the envelope fix. */
-export const bareWithData = analysisPayload;
+export const envelopedWithoutConversationId = { result: analysisPayload };
 
 export const envelopedEmpty = {
-  result: {
-    rag_output: { query_time: 0.4, results: [] },
-    features: [],
-    used_chunks: [],
-  },
+  result: { query_time: 0.4, results: [] },
   conversationId: null,
 };
 
-/**
- * Shape seen on dev on 10 November: the Gateway serializes with
- * `NullValueHandling.Ignore` (`Startup.cs`), so a null `conversationId` is
- * omitted rather than sent as `null`.
- */
-export const envelopedWithoutConversationId = { result: analysisPayload };
-
-/** Every analysis field was null, so the Gateway omitted all of them. */
 export const envelopedAllFieldsOmitted = { result: {} };
 
-/** Explicit nulls, kept defensively in case serialization settings change. */
 export const envelopedNullFields = {
-  result: { rag_output: null, features: null, used_chunks: null },
+  result: { query_time: null, results: null },
   conversationId: null,
 };
 
 export const passagesWithoutFeatures = {
   result: {
-    rag_output: analysisPayload.rag_output,
-    features: [],
-    used_chunks: [],
+    query_time: 0.3,
+    results: [
+      {
+        content: "Vienna lies on the Danube.",
+        dataset_id: DATASET_ID,
+        object_id: PASSAGE_OBJECT_ID,
+        similarity: 0.71,
+        metadata: {},
+      },
+      {
+        content: "The old town of Vienna is a heritage site.",
+        dataset_id: DATASET_ID,
+        object_id: "5f0c1d2e-0000-4000-8000-0000000000a2",
+        similarity: 0.88,
+        metadata: {},
+        term_frequency: null,
+        sentiment_profile: null,
+        collocations: null,
+      },
+    ],
   },
   conversationId: null,
 };
 
-/** A different envelope: recognizable keys are missing. */
 export const unrecognizedEnvelope = {
   items: [{ text: "Vienna lies on the Danube." }],
   count: 1,
 };
 
-export const wrongTypeFeatures = {
-  result: { rag_output: null, features: "Vienna lies on the Danube." },
+export const wrongTypeResults = {
+  result: { query_time: 0.4, results: "Vienna lies on the Danube." },
   conversationId: null,
 };

@@ -48,6 +48,7 @@ import {
   logApiResponse,
   logWarn,
 } from "@/lib/logger";
+import { readablePrincipalId } from "@/lib/sessionPrincipal";
 import {
   type AuthRetryPolicy,
   fetchWithAuth,
@@ -141,9 +142,6 @@ const gatewayRequestUrl = (baseUrl: string, endpoint: string): string => {
   if (!baseUrl) throw new Error("The Gateway URL is not configured.");
   return `${baseUrl}/gw/api${endpoint}`;
 };
-
-const readablePrincipalId = (value: unknown): string | null =>
-  typeof value === "string" && value.trim() !== "" ? value : null;
 
 const failedRequest = async (
   operation: string,
