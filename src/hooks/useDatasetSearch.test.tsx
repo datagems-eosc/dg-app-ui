@@ -12,6 +12,9 @@ import {
 } from "@/lib/gatewayError";
 import {
   CORRELATION_ID,
+  commonErrorBody,
+  GATEWAY_UPSTREAM_FAILED,
+  serviceCause,
   upstreamFailureBody,
 } from "@/lib/gatewayError.fixtures";
 import { logError } from "@/lib/logger";
@@ -364,6 +367,30 @@ describe("useDatasetSearch", () => {
           reference: CORRELATION_ID,
         }),
       );
+    });
+
+    it("logs a classified failure's details without its message text", async () => {
+      const quoted = "No rainfall column matches 'my private question'.";
+      api.queryDatasets.mockRejectedValue(
+        gatewayErrorFromResponse(
+          424,
+          commonErrorBody({ causes: [serviceCause({ message: quoted })] }),
+        ),
+      );
+      const { result } = renderSearch();
+
+      await waitFor(() => expect(result.current.error?.text).toBe(quoted));
+      expect(logError).toHaveBeenCalledTimes(1);
+      const logged = JSON.stringify(vi.mocked(logError).mock.calls);
+      expect(logged).not.toContain("my private question");
+      expect(logged).not.toContain(GATEWAY_UPSTREAM_FAILED);
+      expect(vi.mocked(logError).mock.calls[0][2]).toMatchObject({
+        status: 424,
+        code: 104,
+        source: "in-dataset-discovery",
+        upstreamStatus: 400,
+        correlationId: CORRELATION_ID,
+      });
     });
 
     it("clears the earlier list when a new search fails", async () => {

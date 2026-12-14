@@ -187,6 +187,16 @@ const smartSearchShownFor = (err: unknown): ShownError =>
       }
     : { text: ApiErrorMessage.SMART_SEARCH_FAILED };
 
+const logFailure = (logAs: string, reason: unknown): void => {
+  if (reason instanceof GatewayError) {
+    logError(logAs, `Gateway request failed (${reason.kind})`, {
+      ...reason.details,
+    });
+  } else {
+    logError(logAs, reason);
+  }
+};
+
 async function orFail<T>(
   call: Promise<T>,
   logAs: string,
@@ -478,7 +488,7 @@ export function useDatasetSearch({
                 "Failed to list datasets",
                 err,
               );
-        if (failure.logAs) logError(failure.logAs, failure.reason);
+        if (failure.logAs) logFailure(failure.logAs, failure.reason);
         setError(failure.shown);
         // Nothing stays listed (or selectable) behind the message.
         setDatasets([]);
