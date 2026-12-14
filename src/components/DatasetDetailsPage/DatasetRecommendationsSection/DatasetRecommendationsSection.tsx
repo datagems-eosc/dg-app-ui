@@ -45,6 +45,7 @@ export default function DatasetRecommendationsSection({
     result === null || result.status === "datasets"
       ? null
       : NOTES[result.status];
+  const reference = result?.status === "failed" ? result.reference : undefined;
 
   return (
     <div className={styles.datasetRecommendationsSection}>
@@ -86,12 +87,13 @@ export default function DatasetRecommendationsSection({
             {note && (
               <Notice
                 tone="neutral"
+                icon={reference === undefined}
                 title={
                   <ErrorMessage
                     error={
-                      result?.status === "failed" && result.reference
-                        ? { text: note, reference: result.reference }
-                        : { text: note }
+                      reference === undefined
+                        ? { text: note }
+                        : { text: note, reference }
                     }
                   />
                 }

@@ -132,6 +132,9 @@ describe("DatasetRecommendationsSection — notes", () => {
       // In the shared notice box, not a box of its own.
       expect(screen.getByTestId("notice")).toHaveTextContent(note);
       expect(
+        screen.getByTestId("notice").querySelectorAll(".lucide-info"),
+      ).toHaveLength(1);
+      expect(
         screen.getByRole("heading", { name: "Recommended datasets" }),
       ).toBeInTheDocument();
       expect(screen.queryByRole("button")).toBeNull();
@@ -171,6 +174,7 @@ describe("DatasetRecommendationsSection — error details", () => {
       const notice = await screen.findByTestId("notice");
       expect(notice).toHaveTextContent(FAILED_NOTE);
       expect(notice).not.toHaveTextContent(REFERENCE);
+      expect(notice.querySelectorAll(".lucide-info")).toHaveLength(1);
       fireEvent.click(
         within(notice).getByRole("button", { name: "Show error details" }),
       );
