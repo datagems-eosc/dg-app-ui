@@ -9,8 +9,10 @@ import { Button } from "./Button";
 
 const COPIED_FOR_MS = 2000;
 
-const hasDetails = (error: ShownError): boolean =>
-  error.reference !== undefined || (error.chain?.length ?? 0) > 1;
+const hasDetails = ({ reference, chain = [] }: ShownError): boolean =>
+  reference !== undefined ||
+  chain.length > 1 ||
+  chain.some((entry) => entry.correlationId !== undefined);
 
 const chainEntryLines = (entry: ErrorChainEntry, depth: number): string[] => {
   const indent = "   ".repeat(Math.max(depth - 1, 0));

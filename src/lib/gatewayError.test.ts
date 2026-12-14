@@ -178,7 +178,7 @@ describe("shownError", () => {
     });
   });
 
-  it("returns a user message without a reference", () => {
+  it("keeps a single user message as a chain of one, with its reference", () => {
     expect(
       shownError(
         gatewayErrorFromResponse(
@@ -187,7 +187,10 @@ describe("shownError", () => {
         ),
         "Fallback.",
       ),
-    ).toEqual({ text: "Not found" });
+    ).toEqual({
+      text: "Not found",
+      chain: [{ message: "Not found", correlationId: CORRELATION_ID }],
+    });
   });
 
   it("returns the chain of user messages when there is more than one", () => {

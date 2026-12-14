@@ -170,7 +170,24 @@ describe("ErrorMessage", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
-  it("shows only the text when the chain has a single message", () => {
+  it("offers the reference of a single user message in the details", async () => {
+    render(
+      <ErrorMessage
+        error={{
+          text: PLATFORM_FAILED,
+          chain: [{ message: PLATFORM_FAILED, correlationId: REFERENCE }],
+        }}
+      />,
+    );
+
+    expect(screen.queryByText(REFERENCE, { exact: false })).toBeNull();
+    await openDetails();
+    const dialog = screen.getByRole("dialog", { name: "Error details" });
+    expect(dialog).toHaveTextContent(PLATFORM_FAILED);
+    expect(dialog).toHaveTextContent(`Reference: ${REFERENCE}`);
+  });
+
+  it("shows only the text when the chain has a single message without a reference", () => {
     render(
       <ErrorMessage
         error={{ text: "Not found", chain: [{ message: "Not found" }] }}

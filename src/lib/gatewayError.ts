@@ -169,7 +169,7 @@ const shownGatewayError = (err: GatewayError): ShownError => {
   if (err.reference !== null) {
     return { text: err.message, reference: err.reference };
   }
-  if (err.chain.length > 1) return { text: err.message, chain: err.chain };
+  if (err.chain.length > 0) return { text: err.message, chain: err.chain };
   return { text: err.message };
 };
 
