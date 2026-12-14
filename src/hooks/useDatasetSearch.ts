@@ -67,6 +67,7 @@ const DATASET_FIELDS = [
   "collections.id",
   "collections.code",
   "collections.name",
+  "permissions.searchDataset",
 ];
 
 const CATALOGUE_PAYLOAD = {

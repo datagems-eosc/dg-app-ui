@@ -9,7 +9,12 @@ interface MessageItemProps {
   onSourcesClick?: (messageId: string) => void;
   onRecommendationClick?: (recommendation: string) => void;
   onDatasetProposalConfirm?: (messageId: string) => void;
+  onDatasetProposalReselect?: (messageId: string) => void;
+  onDatasetProposalToggle?: (id: string, title: string) => void;
+  selectedDatasetIds?: string[];
+  isRequestPending?: boolean;
   isLastAIMessage?: boolean;
+  isLatestProposal?: boolean;
 }
 
 export default function MessageItem({
@@ -17,7 +22,12 @@ export default function MessageItem({
   onSourcesClick,
   onRecommendationClick,
   onDatasetProposalConfirm,
+  onDatasetProposalReselect,
+  onDatasetProposalToggle,
+  selectedDatasetIds,
+  isRequestPending,
   isLastAIMessage = false,
+  isLatestProposal,
 }: MessageItemProps) {
   return (
     <div className="space-y-4">
@@ -31,7 +41,14 @@ export default function MessageItem({
           onDatasetProposalConfirm={() =>
             onDatasetProposalConfirm?.(message.id)
           }
+          onDatasetProposalReselect={() =>
+            onDatasetProposalReselect?.(message.id)
+          }
+          onDatasetProposalToggle={onDatasetProposalToggle}
+          selectedDatasetIds={selectedDatasetIds}
+          isRequestPending={isRequestPending}
           isLastAIMessage={isLastAIMessage}
+          isLatestProposal={isLatestProposal}
         />
       )}
     </div>

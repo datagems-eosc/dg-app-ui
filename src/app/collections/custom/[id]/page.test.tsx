@@ -48,7 +48,6 @@ vi.mock("@/components/DashboardLayout", () => ({
 vi.mock("@/components/FeatureFlagGuard", () => ({
   FeatureFlagGuard: ({ children }: { children: ReactNode }) => children,
 }));
-vi.mock("@/components/CreateCollectionModal", () => ({ default: () => null }));
 vi.mock("@/components/Browse", () => ({
   default: ({
     datasets,
@@ -60,6 +59,7 @@ vi.mock("@/components/Browse", () => ({
     onBulkRemoveDatasets,
     onSearchTermSubmit,
     selectedDatasets = [],
+    selectsForChat = true,
   }: {
     datasets: { id: string; title: string }[];
     error?: string;
@@ -69,6 +69,7 @@ vi.mock("@/components/Browse", () => ({
     onBulkRemoveDatasets?: (ids: string[]) => void;
     onSearchTermSubmit?: (value: string) => void;
     selectedDatasets?: string[];
+    selectsForChat?: boolean;
     customActionButtons?: {
       label: string;
       onClick: () => void;
@@ -76,6 +77,10 @@ vi.mock("@/components/Browse", () => ({
     }[];
   }) => (
     <>
+      <p>
+        {isModal ? "Picker" : "List"} Select needs search:{" "}
+        {String(selectsForChat)}
+      </p>
       {error && <p role="alert">{error}</p>}
       {isModal && onSearchTermSubmit && (
         <button
@@ -193,6 +198,22 @@ test("the collection displays members beyond the Gateway's request limit", async
 
   expect(await screen.findByText("member-100")).toBeVisible();
   expect(state.queryDatasets).toHaveBeenCalledTimes(2);
+});
+
+test("Select on the collection needs a search grant; its dataset picker does not", async () => {
+  render(<CustomCollectionPage />);
+  await screen.findByText("Newly onboarded dataset");
+  expect(
+    screen.getByText("List Select needs search: true"),
+  ).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "Edit Collection" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add Datasets" }));
+
+  expect(
+    await screen.findByText("Picker Select needs search: false"),
+  ).toBeInTheDocument();
+  expect(screen.queryByText("List Select needs search: false")).toBeNull();
 });
 
 test("the edit action saves the dataset chosen from the authenticated catalogue", async () => {

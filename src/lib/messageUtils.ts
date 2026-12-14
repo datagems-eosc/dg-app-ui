@@ -12,6 +12,13 @@ const isFailedAnswer = (status: unknown): boolean =>
   status === 1 ||
   (typeof status === "string" && status.toLowerCase() === "error");
 
+const isEmptyAnswer = (entries: unknown): boolean => {
+  const result = Array.isArray(entries)
+    ? (entries[0] as { result?: { kind?: unknown; table?: unknown } })?.result
+    : undefined;
+  return !result?.table || result.kind === 0;
+};
+
 /** A failed answer shows only the rephrase copy: no SQL, table or map. */
 const failedAnswerMessage = (
   id: string,
@@ -147,9 +154,10 @@ export function parseConversationMessage(
     // AI message (new format) - extract table data if available
     const payload = msg.data?.payload;
     if (
-      payload &&
-      typeof payload === "object" &&
-      isFailedAnswer((payload as { status?: unknown }).status)
+      !payload ||
+      typeof payload !== "object" ||
+      isFailedAnswer((payload as { status?: unknown }).status) ||
+      isEmptyAnswer((payload as { entries?: unknown }).entries)
     ) {
       // Logged when it happened, not on every history render.
       return failedAnswerMessage(
@@ -215,7 +223,8 @@ export function parseConversationMessage(
         tableData = entries[0].result.table;
         const table = entries[0].result.table;
         if (table.columns && table.rows) {
-          content = `Table Results:\n`;
+          // The data panel is the answer; no heading text above it.
+          content = "";
         } else {
           content = "Data analysis completed.";
         }
@@ -295,6 +304,10 @@ export function parseSearchInDataExploreResponse(
     logWarn("In-data answer failed");
     return failedAnswerMessage(temporaryMessageId(), new Date(), datasetIds);
   }
+  if (isEmptyAnswer(result.entries)) {
+    logWarn("In-data answer had no result");
+    return failedAnswerMessage(temporaryMessageId(), new Date(), datasetIds);
+  }
 
   let tableData: Message["tableData"] | undefined;
   let sqlQuery: string | undefined;
@@ -337,7 +350,7 @@ export function parseSearchInDataExploreResponse(
     if (extractedTableData) {
       tableData = extractedTableData;
       if (extractedTableData.columns && extractedTableData.rows) {
-        content = "Table Results:\n";
+        content = "";
       } else {
         content = "Data analysis completed.";
       }

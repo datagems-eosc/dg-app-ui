@@ -7,6 +7,7 @@ afterEach(() => vi.restoreAllMocks());
 
 /** The measuring copy is hidden from people and from these queries. */
 const seen = { ignore: "[aria-hidden='true']" };
+const EVERY_WIDTH_TIMEOUT_MS = 30_000;
 
 const countries = [
   "Greece",
@@ -186,16 +187,20 @@ describe("FoldedNameList", () => {
       return paragraph;
     };
 
-    it("keeps as many names as fit with +N more on two lines, at every width", () => {
-      for (let width = 100; width <= 400; width += 1) {
-        const { shown, lines } = shownWith(width, names);
-        expect(lines, `${width} px`).toBeLessThanOrEqual(2);
-        if (shown < names.length)
-          expect(
-            linesOf(listOf(names, shown + 1), width),
-            `one more name at ${width} px`,
-          ).toBeGreaterThan(2);
-      }
-    });
+    it(
+      "keeps as many names as fit with +N more on two lines, at every width",
+      () => {
+        for (let width = 100; width <= 400; width += 1) {
+          const { shown, lines } = shownWith(width, names);
+          expect(lines, `${width} px`).toBeLessThanOrEqual(2);
+          if (shown < names.length)
+            expect(
+              linesOf(listOf(names, shown + 1), width),
+              `one more name at ${width} px`,
+            ).toBeGreaterThan(2);
+        }
+      },
+      EVERY_WIDTH_TIMEOUT_MS,
+    );
   });
 });

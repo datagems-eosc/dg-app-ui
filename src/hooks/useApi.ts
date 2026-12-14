@@ -3,6 +3,11 @@
 import { useSession } from "next-auth/react";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ApiErrorMessage } from "@/lib/apiErrors";
+import type {
+  ConversationDatasetLink,
+  ConversationDatasetLinks,
+  ConversationDatasetPatchItem,
+} from "@/lib/chatSelection/conversationSelection";
 import { type DatasetFeatures, featuresFromBody } from "@/lib/datasetFeatures";
 import { createDatasetMetadataGateway } from "@/lib/datasetMetadata/gateway";
 import {
@@ -44,6 +49,11 @@ import {
   logApiResponse,
   logWarn,
 } from "@/lib/logger";
+import {
+  createPowerSearchGateway,
+  type PowerSearchGateway,
+} from "@/lib/powerSearch/gateway";
+import { readablePrincipalId } from "@/lib/sessionPrincipal";
 import {
   type AuthRetryPolicy,
   fetchWithAuth,
@@ -140,9 +150,6 @@ const gatewayRequestUrl = (baseUrl: string, endpoint: string): string => {
   if (!baseUrl) throw new Error("The Gateway URL is not configured.");
   return `${baseUrl}/gw/api${endpoint}`;
 };
-
-const readablePrincipalId = (value: unknown): string | null =>
-  typeof value === "string" && value.trim() !== "" ? value : null;
 
 const failedRequest = async (
   operation: string,
@@ -384,6 +391,26 @@ export function useApi() {
   const datasetPermissions = useMemo(
     () => ({ ...datasetPermissionScope, credentialVersion }),
     [datasetPermissionScope, credentialVersion],
+  );
+
+  const powerSearchGateway = useMemo<PowerSearchGateway>(
+    () =>
+      // A run refused with 401 has not started: the Gateway checks and
+      // exchanges the token before forwarding it. So an expired token is
+      // renewed and the run sent again once, as long as the session still
+      // belongs to the same user.
+      createPowerSearchGateway((path, init) =>
+        makeRequest(
+          path,
+          init,
+          principalId === null
+            ? { retryOn401: false }
+            : init.method === "GET"
+              ? { expectedPrincipalId: principalId }
+              : { expectedPrincipalId: principalId, signOutOnFailure: false },
+        ),
+      ),
+    [makeRequest, principalId],
   );
 
   const queryDatasets = useCallback(
@@ -866,6 +893,22 @@ export function useApi() {
     return Array.isArray(data) ? data : [];
   }, [makeRequest]);
 
+  const getPrincipalPermissions = useCallback(async (): Promise<string[]> => {
+    logApiRequest("getPrincipalPermissions", { endpoint: "/principal/me" });
+    const response = await makeRequest("/principal/me?f=permissions", {
+      method: "GET",
+    });
+    if (!response.ok) {
+      throw await failedRequest("getPrincipalPermissions", response);
+    }
+    const data = await response.json();
+    const permissions: unknown[] = Array.isArray(data?.permissions)
+      ? data.permissions
+      : [];
+    logApiResponse("getPrincipalPermissions", { count: permissions.length });
+    return permissions.filter((p): p is string => typeof p === "string");
+  }, [makeRequest]);
+
   const grantCollectionPermission = useCallback(
     async (
       userId: string,
@@ -964,9 +1007,12 @@ export function useApi() {
 
   const getConversation = useCallback(
     async (id: string, queryParams: string): Promise<any> => {
-      const response = await makeRequest(`/conversation/${id}${queryParams}`, {
-        method: "GET",
-      });
+      const response = await makeRequest(
+        `/conversation/${encodeURIComponent(id)}${queryParams}`,
+        {
+          method: "GET",
+        },
+      );
 
       if (!response.ok) {
         throw await failedRequest("getConversation", response);
@@ -1075,15 +1121,78 @@ export function useApi() {
 
   const deleteConversation = useCallback(
     async (id: string): Promise<any> => {
-      const response = await makeRequest(`/conversation/${id}`, {
-        method: "DELETE",
-      });
+      const response = await makeRequest(
+        `/conversation/${encodeURIComponent(id)}`,
+        {
+          method: "DELETE",
+        },
+      );
 
       if (!response.ok) {
         throw await failedRequest("deleteConversation", response);
       }
 
       return {};
+    },
+    [makeRequest],
+  );
+
+  const getConversationDatasetLinks = useCallback(
+    async (id: string): Promise<ConversationDatasetLinks> => {
+      const response = await makeRequest(
+        `/conversation/${encodeURIComponent(id)}?f=eTag&f=datasets.id&f=datasets.eTag&f=datasets.dataset.id`,
+        { method: "GET" },
+      );
+
+      if (!response.ok) {
+        throw await failedRequest("getConversationDatasetLinks", response);
+      }
+
+      const body = (await response.json()) as {
+        eTag?: unknown;
+        datasets?: unknown;
+      };
+      if (typeof body.eTag !== "string" || body.eTag === "") {
+        throw new Error("The conversation came back without an ETag.");
+      }
+      const links: ConversationDatasetLink[] = [];
+      for (const item of Array.isArray(body.datasets) ? body.datasets : []) {
+        const link = item as {
+          id?: unknown;
+          eTag?: unknown;
+          dataset?: { id?: unknown } | null;
+        } | null;
+        const datasetId = link?.dataset?.id;
+        if (
+          typeof link?.id === "string" &&
+          typeof link.eTag === "string" &&
+          typeof datasetId === "string"
+        ) {
+          links.push({ id: link.id, eTag: link.eTag, datasetId });
+        }
+      }
+      return { eTag: body.eTag, links };
+    },
+    [makeRequest],
+  );
+
+  const patchConversationDatasets = useCallback(
+    async (
+      id: string,
+      items: readonly ConversationDatasetPatchItem[],
+      eTag: string,
+    ): Promise<void> => {
+      const response = await makeRequest(
+        "/conversation/me/patch/dataset?f=id&f=eTag",
+        {
+          method: "POST",
+          body: JSON.stringify({ id, conversationDatasets: items, eTag }),
+        },
+      );
+
+      if (!response.ok) {
+        throw await failedRequest("patchConversationDatasets", response);
+      }
     },
     [makeRequest],
   );
@@ -1403,7 +1512,7 @@ export function useApi() {
         "dataset.datePublished",
         "dataset.license",
         "dataset.url",
-        "dataset.permissions",
+        "dataset.permissions.searchDataset",
         "dataset.collections.id",
         "dataset.collections.name",
         "dataset.collections.code",
@@ -1928,6 +2037,7 @@ export function useApi() {
     sessionPrincipalId: authAvailability === "available" ? principalId : null,
     datasetOnboarding,
     datasetPermissions,
+    powerSearchGateway,
     classifyIntent,
     queryDatasets,
     datasetMetadata,
@@ -1947,6 +2057,7 @@ export function useApi() {
     grantCollectionPermission,
     deleteCollection,
     getCurrentUserContextGrants,
+    getPrincipalPermissions,
     getUserDatasetGrants,
     getGroupDatasetGrants,
     getUserCollectionGrants,
@@ -1968,6 +2079,8 @@ export function useApi() {
     queryMessages,
     updateConversation,
     deleteConversation,
+    getConversationDatasetLinks,
+    patchConversationDatasets,
     getFieldsOfScience,
     getLicenses,
     queryUsers,

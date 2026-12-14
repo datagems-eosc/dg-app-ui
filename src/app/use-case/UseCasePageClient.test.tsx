@@ -10,8 +10,10 @@ const api = {
   queryUserCollections: vi.fn(),
 };
 
+const push = vi.fn();
+
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useRouter: () => ({ push, replace: vi.fn() }),
   usePathname: () => "/use-case/math/datasets",
   useSearchParams: () => new URLSearchParams(),
 }));
@@ -50,9 +52,24 @@ vi.mock("@/components/Browse", () => ({
     hasMore?: boolean;
     error?: string | null;
     datasets: { id: string; access?: string }[];
+    onSelectedDatasetsChange?: (ids: string[]) => void;
+    onChatWithData?: () => void;
   }) => (
     <div>
       {props.error && <p data-testid="error">{props.error}</p>}
+      <button
+        type="button"
+        onClick={() =>
+          props.onSelectedDatasetsChange?.([
+            "3e0a9d64-2c51-4b8f-9a7d-6f1b0c2e4d75",
+          ])
+        }
+      >
+        Select one
+      </button>
+      <button type="button" onClick={() => props.onChatWithData?.()}>
+        Chat with your data
+      </button>
       <span data-testid="shown">{props.datasets.length}</span>
       <span data-testid="access">
         {props.datasets.map((d) => d.access ?? "none").join(",")}
@@ -138,6 +155,20 @@ beforeEach(() => {
   api.persistConversation.mockResolvedValue({ id: "conv-1" });
   api.searchCrossDataset.mockResolvedValue({ result: [] });
   api.queryDatasets.mockResolvedValue({ items: [] });
+});
+
+describe("UseCasePageClient – Chat with your data", () => {
+  it("opens Chat with the selected datasets in the address", async () => {
+    localStorage.clear();
+    const view = renderMath();
+    await click(view, "Select one");
+    await click(view, "Chat with your data");
+
+    expect(push).toHaveBeenCalledWith(
+      "/chat?datasets=3e0a9d64-2c51-4b8f-9a7d-6f1b0c2e4d75",
+    );
+    expect(localStorage.length).toBe(0);
+  });
 });
 
 describe("UseCasePageClient – opening", () => {
