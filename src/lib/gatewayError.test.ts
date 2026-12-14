@@ -212,14 +212,19 @@ describe("shownError", () => {
     expect(
       shownError(
         gatewayErrorFromResponse(
-          404,
-          commonErrorBody({ message: "Not found" }),
+          424,
+          commonErrorBody({
+            visibility: "system",
+            causes: [serviceCause()],
+          }),
         ),
         "Fallback.",
       ),
     ).toEqual({
-      text: "Not found",
-      chain: [{ message: "Not found", correlationId: CORRELATION_ID }],
+      text: QUESTION_UNANSWERABLE,
+      chain: [
+        { message: QUESTION_UNANSWERABLE, correlationId: CAUSE_CORRELATION_ID },
+      ],
     });
   });
 
@@ -251,7 +256,7 @@ describe("shownError", () => {
 });
 
 describe("gatewayErrorFromResponse with the common error format", () => {
-  it("shows the Gateway's user message without a reference", () => {
+  it("shows the Gateway's own user message when nothing was forwarded", () => {
     const error = gatewayErrorFromResponse(
       404,
       commonErrorBody({
@@ -265,7 +270,13 @@ describe("gatewayErrorFromResponse with the common error format", () => {
     expect(error.message).toBe(
       "Item 00000000-0000-4000-8000-000000000000 of type Dataset not found",
     );
-    expect(error.reference).toBeNull();
+    expect(error.chain).toEqual([
+      {
+        message:
+          "Item 00000000-0000-4000-8000-000000000000 of type Dataset not found",
+        correlationId: CORRELATION_ID,
+      },
+    ]);
   });
 
   it("shows the message of a forwarded user cause, never its source", () => {
@@ -374,17 +385,19 @@ describe("gatewayErrorFromResponse with the common error format", () => {
       }),
     );
 
-    expect(error.message).toBe(GATEWAY_UPSTREAM_FAILED);
+    expect(error.message).toBe("Something went wrong.");
+    expect(error.reference).toBe(CORRELATION_ID);
   });
 
-  it("shows the Gateway's message for a service outside the format", () => {
+  it("shows fixed copy with the reference when no cause is written for users", () => {
     const error = gatewayErrorFromResponse(
       424,
       commonErrorBody({ causes: [upstreamErrorCause(503)] }),
     );
 
-    expect(error.message).toBe(GATEWAY_UPSTREAM_FAILED);
-    expect(error.message).not.toContain("InDataExploration");
+    expect(error.message).toBe("The service is temporarily unavailable.");
+    expect(error.reference).toBe(CORRELATION_ID);
+    expect(error.chain).toEqual([]);
   });
 
   it("shows the validation message, not the fields", () => {

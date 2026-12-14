@@ -19,13 +19,13 @@ The Gateway returns errors in the common error format specified for all DataGEMS
 }
 ```
 
-`causes` lists the errors forwarded from other services, from the nearest service to the one where the failure started (the last entry). The UI picks the first match of:
+`causes` lists the errors forwarded from other services, from the nearest service to the one where the failure started (the last entry). The UI shows:
 
 1. the **last** entry in `causes` with `visibility: "user"` and a message;
-2. otherwise the top-level `message`, when the top level has `visibility: "user"`;
+2. otherwise, when there are no `causes`, the top-level `message` if the top level has `visibility: "user"`: an error the Gateway raised itself, such as "The request is not valid." or a not-found message;
 3. otherwise fixed copy: "The service is temporarily unavailable." for a server or upstream failure (HTTP 5xx, or a 424 whose original cause is a `system` error, a 5xx or no answer at all), and "Something went wrong." for anything else.
 
-A missing or unknown `visibility` counts as `system`. Messages marked `system`, the `context` object (for example field-level validation errors) and the `source`, `code` and `statusCode` of a cause are never shown. Messages are rendered as plain text.
+A top-level message over `causes` is the Gateway's fixed wrapper for a failed platform service ("The request could not be completed because a platform service failed." or "…returned an unexpected response.") and is never shown on its own: when no cause is for users, the fixed copy and its reference say as much. A missing or unknown `visibility` counts as `system`. Messages marked `system`, the `context` object (for example field-level validation errors) and the `source`, `code` and `statusCode` of a cause are never shown. Messages are rendered as plain text.
 
 In the example above the user sees "The question cannot be answered from this dataset."
 
@@ -35,8 +35,8 @@ Some screens keep their own copy: Smart search and "Load more" on the Datasets p
 
 Some messages are followed by an info button ("Show error details") that opens an "Error details" dialog. The button stays in place; the dialog closes with its close button, Escape or a click outside, and focus returns to the button. The dialog shows the details in a code block with a "Copy error details" button, which copies them as plain text (a chain is drawn with `└─`, each level indented three spaces).
 
-- Fixed copy (rule 3) is shown for errors marked `system`. When the body has a top-level `correlationId`, the dialog shows the copy and, under "Reference", the whole ID, so users can report it. The `correlationId` of a cause is not used. Screens that keep their own copy offer the reference the same way, from the failure's top-level `correlationId`. The SQL run panel in expert mode does so when the service gave no message for users, and Recommended datasets when its request or the dataset's feature status fails ("Recommendations are not available for this dataset right now."). The dataset page's "not found" and "no access" states and the preview's "Previewing this file needs download access." name the cause and have no details.
-- A message written for users (rules 1 and 2) gets the button when the body holds more than one, or when its one `user` message has a `correlationId`, so even a single message can be reported: the dialog lists every `user` message, the top level first and the original failure last, each text once. Each message is followed by its own `correlationId` as "Reference:" when it has one, and each cause is indented under the message before it with a connecting line, without numbers. `system` messages are left out.
+- Fixed copy (rule 3) is shown for errors marked `system` and for the Gateway's wrapper when no cause carries a message for users. When the body has a top-level `correlationId`, the dialog shows the copy and, under "Reference", the whole ID, so users can report it. The `correlationId` of a cause is not used. Screens that keep their own copy offer the reference the same way, from the failure's top-level `correlationId`. The SQL run panel in expert mode does so when the service gave no message for users, and Recommended datasets when its request or the dataset's feature status fails ("Recommendations are not available for this dataset right now."). The dataset page's "not found" and "no access" states and the preview's "Previewing this file needs download access." name the cause and have no details.
+- A message written for users (rules 1 and 2) gets the button when the body holds more than one `user` message, or when its one `user` message has a `correlationId`, so even a single message can be reported: the dialog lists every `user` message, the top level first and the original failure last, each text once. Each message is followed by its own `correlationId` as "Reference:" when it has one, and each cause is indented under the message before it with a connecting line, without numbers. `system` messages are left out.
 
 The browser log keeps the ID next to the HTTP status, the Gateway code and the original cause's service and status.
 

@@ -237,8 +237,10 @@ const classifyCommon = (
  * The common error format (Gateway v2.0.0, `dg-feature-tracking#9`):
  * `{ source, code, visibility, message, context?, correlationId?, causes? }`.
  * `causes` runs from the nearest service to the original failure. The shown
- * text is the last cause written for users, else the top level's when it is
- * written for users, else the copy for the kind. The chain is every message
+ * text is the last cause written for users; without causes, the Gateway's own
+ * message when it is written for users; else the copy for the kind with the
+ * top-level correlation ID. A top-level message over forwarded causes is the
+ * Gateway's fixed wrapper and is never shown. The chain is every message
  * written for users with its own correlation ID, top level first, each text
  * once. Cause sources, codes and `context` are never shown.
  */
@@ -250,14 +252,16 @@ const fromCommonBody = (
   const original = causes.at(-1) ?? null;
   const correlationId = asString(body.correlationId);
   const kind = classifyCommon(status, original);
-  const causeText = causes
-    .map(userMessage)
-    .findLast((text): text is string => text !== null);
-  const shownUserText = causeText ?? userMessage(body);
+  const shownText =
+    causes.length > 0
+      ? (causes
+          .map(userMessage)
+          .findLast((text): text is string => text !== null) ?? null)
+      : userMessage(body);
   const chain = userChain([body, ...causes]);
 
   return shownOrCopy(
-    shownUserText,
+    shownText,
     {
       kind,
       status,

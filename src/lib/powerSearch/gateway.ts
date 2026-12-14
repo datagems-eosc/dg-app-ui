@@ -45,7 +45,6 @@ export type EvaluateOutcome =
       kind: "failed";
       reason: string | null;
       reference: string | null;
-      genericReason?: boolean;
       chain?: readonly ErrorChainEntry[];
     };
 
@@ -116,42 +115,32 @@ const parsedJson = (value: unknown): unknown => {
  * is shown; anything else, which can hold internal detail, is dropped.
  *
  * - Common error format (Gateway `main`, `ErrorHandlingMiddleware.cs`): the
- *   last cause with `visibility: "user"`, else the outer message when it is
- *   for users. An outer message over causes that are all `system` is the
- *   Gateway's fixed wrapper for a failed platform service: `generic`.
+ *   last cause with `visibility: "user"`; without causes, the outer message
+ *   when it is for users. An outer message over causes is the Gateway's fixed
+ *   wrapper and is never shown.
  * - Legacy Gateway format: `message.payload` holds
  *   the upstream body, kept only as a user-facing error object or a
  *   validation body.
  */
-interface FailureReason {
-  text: string;
-  generic: boolean;
-}
-
-const specific = (text: string | null): FailureReason | null =>
-  text === null ? null : { text, generic: false };
-
-function failureReason(body: unknown): FailureReason | null {
+function failureReason(body: unknown): string | null {
   const outer = asRecord(body);
   if (outer === null) return null;
   const legacy = asRecord(outer.message);
   if (legacy !== null) {
     const payload = asRecord(parsedJson(legacy.payload));
-    return specific(
+    return (
       userMessage(payload) ??
-        (payload?.code === 102 ? readServiceMessage(payload) : null),
+      (payload?.code === 102 ? readServiceMessage(payload) : null)
     );
   }
 
   const causes = Array.isArray(outer.causes) ? outer.causes : [];
-  const causeText = causes
-    .map(userMessage)
-    .findLast((message): message is string => message !== null);
-  if (causeText !== undefined) return specific(causeText);
-  const outerText = userMessage(outer);
-  return outerText === null
-    ? null
-    : { text: outerText, generic: causes.length > 0 };
+  if (causes.length === 0) return userMessage(outer);
+  return (
+    causes
+      .map(userMessage)
+      .findLast((message): message is string => message !== null) ?? null
+  );
 }
 
 /** Forbidden: 403, or 401 with code 101 (still thrown as 401 at many sites). */
@@ -232,7 +221,6 @@ export function createPowerSearchGateway(
           kind: "failed",
           reason: null,
           reference: null,
-          genericReason: false,
           chain: [],
         };
       }
@@ -254,9 +242,8 @@ export function createPowerSearchGateway(
       const reason = failureReason(errorBody);
       return {
         kind: "failed",
-        reason: reason?.text.slice(0, REASON_LENGTH) ?? null,
+        reason: reason?.slice(0, REASON_LENGTH) ?? null,
         reference,
-        genericReason: reason?.generic ?? false,
         chain: error.chain,
       };
     },

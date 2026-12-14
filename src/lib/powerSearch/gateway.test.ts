@@ -96,15 +96,9 @@ describe("ad-hoc runs", () => {
     );
     await expect(gateway.evaluate(request)).resolves.toEqual({
       kind: "failed",
-      reason: "Invalid SELECT from customer_data.",
+      reason: null,
       reference: "corr-safe-1234",
-      genericReason: true,
-      chain: [
-        {
-          message: "Invalid SELECT from customer_data.",
-          correlationId: "corr-safe-1234",
-        },
-      ],
+      chain: [],
     });
     expect(logger.logApiError).toHaveBeenCalledExactlyOnceWith(
       "evaluatePowerSearch",
@@ -170,7 +164,6 @@ describe("ad-hoc runs", () => {
       await expect(gateway.evaluate(request)).resolves.toMatchObject({
         kind: "failed",
         reason: "Subqueries are not supported.",
-        genericReason: false,
       });
     });
 
@@ -194,7 +187,6 @@ describe("ad-hoc runs", () => {
         kind: "failed",
         reason: null,
         reference: "corr-legacy",
-        genericReason: false,
         chain: [],
       });
     });
@@ -243,7 +235,6 @@ describe("ad-hoc runs", () => {
         kind: "failed",
         reason: "UNION is not supported.",
         reference: "corr-new",
-        genericReason: false,
         chain: [
           {
             message:
@@ -256,7 +247,7 @@ describe("ad-hoc runs", () => {
       });
     });
 
-    it("falls back to the outer user message when every cause is internal", async () => {
+    it("gives no reason, only the reference, when every cause is internal", async () => {
       const { gateway } = gatewayWith(
         envelope([
           {
@@ -271,16 +262,31 @@ describe("ad-hoc runs", () => {
       );
       await expect(gateway.evaluate(request)).resolves.toEqual({
         kind: "failed",
-        reason:
-          "The request could not be completed because a platform service failed.",
+        reason: null,
         reference: "corr-new",
-        genericReason: true,
-        chain: [
+        chain: [],
+      });
+    });
+
+    it("shows the Gateway's own user message when nothing was forwarded", async () => {
+      const { gateway } = gatewayWith(
+        json(
           {
-            message:
-              "The request could not be completed because a platform service failed.",
-            correlationId: "corr-new",
+            source: "dg-app-api",
+            code: 102,
+            visibility: "user",
+            message: "The request is not valid.",
+            correlationId: "corr-valid",
           },
+          400,
+        ),
+      );
+      await expect(gateway.evaluate(request)).resolves.toEqual({
+        kind: "failed",
+        reason: "The request is not valid.",
+        reference: "corr-valid",
+        chain: [
+          { message: "The request is not valid.", correlationId: "corr-valid" },
         ],
       });
     });
@@ -302,7 +308,6 @@ describe("ad-hoc runs", () => {
         kind: "failed",
         reason: null,
         reference: "corr-sys",
-        genericReason: false,
         chain: [],
       });
     });
@@ -321,7 +326,6 @@ describe("ad-hoc runs", () => {
       kind: "failed",
       reason: null,
       reference: null,
-      genericReason: false,
       chain: [],
     });
   });
