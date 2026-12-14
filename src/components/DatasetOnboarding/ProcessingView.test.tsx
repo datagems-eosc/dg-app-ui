@@ -28,6 +28,7 @@ import {
   unknownStatusView,
   unmatchedStepsView,
 } from "./fixtures";
+import { ProcessingProgress } from "./ProcessingProgress";
 import { ProcessingView } from "./ProcessingView";
 import type { ProcessingReadPhase } from "./presentation";
 
@@ -41,6 +42,24 @@ const stepsPanel = () =>
 
 const refreshButton = () =>
   screen.getByRole("button", { name: "Refresh status" });
+
+it("shows completed progress without the onboarding dataset-access prompt", () => {
+  render(
+    <ProcessingProgress
+      view={succeededAccessUnknownView}
+      onCheckAgain={vi.fn()}
+    />,
+  );
+
+  expect(screen.getByText("Processing complete")).toBeInTheDocument();
+  expect(stepsPanel()).toBeInTheDocument();
+  expect(
+    screen.queryByText(
+      "We couldn't confirm whether you can open this dataset yet.",
+    ),
+  ).toBeNull();
+  expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
+});
 
 describe("ProcessingView", () => {
   it("restates the accepted hook's read phase without drifting from it", () => {

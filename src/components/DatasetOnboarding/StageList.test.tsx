@@ -37,6 +37,20 @@ describe("StageList", () => {
     ]);
   });
 
+  it("shows a reported skipped step separately from pending and unknown states", () => {
+    render(
+      <StageList
+        stages={[stage("skipped", 0), stage("pending", 1), stage("unknown", 2)]}
+      />,
+    );
+
+    expect(screen.getByText("Skipped", { exact: true })).toBeVisible();
+    expect(screen.getByText("Waiting to start", { exact: true })).toBeVisible();
+    expect(
+      screen.getByText("Status unavailable", { exact: true }),
+    ).toBeVisible();
+  });
+
   it("uses an ordered list for configured stages", () => {
     const { container } = render(
       <StageList stages={pendingRunningView.stages} />,

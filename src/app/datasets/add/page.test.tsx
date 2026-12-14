@@ -1,101 +1,104 @@
-import { render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { screen, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import {
+  editableDataset,
+  mockGetSession,
+  mockReplace,
+  mockUseSession,
+  mountEditRoute,
+  mountRoute,
+  OTHER_PRINCIPAL,
+  PRINCIPAL,
+  route,
+  setFlags,
+  stubFetch,
+} from "./page-test-support";
 
-const mockUseSession = vi.fn();
-const mockGetSession = vi.fn();
-const mockReplace = vi.fn();
-const mockPush = vi.fn();
+describe("/datasets/add routing", () => {
+  it("refuses to edit a dataset without confirmed permission on a direct link", async () => {
+    const urls = stubFetch({
+      id: PRINCIPAL,
+      name: "Private record",
+      permissions: [],
+    });
+    mountEditRoute();
 
-vi.mock("next-auth/react", () => ({
-  useSession: () => mockUseSession(),
-  getSession: () => mockGetSession(),
-}));
-
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: mockPush, replace: mockReplace }),
-  useSearchParams: () => new URLSearchParams(),
-}));
-
-// The application shell. It is unrelated to onboarding and makes its own
-// requests; the real shell around this page is covered by the browser evidence.
-vi.mock("@/components/DashboardLayout", () => ({
-  default: ({ children }: { children: React.ReactNode }) => (
-    <div data-testid="dashboard-layout">{children}</div>
-  ),
-}));
-
-vi.mock("@/contexts/CollectionsContext", () => ({
-  useCollections: () => ({
-    apiCollections: [],
-    isLoadingApiCollections: false,
-    extraCollections: [],
-    refreshExtraCollections: vi.fn(),
-    notifyCollectionModified: vi.fn(),
-  }),
-}));
-
-import { FeatureFlagsProvider } from "@/contexts/FeatureFlagsContext";
-import { FEATURE_FLAGS_STORAGE_KEY } from "@/lib/featureFlags/storage";
-import DatasetsLayout from "../layout";
-import AddDatasetPage from "./page";
-
-const API_BASE = "https://gateway.test/dg";
-const PRINCIPAL = "0d6f2a3c-1b44-4e9a-8f07-52c1a7d9e380";
-
-const stubFetch = () => {
-  const urls: string[] = [];
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      urls.push(url);
-      if (url.includes("/storage/upload/allowed-extension")) {
-        return new Response(JSON.stringify([".csv"]), { status: 200 });
-      }
-      if (url.includes("/vocabulary/")) {
-        return new Response(JSON.stringify([]), { status: 200 });
-      }
-      return new Response(JSON.stringify({ error: "unexpected" }), {
-        status: 500,
-      });
-    }),
-  );
-  return urls;
-};
-
-const setFlags = (overrides: Record<string, boolean>) => {
-  window.localStorage.setItem(
-    FEATURE_FLAGS_STORAGE_KEY,
-    JSON.stringify(overrides),
-  );
-};
-
-/** The real route composition: `app/datasets/layout.tsx` around the page. */
-const mountRoute = () =>
-  render(
-    <FeatureFlagsProvider>
-      <DatasetsLayout>
-        <AddDatasetPage />
-      </DatasetsLayout>
-    </FeatureFlagsProvider>,
-  );
-
-beforeEach(() => {
-  vi.clearAllMocks();
-  window.__env = { ...window.__env, DATAGEMS_API_BASE_URL: API_BASE };
-  window.localStorage.clear();
-  window.sessionStorage.clear();
-  mockUseSession.mockReturnValue({
-    status: "authenticated",
-    data: { accessToken: "token-1", user: { id: PRINCIPAL } },
+    expect(
+      await screen.findByText("You can't edit this dataset"),
+    ).toBeInTheDocument();
+    expect(screen.queryByDisplayValue("Private record")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+    expect(urls.some((url) => url.includes("/storage/upload"))).toBe(false);
+    expect(mockReplace).not.toHaveBeenCalled();
   });
-});
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
+  it("does not load a malformed edit URL or fall through to creation", async () => {
+    const urls = stubFetch();
+    mountEditRoute("");
 
-describe("/datasets/add", () => {
+    expect(await screen.findByText("Dataset not found")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Start processing" }),
+    ).toBeNull();
+    expect(urls.some((url) => url.includes("/dataset/"))).toBe(false);
+  });
+
+  it("shows a permission denial when the direct link's metadata read returns 403", async () => {
+    const urls = stubFetch(() => new Response(null, { status: 403 }));
+    mountEditRoute();
+
+    expect(
+      await screen.findByText("You can't edit this dataset"),
+    ).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+    expect(urls.some((url) => url.includes("/dataset/update"))).toBe(false);
+    expect(mockGetSession).not.toHaveBeenCalled();
+  });
+
+  it("does not load edit data without a signed-in principal", async () => {
+    const urls = stubFetch();
+    mockUseSession.mockReturnValue({ status: "unauthenticated", data: null });
+    mountEditRoute();
+
+    expect(
+      await screen.findByText("Sign in to edit dataset metadata"),
+    ).toBeInTheDocument();
+    expect(urls.some((url) => url.includes("/dataset/"))).toBe(false);
+  });
+
+  it("rejects a mismatched dataset response even if it carries edit permission", async () => {
+    stubFetch({ ...editableDataset(), id: OTHER_PRINCIPAL });
+    mountEditRoute();
+
+    expect(
+      await screen.findByText("We couldn't load this dataset"),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+  });
+
+  it("rechecks a direct edit link after an initial 401 and same-account refresh", async () => {
+    const readDataset = vi.fn(() => Response.json(editableDataset()));
+    readDataset.mockReturnValueOnce(new Response(null, { status: 401 }));
+    stubFetch(readDataset);
+    const { rerender } = mountEditRoute();
+
+    expect(
+      await screen.findByText("Waiting for your session to refresh"),
+    ).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+    expect(mockGetSession).not.toHaveBeenCalled();
+
+    mockUseSession.mockReturnValue({
+      status: "authenticated",
+      data: { accessToken: "token-2", user: { id: PRINCIPAL } },
+    });
+    rerender(route());
+    expect(await screen.findByRole("textbox", { name: /Title/ })).toHaveValue(
+      "Ocean readings",
+    );
+    expect(readDataset).toHaveBeenCalledTimes(2);
+  });
+
   it("composes the shared onboarding owner around the form without starting anything", async () => {
     const urls = stubFetch();
     setFlags({ datasetOnboarding: true, datasetOnboardingMonitoring: true });

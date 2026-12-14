@@ -23,12 +23,14 @@ interface DatasetDetailsPageContentProps {
   /** The fields-of-science names are still loading. */
   fieldsOfSciencePending?: boolean;
   returnToRoles?: boolean;
+  onRefreshMetadata?: () => void;
 }
 
 export default function DatasetDetailsPageContent({
   dataset,
   fieldsOfSciencePending = false,
   returnToRoles = false,
+  onRefreshMetadata,
 }: DatasetDetailsPageContentProps) {
   const router = useRouter();
   const { downloadDatasetFile, sessionPrincipalId } = useApi();
@@ -97,6 +99,7 @@ export default function DatasetDetailsPageContent({
                 hasEditPermission={hasEditPermission}
                 hasDownloadPermission={hasDownloadPermission}
                 hasManagePermission={hasManagePermission}
+                onRefreshMetadata={onRefreshMetadata}
               />
             }
           />

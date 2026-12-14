@@ -1,7 +1,16 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useLayoutEffect } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_MONITORING_TIMING } from "@/hooks/useDatasetOnboardingProcess";
+import { decodeProcessSnapshot } from "@/lib/datasetOnboarding/decode";
 import {
   clearVocabularyCache,
   loadFieldsOfScience,
@@ -27,6 +36,11 @@ import {
 const mockGetDatasetById = vi.fn();
 const mockGetFieldsOfScience = vi.fn();
 const mockGetCurrentUserContextGrants = vi.fn();
+const mockMetadataGateway = {
+  read: vi.fn(),
+  startUpdate: vi.fn(),
+};
+const mockGetLicenses = vi.fn();
 // The vocabulary is processed and cached once per module, so every test that
 // loads it loads the same one.
 const FIELDS_OF_SCIENCE = {
@@ -48,6 +62,8 @@ const FIELDS_OF_SCIENCE = {
 };
 const mockReadGlobalPermissions = vi.fn();
 const mockPush = vi.fn();
+const mockGetWorkflow = vi.fn();
+const mockGetWorkflowConfig = vi.fn();
 const deferred = <T,>() => {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((done) => {
@@ -59,6 +75,7 @@ const deferred = <T,>() => {
 let mockPrincipalId: string | null = "account-a";
 let mockDatasetId = "ds-1";
 let mockHasToken = true;
+let mockWorkflowStatus = 0;
 // useApi builds its calls from the access token, so a new token for the same
 // user hands the page new function identities. Tests swap these to model that.
 let mockTokenCalls: {
@@ -74,15 +91,36 @@ const refreshToken = () => {
     readGlobalPermissions: (...args) => mockReadGlobalPermissions(...args),
   };
 };
+let metadataEditEnabled = true;
 beforeEach(() => {
+  metadataEditEnabled = true;
+  window.localStorage.clear();
   mockPrincipalId = "account-a";
   mockDatasetId = "ds-1";
   mockHasToken = true;
+  mockWorkflowStatus = 0;
+  mockGetWorkflow.mockReset().mockImplementation(async (id) =>
+    decodeProcessSnapshot({
+      id,
+      dataset: { id: mockDatasetId },
+      status: mockWorkflowStatus,
+    }),
+  );
+  mockGetWorkflowConfig.mockReset().mockResolvedValue({
+    ok: true,
+    value: { items: [] },
+  });
   mockTokenCalls = {
     getDatasetById: mockGetDatasetById,
     readGlobalPermissions: mockReadGlobalPermissions,
   };
   mockGetDatasetById.mockReset();
+  mockMetadataGateway.read.mockReset();
+  mockMetadataGateway.startUpdate.mockReset();
+  mockGetLicenses
+    .mockReset()
+    .mockResolvedValue([{ code: "cc-by-4.0", name: "CC BY 4.0" }]);
+  mockPush.mockClear();
   mockGetFieldsOfScience.mockReset().mockResolvedValue(FIELDS_OF_SCIENCE);
   mockReadGlobalPermissions.mockReset().mockResolvedValue({
     evidence: { kind: "read", names: [], coverage: { kind: "exhaustive" } },
@@ -101,6 +139,7 @@ vi.mock("@/hooks/useApi", () => ({
     hasToken: mockHasToken,
     sessionPrincipalId: mockHasToken ? mockPrincipalId : null,
     datasetPermissions: {
+      auth: mockHasToken ? "available" : "unauthenticated",
       gateway: { readGlobalPermissions: mockTokenCalls.readGlobalPermissions },
       scope: mockPrincipalId
         ? {
@@ -109,8 +148,24 @@ vi.mock("@/hooks/useApi", () => ({
           }
         : null,
     },
+    datasetMetadata: mockMetadataGateway,
+    datasetOnboarding: {
+      auth: mockHasToken ? "available" : "unauthenticated",
+      scope:
+        mockHasToken && mockPrincipalId
+          ? {
+              principalId: mockPrincipalId,
+              gatewayOrigin: "https://gateway.example",
+            }
+          : null,
+      gateway: {
+        getProcess: mockGetWorkflow,
+        getConfig: mockGetWorkflowConfig,
+      },
+    },
     getDatasetById: mockTokenCalls.getDatasetById,
     getFieldsOfScience: mockGetFieldsOfScience,
+    getLicenses: mockGetLicenses,
     getCurrentUserContextGrants: mockGetCurrentUserContextGrants,
     downloadDatasetFile: vi.fn(),
   }),
@@ -123,8 +178,166 @@ vi.mock("@/lib/logger", async (importOriginal) => ({
 }));
 
 vi.mock("@/contexts/FeatureFlagsContext", () => ({
-  useFeatureFlag: () => false,
+  useFeatureFlag: (id: string) =>
+    id === "datasetMetadataEdit" && metadataEditEnabled,
 }));
+
+vi.mock("@/contexts/CollectionsContext", () => ({
+  useCollections: () => ({
+    apiCollections: [],
+    isLoadingApiCollections: false,
+  }),
+}));
+
+it.each([false, true])(
+  "offers the metadata dialog with the Gateway grant (flag: %s)",
+  async (enabled) => {
+    metadataEditEnabled = enabled;
+    prepareMetadataEditor();
+    render(<DatasetDetailsPage />);
+
+    const sidebar = await screen.findByRole("complementary", {
+      name: "Dataset permissions and actions",
+    });
+    expect(
+      within(sidebar).getByRole("heading", { name: "Collections" }),
+    ).toBeVisible();
+    if (!enabled) {
+      expect(
+        within(sidebar).queryByRole("button", { name: "Edit metadata" }),
+      ).toBeNull();
+      return;
+    }
+    expect(
+      within(sidebar).getByRole("heading", { name: "Metadata" }),
+    ).toBeVisible();
+    await userEvent.click(
+      within(sidebar).getByRole("button", { name: "Edit metadata" }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "Edit metadata" });
+    expect(
+      await within(dialog).findByRole("textbox", { name: /Title/ }),
+    ).toHaveValue("Coastal readings");
+    expect(mockPush).not.toHaveBeenCalled();
+  },
+);
+
+function prepareMetadataEditor() {
+  mockDatasetId = "0d6f2a3c-1b44-4e9a-8f07-52c1a7d9e380";
+  const dataset = {
+    id: mockDatasetId,
+    name: "Coastal readings",
+    headline: "Daily readings",
+    description: "Temperatures from coastal stations.",
+    fieldOfScience: ["EARTH AND RELATED ENVIRONMENTAL SCIENCES"],
+    keywords: ["ocean"],
+    license: "cc-by-4.0",
+    datePublished: "2024-06-18",
+    language: ["en"],
+    country: ["PL"],
+    url: "",
+    citeAs: "",
+    permissions: ["editdataset"],
+  };
+  mockGetDatasetById.mockImplementation(async () => ({ ...dataset }));
+  mockMetadataGateway.read.mockImplementation(async () => ({ ...dataset }));
+  return dataset;
+}
+
+it.each([false, true])(
+  "tracks a restored workflow with the dialog closed (refresh fails: %s)",
+  async (refreshFails) => {
+    vi.useFakeTimers();
+    const visibility = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockReturnValue("visible");
+    try {
+      const dataset = prepareMetadataEditor();
+      window.localStorage.setItem(
+        `metadata-update:${JSON.stringify(["https://gateway.example", mockPrincipalId, dataset.id])}`,
+        "metadata-run",
+      );
+      render(<DatasetDetailsPage />);
+      await act(async () => {});
+
+      const status = screen.getByRole("status", { name: "Metadata update" });
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(status).toHaveTextContent("Update in progress");
+      expect(mockGetWorkflow).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(screen.getByRole("button", { name: "View progress" }));
+      fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(mockGetWorkflow).toHaveBeenCalledTimes(1);
+
+      dataset.name = "Updated coastal readings";
+      if (refreshFails) {
+        mockGetDatasetById.mockRejectedValueOnce(
+          Object.assign(new Error("Offline"), { status: 503 }),
+        );
+      }
+      mockWorkflowStatus = 2;
+      visibility.mockReturnValue("hidden");
+      fireEvent(document, new Event("visibilitychange"));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(DEFAULT_MONITORING_TIMING.intervalMs);
+      });
+      expect(mockGetWorkflow).toHaveBeenCalledTimes(1);
+      expect(mockGetDatasetById).toHaveBeenCalledOnce();
+
+      visibility.mockReturnValue("visible");
+      fireEvent(document, new Event("visibilitychange"));
+      await act(async () => {});
+      expect(status).toHaveTextContent("Update complete");
+      expect(
+        screen.getByRole("heading", {
+          name: refreshFails ? "Coastal readings" : dataset.name,
+        }),
+      ).toBeVisible();
+      if (refreshFails) {
+        expect(screen.getByRole("alert")).toHaveTextContent(
+          "Couldn't refresh the dataset",
+        );
+        fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+        await act(async () => {});
+        expect(
+          screen.getByRole("heading", { name: dataset.name }),
+        ).toBeVisible();
+        expect(screen.queryByRole("alert")).toBeNull();
+      }
+      expect(mockGetWorkflow).toHaveBeenCalledTimes(2);
+      expect(mockGetWorkflowConfig).toHaveBeenCalledTimes(1);
+      expect(mockGetDatasetById).toHaveBeenCalledTimes(refreshFails ? 3 : 2);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      expect(mockGetWorkflow).toHaveBeenCalledTimes(2);
+      expect(mockGetDatasetById).toHaveBeenCalledTimes(refreshFails ? 3 : 2);
+    } finally {
+      visibility.mockRestore();
+      vi.useRealTimers();
+    }
+  },
+);
+
+it("keeps the metadata edit action hidden without a Gateway edit grant", async () => {
+  const dataset = prepareMetadataEditor();
+  dataset.permissions = ["browsedataset"];
+  window.localStorage.setItem(
+    `metadata-update:${JSON.stringify(["https://gateway.example", mockPrincipalId, dataset.id])}`,
+    "metadata-run",
+  );
+  render(<DatasetDetailsPage />);
+
+  expect(
+    await screen.findByRole("heading", { name: "Coastal readings" }),
+  ).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Edit metadata" })).toBeNull();
+  expect(mockMetadataGateway.read).not.toHaveBeenCalled();
+  expect(mockGetWorkflow).not.toHaveBeenCalled();
+  expect(mockGetWorkflowConfig).not.toHaveBeenCalled();
+});
 
 vi.mock("@/components/DashboardLayout", () => ({
   default: ({ children }: { children: React.ReactNode }) => <>{children}</>,
@@ -159,7 +372,7 @@ const renderPage = async () => {
  */
 const section = (title: string) => {
   const heading = screen.getByRole("heading", { level: 3, name: title });
-  return heading.closest("div")?.parentElement?.parentElement as HTMLElement;
+  return heading.closest("[data-part=row]")?.parentElement as HTMLElement;
 };
 const permissions = () => within(section("Your permissions"));
 

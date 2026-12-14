@@ -1,97 +1,22 @@
 "use client";
 
-/**
- * Dataset onboarding — the processing view.
- *
- * A presentation component over the accepted `OnboardingView`, plus a few plain
- * props describing how the *read* is going. It owns no HTTP, no session, no
- * storage, no timer and no second copy of the processing state machine: every
- * status, order and permitted action was decided by the pure model and the
- * accepted monitoring hook, and is rendered here as-is.
- *
- * What that buys, concretely:
- *
- *  - no control in this file can start, rerun, cancel or resume anything. The
- *    only two actions are reads, and each one appears only when its caller
- *    supplied a callback — no callback, no control;
- *  - completion never leaks into availability. "Processing complete" describes
- *    processing; whether this user can open the dataset is a separate, local
- *    message beside View dataset, and sharing only appears for an earlier
- *    attempt that actually recorded an unconfirmed or failed outcome;
- *  - one primary outcome, then the steps panel with its automatic-update
- *    status. "Updating…" reflects reads the hooks actually dispatched, never
- *    the polling schedule;
- *  - nothing is focused on mount. Initial heading focus after route navigation
- *    belongs to the page (task 5.3), not to a component that may be mounted
- *    anywhere.
- */
-
-// clsx, not cn: tailwind-merge drops the text-body-* typography classes when
-// a text colour is merged in the same call.
-import { clsx } from "clsx";
-import { RefreshCw } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { InlineNotice, Notice } from "@/components/ui/Notice";
-import { Tooltip } from "@/components/ui/Tooltip";
 import { hasNotice } from "@/lib/datasetOnboarding/model";
 import type {
   DatasetId,
-  NoticeCode,
   OnboardingView,
   PermittedAction,
 } from "@/lib/datasetOnboarding/types";
+import { ProcessingProgress } from "./ProcessingProgress";
 import {
-  announcementOf,
-  type HeadlineCopy,
-  headlineOf,
   type NoticeCopy,
   noticeCopyOf,
   type ProcessingReadState,
   RECOVERY_NOTICE,
-  readNoticeCopyOf,
-  readNoticeOf,
-  staleBodyOf,
-  updateStatusOf,
-  updateStatusTextOf,
 } from "./presentation";
-import { StageList } from "./StageList";
 
 export const PROCESSING_HEADING_ID = "dataset-processing-heading";
-
-// ---------------------------------------------------------------------------
-// Notice placement
-// ---------------------------------------------------------------------------
-
-/**
- * Whether the page can be kept current, and whether the process says more than
- * its headline. Shown directly below the headline, because it explains why the
- * content below it may be out of date.
- */
-const READ_HEALTH_NOTICES: readonly NoticeCode[] = [
-  "connection-stale",
-  "connection-unavailable",
-  "connection-forbidden",
-  "dmm-ready-while-incomplete",
-];
-
-/** Facts about the steps list, shown inside the steps panel. */
-const STEP_NOTICES: readonly NoticeCode[] = [
-  "configuration-unavailable",
-  "configuration-mismatch",
-  "configuration-duplicate",
-  "step-details-unavailable",
-];
-
-const CONNECTION_PROBLEMS: readonly NoticeCode[] = [
-  "connection-stale",
-  "connection-unavailable",
-  "connection-forbidden",
-];
-
-// ---------------------------------------------------------------------------
-// Props
-// ---------------------------------------------------------------------------
 
 export interface ProcessingViewProps {
   /** The accepted model's output. The single source of status and actions. */
@@ -136,175 +61,35 @@ export function ProcessingView({
   onViewDataset,
   headingId = PROCESSING_HEADING_ID,
 }: ProcessingViewProps) {
-  const sectionId = useId();
-  const stagesHeadingId = `${sectionId}-stages`;
-  const unmatchedHeadingId = `${sectionId}-unmatched`;
-  const updateStatusId = `${sectionId}-update-status`;
-
-  const forbiddenConnection = hasNotice(view, "connection-forbidden");
-  const readNotice = readNoticeOf(read, forbiddenConnection);
-
-  // Before a first snapshot there is nothing to show but the read itself. When
-  // that read is not going anywhere, say so — an indefinite spinner over a
-  // stopped read is the one state that tells the user nothing at all.
-  const promotableNotice: NoticeCode | null =
-    readNotice !== null
-      ? null
-      : forbiddenConnection
-        ? "connection-forbidden"
-        : hasNotice(view, "connection-unavailable")
-          ? "connection-unavailable"
-          : null;
-
-  const stalledCopy: NoticeCopy | null =
-    readNotice !== null
-      ? readNoticeCopyOf(readNotice)
-      : promotableNotice !== null
-        ? noticeCopyOf(promotableNotice)
-        : null;
-
-  const promoted = view.processing === "loading" && stalledCopy !== null;
-  const headline: HeadlineCopy = promoted
-    ? { ...stalledCopy, active: false }
-    : headlineOf(view.processing);
-
-  // --- notices -----------------------------------------------------------
-  // Every model notice is still placed somewhere, or is carried in full by
-  // another element; placement changes, meaning does not.
-  const codes = view.notices.map((notice) => notice.code);
-  const present = (code: NoticeCode) => codes.includes(code);
-
-  const readHealthNotices = READ_HEALTH_NOTICES.filter(
-    (code) => present(code) && !(promoted && code === promotableNotice),
-  );
-  const stepNotices = STEP_NOTICES.filter(present);
-  const hasConnectionProblem = CONNECTION_PROBLEMS.some(present);
-  // A saved earlier attempt and the model's own unconfirmed-sharing notice say
-  // the same thing; one message is enough. A current private upload has
-  // neither, so it shows nothing about sharing at all.
-  const sharingCopy: NoticeCopy | null = present("sharing-failed")
-    ? noticeCopyOf("sharing-failed")
-    : present("sharing-unconfirmed") || sharingNeedsReconciliation
-      ? RECOVERY_NOTICE
+  const availabilityUnconfirmed = hasNotice(view, "availability-unconfirmed");
+  const checkingAccess = read.checkingAccess === true;
+  const availabilityCopy: NoticeCopy | null = hasNotice(
+    view,
+    "availability-denied",
+  )
+    ? noticeCopyOf("availability-denied")
+    : availabilityUnconfirmed
+      ? checkingAccess
+        ? { tone: "neutral", title: "Checking dataset access…" }
+        : noticeCopyOf("availability-unconfirmed")
       : null;
-  // `status-inconsistent` / `status-unknown` are carried in full by the
-  // headline of the matching processing state, and `unmatched-steps` is the
-  // helper of its own section, so none of them becomes a second banner.
-
-  // --- actions -----------------------------------------------------------
-  const referenceInvalid = read.reference === "invalid";
-  const modelOffersCheck = view.actions.some((a) => a.code === "check-again");
-  // The accepted hook keeps its check callback available before a first
-  // snapshot, so a sanitized read failure may expose it. It never manufactures
-  // a dataset action, and a missing session has nothing to re-read.
-  const fallbackOffersCheck =
-    view.processing === "loading" &&
-    readNotice !== null &&
-    readNotice !== "read-session-unavailable" &&
-    readNotice !== "read-reference-invalid";
-
-  const showRefresh =
-    onCheckAgain !== undefined &&
-    !referenceInvalid &&
-    (modelOffersCheck || fallbackOffersCheck);
-
-  // Taken from the action the model permitted, never from `view.datasetId`:
-  // holding an id is not the same as having established readability.
   const viewDatasetId = view.actions.find(
     (action): action is PermittedAction & { datasetId: DatasetId } =>
       action.code === "view-dataset" && action.datasetId !== undefined,
   )?.datasetId;
   const showViewDataset =
     onViewDataset !== undefined && viewDatasetId !== undefined;
-
-  const showReloadSteps =
-    onRetryConfiguration !== undefined && present("configuration-unavailable");
-
-  // The steps panel carries the refresh control, so it exists whenever there
-  // is a snapshot to keep current, even if no step could be placed in it.
-  const showStepsPanel = view.processing !== "loading";
-
-  const updateStatus = updateStatusOf(read, hasConnectionProblem);
-  const updateStatusText = updateStatusTextOf(updateStatus);
-  const updating = updateStatus === "updating";
-
-  // --- announcement ------------------------------------------------------
-  const readHealth =
-    readNotice !== null
-      ? readNotice
-      : forbiddenConnection
-        ? "forbidden"
-        : present("connection-unavailable")
-          ? "unavailable"
-          : present("connection-stale")
-            ? read.phase === "stopped"
-              ? "stale-stopped"
-              : "stale"
-            : "ok";
-
-  const announcement = useMemo(
-    () => announcementOf(view.processing, readHealth),
-    [view.processing, readHealth],
-  );
-
-  const [announced, setAnnounced] = useState("");
-  const lastKeyRef = useRef<string | null>(null);
-
-  useEffect(() => {
-    // Mount is not a transition, and an equivalent poll is not either. Only a
-    // genuine change in outcome or read health reaches the live region, so a
-    // long run does not re-announce itself every few seconds. Background
-    // requests ("Updating…") are deliberately never announced.
-    if (lastKeyRef.current === null) {
-      lastKeyRef.current = announcement.key;
-      return;
-    }
-    if (lastKeyRef.current === announcement.key) return;
-    lastKeyRef.current = announcement.key;
-    setAnnounced(announcement.text);
-  }, [announcement]);
-
-  const refreshButton =
-    showRefresh && view.processing !== "succeeded" ? (
-      <Tooltip
-        content="Refresh status"
-        position="top"
-        className="flex shrink-0"
-      >
-        {/* Stays enabled while a read runs: the hooks already coalesce a
-          request with the one in flight, so guarding here would only change
-          which reads a click is allowed to ask for. Focus never moves. */}
-        <button
-          type="button"
-          onClick={onCheckAgain}
-          aria-label="Refresh status"
-          {...(updateStatusText === ""
-            ? {}
-            : { "aria-describedby": updateStatusId })}
-          className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-sm bg-white transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-        >
-          <RefreshCw
-            className={clsx(
-              "h-5 w-5 text-icon",
-              updating && "animate-spin motion-reduce:animate-none",
-            )}
-            aria-hidden="true"
-          />
-        </button>
-      </Tooltip>
-    ) : null;
-
-  const availabilityCopy: NoticeCopy | null = present("availability-denied")
-    ? noticeCopyOf("availability-denied")
-    : present("availability-unconfirmed")
-      ? read.checkingAccess === true
-        ? { tone: "neutral", title: "Checking dataset access…" }
-        : noticeCopyOf("availability-unconfirmed")
-      : null;
   const showLocalCheck =
-    showRefresh &&
-    present("availability-unconfirmed") &&
-    read.checkingAccess !== true;
+    availabilityUnconfirmed &&
+    !checkingAccess &&
+    onCheckAgain !== undefined &&
+    read.reference !== "invalid" &&
+    view.actions.some((action) => action.code === "check-again");
+  const sharingCopy = hasNotice(view, "sharing-failed")
+    ? noticeCopyOf("sharing-failed")
+    : hasNotice(view, "sharing-unconfirmed") || sharingNeedsReconciliation
+      ? RECOVERY_NOTICE
+      : null;
 
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-6">
@@ -333,155 +118,20 @@ export function ProcessingView({
           </p>
         )}
       </header>
-
-      {/* Polite and atomic: a transition is read once, in full, and never
-          interrupts what the user is doing. */}
-      <div
-        role="status"
-        aria-live="polite"
-        aria-atomic="true"
-        className="sr-only"
-      >
-        {announced}
-      </div>
-
-      <Notice
-        tone={headline.tone}
-        title={headline.title}
-        body={headline.body}
-        // A spinner must not suggest progress we cannot currently observe.
-        active={headline.active && !hasConnectionProblem}
-        emphasis
-        wrap="words"
-        actions={
-          !showStepsPanel && showRefresh ? (
-            <Button type="button" variant="outline" onClick={onCheckAgain}>
-              Refresh status
-            </Button>
-          ) : undefined
-        }
+      <ProcessingProgress
+        view={view}
+        read={read}
+        onCheckAgain={onCheckAgain}
+        onRetryConfiguration={onRetryConfiguration}
       />
-
-      {readHealthNotices.length === 0 &&
-      (readNotice === null || promoted) ? null : (
+      {availabilityCopy !== null || showViewDataset ? (
         <div className="flex flex-col gap-3">
-          {readHealthNotices.map((code) => {
-            const copy = noticeCopyOf(code);
-            return (
-              <Notice
-                key={code}
-                {...copy}
-                wrap="words"
-                body={
-                  code === "connection-stale"
-                    ? staleBodyOf(read.phase)
-                    : copy.body
-                }
-              />
-            );
-          })}
-          {readNotice === null || promoted ? null : (
-            <Notice {...readNoticeCopyOf(readNotice)} wrap="words" />
-          )}
-        </div>
-      )}
-
-      {showStepsPanel ? (
-        <section
-          aria-labelledby={stagesHeadingId}
-          className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-            <h2
-              id={stagesHeadingId}
-              className="text-body-16-semibold text-gray-750"
-            >
-              Processing steps
-            </h2>
-            {updateStatusText === "" && refreshButton === null ? null : (
-              <div className="flex min-w-0 items-center gap-2">
-                {updateStatusText === "" ? null : (
-                  <span
-                    id={updateStatusId}
-                    className={clsx(
-                      "text-body-14-regular",
-                      updateStatus === "retrying" || updateStatus === "stopped"
-                        ? "text-amber-800"
-                        : "text-gray-650",
-                    )}
-                  >
-                    {updateStatusText}
-                  </span>
-                )}
-                {refreshButton}
-              </div>
-            )}
-          </div>
-          {stepNotices.length === 0 ? null : (
-            <div className="mt-3 flex flex-col gap-2">
-              {stepNotices.map((code) => (
-                <InlineNotice
-                  key={code}
-                  {...noticeCopyOf(code)}
-                  actions={
-                    code === "configuration-unavailable" && showReloadSteps ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={onRetryConfiguration}
-                      >
-                        Reload steps
-                      </Button>
-                    ) : undefined
-                  }
-                />
-              ))}
-            </div>
-          )}
-          {view.stages.length === 0 ? null : (
-            <div className="mt-4">
-              <StageList stages={view.stages} labelledBy={stagesHeadingId} />
-            </div>
-          )}
-        </section>
-      ) : null}
-
-      {view.unmatchedSteps.length === 0 ? null : (
-        <section
-          aria-labelledby={unmatchedHeadingId}
-          className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5"
-        >
-          <h2
-            id={unmatchedHeadingId}
-            className="text-body-16-semibold text-gray-750"
-          >
-            Additional processing steps
-          </h2>
-          <p className="mt-1 text-body-14-regular text-gray-650">
-            {noticeCopyOf("unmatched-steps").title}
-          </p>
-          <div className="mt-4">
-            <StageList
-              stages={view.unmatchedSteps}
-              variant="unmatched"
-              labelledBy={unmatchedHeadingId}
-            />
-          </div>
-        </section>
-      )}
-
-      {availabilityCopy === null && !showViewDataset ? null : (
-        <div className="flex flex-col gap-3">
-          {availabilityCopy === null ? null : (
-            <InlineNotice
-              {...availabilityCopy}
-              active={read.checkingAccess === true}
-            />
+          {availabilityCopy !== null && (
+            <InlineNotice {...availabilityCopy} active={checkingAccess} />
           )}
           {showLocalCheck || showViewDataset ? (
             <div className="flex flex-wrap gap-3">
-              {showViewDataset ? (
+              {showViewDataset && (
                 <Button
                   type="button"
                   variant="primary"
@@ -489,18 +139,17 @@ export function ProcessingView({
                 >
                   View dataset
                 </Button>
-              ) : null}
-              {showLocalCheck ? (
+              )}
+              {showLocalCheck && (
                 <Button type="button" variant="outline" onClick={onCheckAgain}>
                   Check again
                 </Button>
-              ) : null}
+              )}
             </div>
           ) : null}
         </div>
-      )}
-
-      {sharingCopy === null ? null : <Notice {...sharingCopy} wrap="words" />}
+      ) : null}
+      {sharingCopy !== null && <Notice {...sharingCopy} wrap="words" />}
     </section>
   );
 }

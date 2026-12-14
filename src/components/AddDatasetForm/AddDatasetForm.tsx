@@ -37,7 +37,7 @@ import { DatasetUpload, type UploadedFile } from "@ui/datasets/DatasetUpload";
 import { FormSectionLayout } from "@ui/FormSectionLayout";
 import { Notice } from "@ui/Notice";
 import { Toast } from "@ui/Toast";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import type React from "react";
 import {
   type ReactNode,
@@ -50,6 +50,7 @@ import { useOptionalOnboardingSession } from "@/components/DatasetOnboarding/Onb
 import { APP_ROUTES } from "@/config/appUrls";
 import { useFeatureFlags } from "@/contexts/FeatureFlagsContext";
 import { useApi } from "@/hooks/useApi";
+import { DATASET_TEXT_LIMITS } from "@/lib/datasetMetadata/limits";
 import {
   hasNonblankValue,
   publicationDateOf,
@@ -60,16 +61,10 @@ import type {
   SubmissionRequest,
   UnresolvedFileReason,
 } from "@/lib/datasetOnboarding/submission";
-import {
-  fieldOfScienceCodes,
-  fieldOfScienceNames,
-} from "@/lib/fieldsOfScience";
+import { fieldOfScienceNames } from "@/lib/fieldsOfScience";
 import { logError } from "@/lib/logger";
 import { getNavigationUrl } from "@/lib/utils";
-import {
-  cachedFieldsOfScience,
-  loadFieldsOfScience,
-} from "@/lib/vocabularyService";
+import { cachedFieldsOfScience } from "@/lib/vocabularyService";
 
 interface FormData {
   files: UploadedFile[];
@@ -255,7 +250,6 @@ type SubmissionAvailability =
 
 export default function AddDatasetForm() {
   const router = useRouter();
-  const searchParams = useSearchParams();
   const api = useApi();
   const { flags, isHydrated } = useFeatureFlags();
   // `null` outside a provider. The shared owner is installed by
@@ -263,14 +257,10 @@ export default function AddDatasetForm() {
   // submission honestly instead of throwing a page away.
   const session = useOptionalOnboardingSession();
 
-  const datasetIdForEdit = searchParams.get("datasetId");
   const [allowedExtensions, setAllowedExtensions] = useState<string[]>([]);
-  const [, setIsEditLoading] = useState(Boolean(datasetIdForEdit));
 
   const hasToken = api.hasToken;
   const getUploadAllowedExtensions = api.getUploadAllowedExtensions;
-  const queryDatasets = api.queryDatasets;
-  const getFieldsOfScience = api.getFieldsOfScience;
   const onboardingScope = api.datasetOnboarding.scope;
   const onboardingAuth = api.datasetOnboarding.auth;
 
@@ -388,10 +378,8 @@ export default function AddDatasetForm() {
             ? { kind: "sign-in-required" }
             : { kind: "available" };
 
-  const isEditRequest = Boolean(datasetIdForEdit);
   const canSubmit =
     availability.kind === "available" &&
-    !isEditRequest &&
     session !== null &&
     session.status !== "starting" &&
     session.status !== "accepted";
@@ -416,107 +404,6 @@ export default function AddDatasetForm() {
       cancelled = true;
     };
   }, [hasToken, getUploadAllowedExtensions, draftId]);
-
-  useEffect(() => {
-    if (!datasetIdForEdit || !hasToken || !queryDatasets) return;
-    let cancelled = false;
-    setIsEditLoading(true);
-    // Stored fields of science are codes or names in any casing; the form
-    // holds codes, so they are matched against the vocabulary once, here.
-    // Without the vocabulary nothing is preselected.
-    const fieldsOfScience = loadFieldsOfScience(getFieldsOfScience).catch(
-      () => [],
-    );
-    queryDatasets({
-      ids: [datasetIdForEdit],
-      project: {
-        fields: [
-          "id",
-          "name",
-          "description",
-          "headline",
-          "keywords",
-          "fieldOfScience",
-          "license",
-          "collections.id",
-          "url",
-          "citeAs",
-        ],
-      },
-      page: { Offset: 0, Size: 1 },
-      Order: { Items: ["+name"] },
-      Metadata: { CountAll: false },
-    })
-      .then(async (res) => {
-        const categories = await fieldsOfScience;
-        if (cancelled) return;
-        const items = Array.isArray(res.items) ? res.items : [];
-        const item = items[0] as Record<string, unknown> | undefined;
-        if (!item) return;
-        const name = String(item.name ?? item.code ?? "");
-        const description = String(item.description ?? "");
-        const headline = String(item.headline ?? "");
-        const keywords = Array.isArray(item.keywords)
-          ? (item.keywords as string[])
-          : typeof item.keywords === "string"
-            ? [item.keywords]
-            : [];
-        const fieldOfScience = fieldOfScienceCodes(
-          Array.isArray(item.fieldOfScience)
-            ? (item.fieldOfScience as string[])
-            : typeof item.fieldOfScience === "string"
-              ? [item.fieldOfScience]
-              : [],
-          categories,
-        );
-        const license = String(item.license ?? "");
-        const collections = Array.isArray(item.collections)
-          ? (item.collections as Array<{ id?: string }>)
-          : [];
-        const collection = collections[0]?.id != null ? collections[0].id : "";
-        const url = String(item.url ?? "");
-        const citeAs = String(item.citeAs ?? "");
-        applyToDraft(draftId, (previous) => ({
-          ...previous,
-          formData: {
-            ...previous.formData,
-            basicInfo: {
-              ...previous.formData.basicInfo,
-              title: name,
-              headline: headline || name,
-              description,
-              keywords,
-            },
-            classification: {
-              ...previous.formData.classification,
-              fieldsOfScience: fieldOfScience,
-              collection,
-              license,
-            },
-            additionalInfo: {
-              sourceLink: url,
-              referenceString: citeAs,
-            },
-          },
-        }));
-      })
-      .catch((err) => {
-        if (!cancelled) logError("Failed to load dataset for edit", err);
-      })
-      .finally(() => {
-        if (!cancelled) setIsEditLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    datasetIdForEdit,
-    hasToken,
-    queryDatasets,
-    getFieldsOfScience,
-    applyToDraft,
-    draftId,
-  ]);
 
   // --- navigation to the accepted process ----------------------------------
   //
@@ -579,7 +466,7 @@ export default function AddDatasetForm() {
       additionalInfo: {},
     };
 
-    if (!datasetIdForEdit && formData.files.length === 0) {
+    if (formData.files.length === 0) {
       newErrors.files = "At least one file must be uploaded";
     }
 
@@ -589,25 +476,27 @@ export default function AddDatasetForm() {
 
     if (!formData.basicInfo.headline.trim()) {
       newErrors.basicInfo.headline = "Headline is required";
-    } else if (formData.basicInfo.headline.length > 150) {
-      newErrors.basicInfo.headline = "Headline must be 150 characters or less";
+    } else if (
+      formData.basicInfo.headline.length > DATASET_TEXT_LIMITS.headline
+    ) {
+      newErrors.basicInfo.headline = `Headline must be ${DATASET_TEXT_LIMITS.headline} characters or less`;
     }
 
     if (!formData.basicInfo.description.trim()) {
       newErrors.basicInfo.description = "Description is required";
-    } else if (formData.basicInfo.description.length > 3000) {
-      newErrors.basicInfo.description =
-        "Description must be 3000 characters or less";
+    } else if (
+      formData.basicInfo.description.length > DATASET_TEXT_LIMITS.description
+    ) {
+      newErrors.basicInfo.description = `Description must be ${DATASET_TEXT_LIMITS.description} characters or less`;
     }
 
-    // Validate keywords: required and max combined length 250
     const combinedKeywords = formData.basicInfo.keywords
       .filter(Boolean)
       .join(", ");
     if (formData.basicInfo.keywords.length === 0) {
       newErrors.basicInfo.keywords = "Keywords are required";
-    } else if (combinedKeywords.length > 250) {
-      newErrors.basicInfo.keywords = "Keywords must be 250 characters or less";
+    } else if (combinedKeywords.length > DATASET_TEXT_LIMITS.keywords) {
+      newErrors.basicInfo.keywords = `Keywords must be ${DATASET_TEXT_LIMITS.keywords} characters or less`;
     }
 
     if (formData.classification.fieldsOfScience.length === 0) {
@@ -634,9 +523,11 @@ export default function AddDatasetForm() {
       newErrors.classification.countries = "Add only one country";
     }
 
-    if (formData.additionalInfo.referenceString.length > 3000) {
-      newErrors.additionalInfo.referenceString =
-        "Reference string must be 3000 characters or less";
+    if (
+      formData.additionalInfo.referenceString.length >
+      DATASET_TEXT_LIMITS.citation
+    ) {
+      newErrors.additionalInfo.referenceString = `Reference string must be ${DATASET_TEXT_LIMITS.citation} characters or less`;
     }
 
     if (
@@ -662,17 +553,6 @@ export default function AddDatasetForm() {
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
-
-    // The edit URL never creates a replacement dataset. This is checked before
-    // anything else, so no validation result and no flag combination can lead
-    // to a start from an edit request.
-    if (datasetIdForEdit) {
-      showToast(
-        "This page can't edit an existing dataset. Your changes haven't been saved.",
-        "error",
-      );
-      return;
-    }
 
     // The same gate as the button, repeated here: a disabled control is not a
     // guard. There is no fallback branch — a refused submission sends nothing.
@@ -772,16 +652,6 @@ export default function AddDatasetForm() {
   // --- feedback ------------------------------------------------------------
 
   const renderAvailability = (): ReactNode => {
-    if (isEditRequest) {
-      return (
-        // Submission stays blocked, and no replacement dataset is created.
-        <Notice
-          tone="caution"
-          title="This page can't edit an existing dataset"
-          body="Your changes haven't been saved."
-        />
-      );
-    }
     switch (availability.kind) {
       case "available":
         return null;
