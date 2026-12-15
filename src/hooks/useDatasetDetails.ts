@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Dataset } from "@/data/dataset";
 import { useApi } from "@/hooks/useApi";
+import { queryDatasetsByIds } from "@/lib/datasetLookup";
 import { logWarn } from "@/lib/logger";
 
 const DETAIL_FIELDS = [
@@ -41,18 +42,13 @@ export function useDatasetDetails(ids: string[]): Dataset[] {
     if (missing.length === 0) return;
     for (const id of missing) requested.current.add(id);
 
-    apiRef.current
-      .queryDatasets({
-        project: { fields: DETAIL_FIELDS },
-        ids: missing,
-        page: { Offset: 0, Size: missing.length },
-        Order: { Items: ["+code"] },
-        Metadata: { CountAll: true },
-      })
-      .then((data: { items?: Dataset[] }) => {
+    queryDatasetsByIds<Dataset>(apiRef.current, missing, DETAIL_FIELDS, {
+      Metadata: { CountAll: true },
+    })
+      .then((items) => {
         setById((current) => {
           const next = { ...current };
-          for (const dataset of data.items ?? []) next[dataset.id] = dataset;
+          for (const dataset of items) next[dataset.id] = dataset;
           return next;
         });
       })

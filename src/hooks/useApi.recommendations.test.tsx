@@ -14,6 +14,12 @@ vi.mock("@/lib/logger", async (importOriginal) => {
 });
 
 import { getSession } from "next-auth/react";
+import { GatewayError } from "@/lib/gatewayError";
+import {
+  CORRELATION_ID,
+  commonErrorBody,
+  upstreamErrorCause,
+} from "@/lib/gatewayError.fixtures";
 import { logApiError, logWarn } from "@/lib/logger";
 import { useApi } from "./useApi";
 
@@ -49,7 +55,7 @@ describe("useApi().getRecommendNextQueries", () => {
       result.current.getRecommendNextQueries("rainfall in Athens", "c-1"),
     ).rejects.toThrow(
       // Classified copy, never the Gateway's own error text.
-      /^The service is temporarily unavailable\. Please try again\.$/,
+      /^The service is temporarily unavailable\.$/,
     );
 
     expect(logApiError).not.toHaveBeenCalled();
@@ -196,7 +202,23 @@ describe("useApi().getDatasetRecommendations", () => {
 
     await expect(
       result.current.getDatasetRecommendations("d1"),
-    ).resolves.toEqual({ status: "failed" });
+    ).resolves.toEqual({
+      status: "failed",
+      failure: expect.any(GatewayError),
+    });
+  });
+
+  it("keeps the Gateway's error of a failed request", async () => {
+    respond(
+      424,
+      commonErrorBody({ causes: [upstreamErrorCause(500, "dataset-recsys")] }),
+    );
+    const { result } = renderHook(() => useApi());
+
+    const answer = await result.current.getDatasetRecommendations("d1");
+    expect(answer.status === "failed" && answer.failure?.correlationId).toBe(
+      CORRELATION_ID,
+    );
   });
 
   it("returns failed when the request cannot be sent", async () => {
@@ -306,21 +328,40 @@ describe("useApi().getDatasetFeatures", () => {
     );
   });
 
-  it("returns null on 401 and does not sign the user out", async () => {
+  it("returns unread on 401 and does not sign the user out", async () => {
     respond(401, { code: 101, error: "insufficient rights" });
     const { result } = renderHook(() => useApi());
 
-    await expect(result.current.getDatasetFeatures("d1")).resolves.toBeNull();
+    await expect(result.current.getDatasetFeatures("d1")).resolves.toEqual({
+      unread: true,
+      failure: expect.any(GatewayError),
+    });
     // Only the features call: no session refresh, no sign-out round trip.
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(getSession).not.toHaveBeenCalled();
   });
 
-  it.each([403, 404, 424, 500])("returns null on HTTP %i", async (status) => {
+  it("keeps the Gateway's error when the features cannot be read", async () => {
+    respond(
+      424,
+      commonErrorBody({ causes: [upstreamErrorCause(500, "dataset-recsys")] }),
+    );
+    const { result } = renderHook(() => useApi());
+
+    const answer = await result.current.getDatasetFeatures("d1");
+    expect("unread" in answer && answer.failure?.correlationId).toBe(
+      CORRELATION_ID,
+    );
+  });
+
+  it.each([403, 404, 424, 500])("returns unread on HTTP %i", async (status) => {
     respond(status, { code: 104, error: "System error" });
     const { result } = renderHook(() => useApi());
 
-    await expect(result.current.getDatasetFeatures("d1")).resolves.toBeNull();
+    await expect(result.current.getDatasetFeatures("d1")).resolves.toEqual({
+      unread: true,
+      failure: expect.any(GatewayError),
+    });
   });
 
   it("sends the caller's signal so leaving the page cancels the request", async () => {
@@ -348,28 +389,32 @@ describe("useApi().getDatasetFeatures", () => {
 
     await expect(
       result.current.getDatasetFeatures("d1", { signal: controller.signal }),
-    ).resolves.toBeNull();
+    ).resolves.toEqual({ unread: true });
     expect(logApiError).not.toHaveBeenCalled();
   });
 
-  it("returns null when the answer has no features", async () => {
+  it("returns unread when the answer has no features", async () => {
     respond(200, { id: "d1" });
     const { result } = renderHook(() => useApi());
 
-    await expect(result.current.getDatasetFeatures("d1")).resolves.toBeNull();
+    await expect(result.current.getDatasetFeatures("d1")).resolves.toEqual({
+      unread: true,
+    });
   });
 
-  it("returns null when a successful answer is not JSON", async () => {
+  it("returns unread when a successful answer is not JSON", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => new Response("<html>", { status: 200 })),
     );
     const { result } = renderHook(() => useApi());
 
-    await expect(result.current.getDatasetFeatures("d1")).resolves.toBeNull();
+    await expect(result.current.getDatasetFeatures("d1")).resolves.toEqual({
+      unread: true,
+    });
   });
 
-  it("returns null when the request cannot be sent", async () => {
+  it("returns unread when the request cannot be sent", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => {
@@ -378,25 +423,29 @@ describe("useApi().getDatasetFeatures", () => {
     );
     const { result } = renderHook(() => useApi());
 
-    await expect(result.current.getDatasetFeatures("d1")).resolves.toBeNull();
+    await expect(result.current.getDatasetFeatures("d1")).resolves.toEqual({
+      unread: true,
+    });
   });
 
-  it("returns null without calling the Gateway when the id cannot go in a URL", async () => {
+  it("returns unread without calling the Gateway when the id cannot go in a URL", async () => {
     vi.stubGlobal("fetch", vi.fn());
     const { result } = renderHook(() => useApi());
 
-    await expect(
-      result.current.getDatasetFeatures("\uD800"),
-    ).resolves.toBeNull();
+    await expect(result.current.getDatasetFeatures("\uD800")).resolves.toEqual({
+      unread: true,
+    });
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("returns null without calling the Gateway when there is no session token", async () => {
+  it("returns unread without calling the Gateway when there is no session token", async () => {
     mockUseSession.mockReturnValue({ status: "unauthenticated", data: null });
     vi.stubGlobal("fetch", vi.fn());
     const { result } = renderHook(() => useApi());
 
-    await expect(result.current.getDatasetFeatures("d1")).resolves.toBeNull();
+    await expect(result.current.getDatasetFeatures("d1")).resolves.toEqual({
+      unread: true,
+    });
     expect(fetch).not.toHaveBeenCalled();
   });
 });

@@ -2,11 +2,14 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Profiler } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { CollectionsProvider } from "@/contexts/CollectionsContext";
+import { gatewayErrorFromResponse } from "@/lib/gatewayError";
+import { CORRELATION_ID, systemErrorBody } from "@/lib/gatewayError.fixtures";
 import CreateCollectionModal from "./CreateCollectionModal";
 
 const fixture = vi.hoisted(() => ({
   query: vi.fn(),
   add: vi.fn(),
+  create: vi.fn(),
   principal: "alice",
   hasToken: true,
 }));
@@ -17,6 +20,7 @@ vi.mock("@/hooks/useApi", () => ({
     queryCollections: async () => ({ items: [] }),
     queryUserCollections: fixture.query,
     addDatasetToUserCollection: fixture.add,
+    createUserCollection: fixture.create,
     datasetPermissions: {
       scope: {
         principalId: fixture.principal,
@@ -110,6 +114,19 @@ it("shows a retryable failure without an empty state", async () => {
   ).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   await screen.findByText("Favorites");
+});
+it("keeps the Gateway's reference of a failed collection list", async () => {
+  fixture.query.mockRejectedValueOnce(
+    gatewayErrorFromResponse(500, systemErrorBody()),
+  );
+  render(<Modal />);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "We couldn't load your collections.",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Show error details" }));
+  expect(
+    screen.getByRole("dialog", { name: "Error details" }),
+  ).toHaveTextContent(`Reference: ${CORRELATION_ID}`);
 });
 it("preserves focus restoration and collection mutations", async () => {
   const onClose = vi.fn();
@@ -205,4 +222,61 @@ it("does not claim collections are empty before authenticated loading can start"
   expect(
     screen.getByRole("button", { name: "Add to Collection" }),
   ).toBeDisabled();
+});
+
+function ReportingModal({ onDatasetsAdded }: { onDatasetsAdded: () => void }) {
+  return (
+    <CollectionsProvider>
+      <CreateCollectionModal
+        isVisible
+        onClose={() => {}}
+        onDatasetsAdded={onDatasetsAdded}
+        selectedDatasets={["one"]}
+        datasets={[]}
+      />
+    </CollectionsProvider>
+  );
+}
+
+it("reports added datasets once the add succeeds", async () => {
+  const onDatasetsAdded = vi.fn();
+  render(<ReportingModal onDatasetsAdded={onDatasetsAdded} />);
+  fireEvent.click(await screen.findByText("Favorites"));
+  fireEvent.click(screen.getByRole("button", { name: "Add to Collection" }));
+
+  await waitFor(() => expect(onDatasetsAdded).toHaveBeenCalledOnce());
+  expect(fixture.add).toHaveBeenCalledWith("favorites", "one");
+});
+
+it("reports nothing when the add fails", async () => {
+  const onDatasetsAdded = vi.fn();
+  const alert = vi.spyOn(window, "alert").mockImplementation(() => {});
+  fixture.add.mockRejectedValueOnce(new Error("offline"));
+  render(<ReportingModal onDatasetsAdded={onDatasetsAdded} />);
+  fireEvent.click(await screen.findByText("Favorites"));
+  fireEvent.click(screen.getByRole("button", { name: "Add to Collection" }));
+
+  await waitFor(() => expect(alert).toHaveBeenCalled());
+  expect(onDatasetsAdded).not.toHaveBeenCalled();
+  alert.mockRestore();
+});
+
+it("reports nothing when the modal is cancelled", async () => {
+  const onDatasetsAdded = vi.fn();
+  render(<ReportingModal onDatasetsAdded={onDatasetsAdded} />);
+  await screen.findByText("Favorites");
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+  expect(onDatasetsAdded).not.toHaveBeenCalled();
+});
+
+it("reports added datasets after creating a collection with them", async () => {
+  const onDatasetsAdded = vi.fn();
+  fixture.create.mockResolvedValueOnce({ id: "new" });
+  render(<ReportingModal onDatasetsAdded={onDatasetsAdded} />);
+  fireEvent.click(screen.getByRole("button", { name: "Create New" }));
+  fireEvent.click(screen.getByRole("button", { name: "Create Collection" }));
+
+  await waitFor(() => expect(onDatasetsAdded).toHaveBeenCalledOnce());
+  expect(fixture.add).toHaveBeenCalledWith("new", "one");
 });

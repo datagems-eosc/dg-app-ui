@@ -12,12 +12,18 @@ export enum ApiErrorMessage {
   NO_AUTH_TOKEN_FOUND = "No authentication token found. Please log in again.",
   FETCH_DATASET_DETAILS_FAILED = "Failed to fetch dataset details. Please try again.",
   UPLOAD_DATASET_FAILED = "Failed to upload dataset files",
-  DOWNLOAD_FILE_FAILED = "Failed to download file",
   SMART_SEARCH_FAILED = "Smart search is not available right now. Try again, or turn off Smart search to search dataset names and descriptions.",
   LOAD_MORE_DATASETS_FAILED = "Couldn't load more datasets. Try again.",
-  ANALYSIS_FAILED = "Analysis failed. Please try again.",
+  ANALYSIS_FAILED = "Analysis failed.",
+  ANSWER_FAILED = "This question can't be answered from the selected data.",
   // Classified Gateway failures; see lib/gatewayError.
-  GATEWAY_UNANSWERABLE = "This question can't be answered from the selected data. Try rephrasing it.",
-  GATEWAY_UNAVAILABLE = "The service is temporarily unavailable. Please try again.",
-  GATEWAY_GENERIC = "Something went wrong. Please try again.",
+  GATEWAY_UNAVAILABLE = "The service is temporarily unavailable.",
+  GATEWAY_GENERIC = "Something went wrong.",
 }
+
+const UI_MESSAGES: ReadonlySet<string> = new Set(
+  Object.values(ApiErrorMessage),
+);
+
+export const uiMessageOr = (err: unknown, fallback: string): string =>
+  err instanceof Error && UI_MESSAGES.has(err.message) ? err.message : fallback;

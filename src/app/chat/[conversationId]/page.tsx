@@ -8,7 +8,7 @@ export default function ConversationChatPage() {
     <Suspense fallback={<div>Loading...</div>}>
       <ChatPageContent
         showConversationName={false}
-        hideCollectionActions={true}
+        hideCollectionActions={false}
         withLayout={true}
       />
     </Suspense>

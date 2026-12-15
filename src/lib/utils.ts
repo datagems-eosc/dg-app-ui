@@ -104,6 +104,13 @@ export interface AuthRetryPolicy {
    * another account's credentials, and that account is not logged out either.
    */
   readonly expectedPrincipalId?: string;
+  /**
+   * `false` never signs out: when the refresh fails, yields the same token or
+   * the retry is refused again, the last 401 received is returned for the
+   * caller to classify. For a request whose 401 can also mean a refusal the
+   * caller reports itself, such as a missing grant.
+   */
+  readonly signOutOnFailure?: boolean;
 }
 
 const abortError = (): DOMException =>
@@ -145,8 +152,26 @@ async function sendRequest(
 export const isFetchRejection = (error: unknown): boolean =>
   typeof error === "object" && error !== null && fetchRejections.has(error);
 
+const GATEWAY_NO_ACCESS = 101;
+
+const reportsNoAccess = async (response: Response): Promise<boolean> => {
+  let body: unknown;
+  try {
+    body = await response.clone().json();
+  } catch {
+    return false;
+  }
+  return (
+    body !== null &&
+    typeof body === "object" &&
+    (body as { code?: unknown }).code === GATEWAY_NO_ACCESS
+  );
+};
+
 /**
  * Wrapper for fetch that handles auth on 401 responses:
+ *   0. A 401 whose JSON body has top-level `code` 101 (no access) is handed
+ *      back as it is: no refresh, no retry, no sign-out.
  *   1. Forces a session refresh via getSession() — NextAuth's JWT callback
  *      runs and exchanges the refresh_token for a new access_token if the
  *      current one has just expired.
@@ -182,6 +207,18 @@ export async function fetchWithAuth(
     return response;
   }
 
+  // "No access" is not an expired session: the Gateway sends some refusals as
+  // 401 with code 101. Hand those back like the no-replay case, so a refusal
+  // never refreshes or signs the user out. The body is read from a clone and
+  // stays readable for the caller.
+  if (await reportsNoAccess(response)) {
+    return response;
+  }
+
+  // Without a sign-out, a failed renewal hands back the last 401 received.
+  const giveUp = (last: Response) =>
+    policy?.signOutOnFailure === false ? last : forceLogoutResponse();
+
   let freshSession: any = null;
   try {
     freshSession = await getSession();
@@ -211,7 +248,7 @@ export async function fetchWithAuth(
   const refreshFailed = freshSession?.error === "RefreshAccessTokenError";
 
   if (!newToken || refreshFailed) {
-    return forceLogoutResponse();
+    return giveUp(response);
   }
 
   const retryHeaders = new Headers(init?.headers);
@@ -220,7 +257,7 @@ export async function fetchWithAuth(
     ?.replace(/^Bearer\s+/i, "");
 
   if (previousToken && previousToken === newToken) {
-    return forceLogoutResponse();
+    return giveUp(response);
   }
 
   retryHeaders.set("Authorization", `Bearer ${newToken}`);
@@ -240,7 +277,7 @@ export async function fetchWithAuth(
   if (optedIn) throwIfAborted(init?.signal);
 
   if (response.status === 401) {
-    return forceLogoutResponse();
+    return giveUp(response);
   }
 
   return response;
@@ -373,4 +410,14 @@ export function getMimeTypeName(mimeType?: string): string {
   if (!mimeType) return "-";
   const parts = mimeType.split("/");
   return parts.length > 1 ? parts[1] : parts[0];
+}
+
+/**
+ * Cuts a long name in the middle, keeping its start and its end (`.csv`,
+ * a hash suffix), which is what tells generated file names apart.
+ */
+export function middleEllipsis(text: string, max = 40): string {
+  if (text.length <= max) return text;
+  const tail = Math.ceil((max - 1) / 3);
+  return `${text.slice(0, max - 1 - tail)}…${text.slice(-tail)}`;
 }

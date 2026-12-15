@@ -11,6 +11,8 @@ nav:
       - Onboarding: onboarding.md
       - Key Features:
         - Smart Search: smart-search.md
+        - Error Messages: error-messages.md
+        - Expert Mode: expert-mode.md
       - Design System:
         - Storybook: storybook.md
         - UI Components:

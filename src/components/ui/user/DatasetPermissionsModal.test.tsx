@@ -10,6 +10,8 @@ import userEvent from "@testing-library/user-event";
 import { type ReactElement, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ErrorProvider } from "@/contexts/ErrorContext";
+import { gatewayErrorFromResponse } from "@/lib/gatewayError";
+import { CORRELATION_ID, systemErrorBody } from "@/lib/gatewayError.fixtures";
 import { ConfirmationModal } from "../ConfirmationModal";
 import { DatasetPermissionsModal } from "./DatasetPermissionsModal";
 
@@ -334,6 +336,27 @@ describe("DatasetPermissionsModal", () => {
     expect(screen.getByRole("button", { name: "Manage" })).toBeDisabled();
     expect(api.assignGroupDatasetGrant).not.toHaveBeenCalled();
     expect(api.unassignGroupDatasetGrant).not.toHaveBeenCalled();
+  });
+
+  it("keeps the Gateway's reference of a failed group read", async () => {
+    mockUseApi.mockReturnValue(
+      createApi({
+        queryUserGroups: vi
+          .fn()
+          .mockRejectedValue(gatewayErrorFromResponse(500, systemErrorBody())),
+      }),
+    );
+
+    render(renderModal());
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(readFailureMessage);
+    fireEvent.click(
+      within(alert).getByRole("button", { name: "Show error details" }),
+    );
+    expect(
+      screen.getByRole("dialog", { name: "Error details" }),
+    ).toHaveTextContent(`Reference: ${CORRELATION_ID}`);
   });
 
   it("reports a failed read when a discovered group's grants cannot be read", async () => {

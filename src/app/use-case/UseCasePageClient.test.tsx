@@ -10,8 +10,10 @@ const api = {
   queryUserCollections: vi.fn(),
 };
 
+const push = vi.fn();
+
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useRouter: () => ({ push, replace: vi.fn() }),
   usePathname: () => "/use-case/math/datasets",
   useSearchParams: () => new URLSearchParams(),
 }));
@@ -27,7 +29,7 @@ const collectionsState = {
     return [...this.apiCollections, ...this.extraCollections];
   },
   isLoadingApiCollections: false,
-  apiCollectionsFailed: false,
+  apiCollectionsError: null as { text: string; reference?: string } | null,
 };
 vi.mock("@/contexts/CollectionsContext", () => ({
   useCollections: () => collectionsState,
@@ -48,11 +50,31 @@ vi.mock("@/components/Browse", () => ({
     onApplyFilters?: (filters: unknown) => void;
     onLoadMore?: () => void;
     hasMore?: boolean;
-    error?: string | null;
+    error?: { text: string; reference?: string } | null;
     datasets: { id: string; access?: string }[];
+    onSelectedDatasetsChange?: (ids: string[]) => void;
+    onChatWithData?: () => void;
   }) => (
     <div>
-      {props.error && <p data-testid="error">{props.error}</p>}
+      {props.error && (
+        <>
+          <p data-testid="error">{props.error.text}</p>
+          <p data-testid="error-reference">{props.error.reference}</p>
+        </>
+      )}
+      <button
+        type="button"
+        onClick={() =>
+          props.onSelectedDatasetsChange?.([
+            "3e0a9d64-2c51-4b8f-9a7d-6f1b0c2e4d75",
+          ])
+        }
+      >
+        Select one
+      </button>
+      <button type="button" onClick={() => props.onChatWithData?.()}>
+        Chat with your data
+      </button>
       <span data-testid="shown">{props.datasets.length}</span>
       <span data-testid="access">
         {props.datasets.map((d) => d.access ?? "none").join(",")}
@@ -134,10 +156,24 @@ beforeEach(() => {
   collectionsState.apiCollections = [{ id: "col-math", name: "Math" }];
   collectionsState.extraCollections = [];
   collectionsState.isLoadingApiCollections = false;
-  collectionsState.apiCollectionsFailed = false;
+  collectionsState.apiCollectionsError = null;
   api.persistConversation.mockResolvedValue({ id: "conv-1" });
   api.searchCrossDataset.mockResolvedValue({ result: [] });
   api.queryDatasets.mockResolvedValue({ items: [] });
+});
+
+describe("UseCasePageClient – Chat with your data", () => {
+  it("opens Chat with the selected datasets in the address", async () => {
+    localStorage.clear();
+    const view = renderMath();
+    await click(view, "Select one");
+    await click(view, "Chat with your data");
+
+    expect(push).toHaveBeenCalledWith(
+      "/chat?datasets=3e0a9d64-2c51-4b8f-9a7d-6f1b0c2e4d75",
+    );
+    expect(localStorage.length).toBe(0);
+  });
 });
 
 describe("UseCasePageClient – opening", () => {
@@ -184,7 +220,10 @@ describe("UseCasePageClient – opening", () => {
 
   it("says the collections failed to load rather than that the collection is missing", async () => {
     collectionsState.apiCollections = [];
-    collectionsState.apiCollectionsFailed = true;
+    collectionsState.apiCollectionsError = {
+      text: "Failed to fetch collections",
+      reference: "ref-1",
+    };
     const view = renderMath();
 
     await waitFor(() =>
@@ -192,6 +231,7 @@ describe("UseCasePageClient – opening", () => {
         "Failed to fetch collections",
       ),
     );
+    expect(view.getByTestId("error-reference")).toHaveTextContent("ref-1");
     expect(api.queryDatasets).not.toHaveBeenCalled();
     expect(view.getByTestId("shown")).toHaveTextContent("0");
   });
