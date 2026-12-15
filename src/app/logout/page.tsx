@@ -2,10 +2,12 @@
 
 import { signOut } from "next-auth/react";
 import { useEffect } from "react";
+import { clearSignedInSessionData } from "@/lib/clearSignedInSessionData";
 import { getNavigationUrl } from "@/lib/utils";
 
 export default function LogoutPage() {
   useEffect(() => {
+    clearSignedInSessionData();
     signOut({ callbackUrl: getNavigationUrl("/") });
   }, []);
 

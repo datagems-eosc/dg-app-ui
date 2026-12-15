@@ -3,10 +3,12 @@
 import { AIMessageActions } from "@ui/chat/AIMessageActions";
 import { AIMessageContent } from "@ui/chat/AIMessageContent";
 import { AIMessageHeader } from "@ui/chat/AIMessageHeader";
+import { AnswerSection } from "@ui/chat/answer/AnswerSection";
 import { ChatRecommendations } from "@ui/chat/ChatRecommendations";
 import DatasetProposalBlock from "@ui/chat/DatasetProposalBlock";
 import { TemperatureMap } from "@ui/chat/TemperatureMap";
 import { useFeatureFlag } from "@/contexts/FeatureFlagsContext";
+import { resolveQueryLocation } from "@/lib/answerData/queryLocation";
 import type { Message } from "@/types/chat";
 
 interface AIMessageProps {
@@ -14,7 +16,12 @@ interface AIMessageProps {
   onSourcesClick?: () => void;
   onRecommendationClick?: (recommendation: string) => void;
   onDatasetProposalConfirm?: () => void;
+  onDatasetProposalReselect?: () => void;
+  onDatasetProposalToggle?: (id: string, title: string) => void;
+  selectedDatasetIds?: string[];
+  isRequestPending?: boolean;
   isLastAIMessage?: boolean;
+  isLatestProposal?: boolean;
 }
 
 export function AIMessage({
@@ -22,7 +29,12 @@ export function AIMessage({
   onSourcesClick,
   onRecommendationClick,
   onDatasetProposalConfirm,
+  onDatasetProposalReselect,
+  onDatasetProposalToggle,
+  selectedDatasetIds,
+  isRequestPending = false,
   isLastAIMessage = false,
+  isLatestProposal = true,
 }: AIMessageProps) {
   const questionRecommendationEnabled = useFeatureFlag(
     "questionRecommendation",
@@ -33,6 +45,7 @@ export function AIMessage({
     isLastAIMessage &&
     (message.recommendationsLoading ||
       (message.recommendations && message.recommendations.length > 0));
+  const location = resolveQueryLocation(message);
 
   return (
     <div className="w-full max-w-full space-y-4 shadow-s1 border border-slate-350 rounded-2xl p-4 sm:px-6 sm:py-5">
@@ -43,26 +56,31 @@ export function AIMessage({
       message.datasetProposal.length > 0 ? (
         <DatasetProposalBlock
           datasets={message.datasetProposal}
+          selectedDatasetIds={selectedDatasetIds}
           onConfirm={onDatasetProposalConfirm ?? (() => {})}
-          isSubmitting={message.datasetProposalSubmitting}
+          onReselect={onDatasetProposalReselect}
+          onToggleDataset={onDatasetProposalToggle}
+          showAction={isLatestProposal}
+          isSubmitting={message.datasetProposalSubmitting || isRequestPending}
           isResolved={message.datasetProposalResolved}
         />
       ) : (
         <>
-          <TemperatureMap
-            content={message.content}
-            latitude={message.latitude}
-            longitude={message.longitude}
-            tableData={message.tableData}
-            baseRadius={90}
-            heatOpacity={0.55}
-            requireTableData={false}
-          />
-          <AIMessageContent
-            content={message.content}
-            tableData={message.tableData}
-            sqlQuery={message.sqlQuery}
-          />
+          {location ? null : (
+            <TemperatureMap
+              content={message.content}
+              latitude={message.latitude}
+              longitude={message.longitude}
+              tableData={message.tableData}
+              baseRadius={90}
+              heatOpacity={0.55}
+              requireTableData={false}
+            />
+          )}
+          {message.content.trim() !== "" && (
+            <AIMessageContent content={message.content} />
+          )}
+          <AnswerSection message={message} location={location} />
           <AIMessageActions
             sources={message.sources}
             onSourcesClick={onSourcesClick}

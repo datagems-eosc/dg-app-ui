@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Message } from "@/types/chat";
 import { AIMessage } from "../AIMessage";
 
@@ -28,17 +28,8 @@ vi.mock("@ui/chat/TemperatureMap", () => ({
 }));
 
 vi.mock("@ui/chat/AIMessageContent", () => ({
-  AIMessageContent: ({
-    content,
-    tableData,
-  }: {
-    content: string;
-    tableData?: unknown;
-  }) => (
-    <div data-testid="ai-message-content">
-      {content}
-      {tableData ? <span data-testid="has-table-data">Has table</span> : null}
-    </div>
+  AIMessageContent: ({ content }: { content: string }) => (
+    <div data-testid="ai-message-content">{content}</div>
   ),
 }));
 
@@ -77,15 +68,21 @@ describe("AIMessage", () => {
     expect(screen.getByText("Custom message content")).toBeInTheDocument();
   });
 
-  it("should pass tableData to AIMessageContent when provided", () => {
+  it("shows a returned table in the answer data panel, not in the text", () => {
     const messageWithTable: Message = {
       ...defaultMessage,
       tableData: {
-        columns: [{ columnNumber: 1, name: "A" }],
+        columns: [
+          { columnNumber: 1, name: "city" },
+          { columnNumber: 2, name: "population" },
+        ],
         rows: [
           {
             rowNumber: 1,
-            cells: [{ column: "A", value: "1" }],
+            cells: [
+              { column: "city", value: "Athens" },
+              { column: "population", value: 643452 },
+            ],
           },
         ],
       },
@@ -93,7 +90,48 @@ describe("AIMessage", () => {
 
     render(<AIMessage message={messageWithTable} />);
 
-    expect(screen.getByTestId("has-table-data")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Table" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    // The narrow thousands space reads as a plain space after normalisation.
+    expect(screen.getByText("643 452")).toBeInTheDocument();
+  });
+
+  it("shows no empty text block when the data panel is the whole answer", () => {
+    render(
+      <AIMessage
+        message={{
+          ...defaultMessage,
+          content: "",
+          tableData: {
+            columns: [{ columnNumber: 1, name: "city" }],
+            rows: [
+              { rowNumber: 1, cells: [{ column: "city", value: "Athens" }] },
+            ],
+          },
+        }}
+      />,
+    );
+
+    expect(screen.queryByTestId("ai-message-content")).toBeNull();
+    expect(
+      screen.getByRole("tablist", { name: "Show as" }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the query location map instead of the heat map when the SQL names one place", () => {
+    render(
+      <AIMessage
+        message={{
+          ...defaultMessage,
+          sqlQuery:
+            "SELECT 1 FROM t WHERE (ROUND(CAST(t.latitude AS DECIMAL), 1), ROUND(CAST(t.longitude AS DECIMAL), 1)) IN ((38.0, 23.7))",
+        }}
+      />,
+    );
+    expect(screen.queryByTestId("temperature-map")).toBeNull();
+    expect(screen.getByText("Query location")).toBeInTheDocument();
   });
 
   it("shows Sources in a row under the answer", () => {
@@ -137,11 +175,132 @@ describe("AIMessage", () => {
     );
 
     expect(
-      screen.getByRole("button", { name: "Open dataset Rainfall" }),
+      screen.getByRole("button", { name: "Rainfall" }),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: /sources?$/i }),
     ).not.toBeInTheDocument();
+  });
+
+  describe("dataset proposal follows the chat selection", () => {
+    const proposal: Message = {
+      ...defaultMessage,
+      datasetProposal: [
+        { id: "d1", title: "Rainfall" },
+        { id: "d2", title: "Stations" },
+      ],
+    };
+
+    afterEach(() => {
+      flags.datasetRecommendation = true;
+    });
+
+    it("offers to put the proposal back when nothing is selected", async () => {
+      const onReselect = vi.fn();
+      render(
+        <AIMessage
+          message={proposal}
+          selectedDatasetIds={[]}
+          onDatasetProposalReselect={onReselect}
+        />,
+      );
+
+      await userEvent.click(
+        screen.getByRole("button", { name: "Select these datasets" }),
+      );
+
+      expect(onReselect).toHaveBeenCalledOnce();
+    });
+
+    it("offers to answer from the selection otherwise", () => {
+      render(<AIMessage message={proposal} selectedDatasetIds={["d1"]} />);
+
+      expect(
+        screen.getByRole("button", {
+          name: "Answer from the selected dataset",
+        }),
+      ).toBeEnabled();
+    });
+
+    it("greys a proposed dataset the user removed from the selection", () => {
+      render(<AIMessage message={proposal} selectedDatasetIds={["d1"]} />);
+
+      expect(
+        screen.getByRole("button", { name: "Rainfall", pressed: true }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Stations", pressed: false }),
+      ).toBeInTheDocument();
+    });
+
+    it("toggles a dataset from its chip", async () => {
+      const onToggle = vi.fn();
+      render(
+        <AIMessage
+          message={proposal}
+          selectedDatasetIds={["d1"]}
+          onDatasetProposalToggle={onToggle}
+        />,
+      );
+
+      await userEvent.click(screen.getByRole("button", { name: "Stations" }));
+
+      expect(onToggle).toHaveBeenCalledWith("d2", "Stations");
+    });
+
+    it("shows no button on an earlier proposal, only the chips", () => {
+      render(
+        <AIMessage
+          message={proposal}
+          selectedDatasetIds={["d1"]}
+          isLatestProposal={false}
+        />,
+      );
+
+      expect(
+        screen.queryByRole("button", { name: /^(Answer|Select)/ }),
+      ).toBeNull();
+      expect(screen.getByRole("button", { name: "Rainfall" })).toBeEnabled();
+    });
+
+    it("disables the proposal button while a request is pending", () => {
+      render(
+        <AIMessage
+          message={proposal}
+          selectedDatasetIds={["d1"]}
+          isRequestPending
+        />,
+      );
+
+      expect(
+        screen.getByRole("button", {
+          name: "Answer from the selected dataset",
+        }),
+      ).toBeDisabled();
+    });
+
+    it("disables reselecting the proposal while a request is pending", () => {
+      render(
+        <AIMessage
+          message={proposal}
+          selectedDatasetIds={[]}
+          isRequestPending
+        />,
+      );
+
+      expect(
+        screen.getByRole("button", { name: "Select these datasets" }),
+      ).toBeDisabled();
+    });
+
+    it("renders no proposal button with the flag off", () => {
+      flags.datasetRecommendation = false;
+      render(<AIMessage message={proposal} selectedDatasetIds={[]} />);
+
+      expect(
+        screen.queryByRole("button", { name: /^(Answer|Select)/ }),
+      ).toBeNull();
+    });
   });
 
   it("places the suggestions after the Sources row", () => {

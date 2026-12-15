@@ -1,14 +1,11 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import Browse from "@/components/Browse";
-import CreateCollectionModal from "@/components/CreateCollectionModal";
 import DashboardLayout from "@/components/DashboardLayout";
 import { useCollections } from "@/contexts/CollectionsContext";
+import { useChatWithDatasets } from "@/hooks/useChatWithDatasets";
 import { useDatasetSearch } from "@/hooks/useDatasetSearch";
-import { ApiErrorMessage } from "@/lib/apiErrors";
-import { getNavigationUrl } from "@/lib/utils";
 
 interface UseCasePageClientProps {
   collectionName: string;
@@ -23,8 +20,8 @@ export default function UseCasePageClient({
   subtitle,
   withLayout = true,
 }: UseCasePageClientProps) {
-  const router = useRouter();
-  const { apiCollections, isLoadingApiCollections, apiCollectionsFailed } =
+  const chatWithDatasets = useChatWithDatasets();
+  const { apiCollections, isLoadingApiCollections, apiCollectionsError } =
     useCollections();
 
   // The use case lists one built-in collection, found by name among the
@@ -41,38 +38,28 @@ export default function UseCasePageClient({
   const unavailable =
     collectionId || isLoadingApiCollections
       ? null
-      : apiCollectionsFailed
-        ? ApiErrorMessage.FETCH_COLLECTIONS_FAILED
-        : `The ${collectionName} collection could not be found.`;
+      : (apiCollectionsError ?? {
+          text: `The ${collectionName} collection could not be found.`,
+        });
 
   const search = useDatasetSearch({
     scope: collectionId ? { kind: "collection", id: collectionId } : null,
   });
   const view = unavailable
-    ? { ...search, datasets: [], isLoading: false, error: unavailable }
+    ? {
+        ...search,
+        datasets: [],
+        isLoading: false,
+        error: unavailable,
+      }
     : search;
 
   const [selectedDatasets, setSelectedDatasets] = useState<string[]>([]);
   const [showSelectedPanel, setShowSelectedPanel] = useState(false);
-  const [showCreateCollectionModal, setShowCreateCollectionModal] =
-    useState(false);
-
-  useEffect(() => {
-    localStorage.removeItem("chatSelectedDatasets");
-  }, []);
 
   const handleChatWithData = useCallback(() => {
-    localStorage.setItem(
-      "chatSelectedDatasets",
-      JSON.stringify(selectedDatasets),
-    );
-    router.push(getNavigationUrl("/chat"));
-  }, [router, selectedDatasets]);
-
-  // Browse asks for a selection first.
-  const handleAddToCollection = useCallback(() => {
-    setShowCreateCollectionModal(true);
-  }, []);
+    chatWithDatasets(selectedDatasets);
+  }, [chatWithDatasets, selectedDatasets]);
 
   const content = (
     <div className="relative p-6">
@@ -88,14 +75,6 @@ export default function UseCasePageClient({
         onCloseSidebar={() => setShowSelectedPanel(false)}
         onReopenSidebar={() => setShowSelectedPanel(true)}
         onChatWithData={handleChatWithData}
-        onAddToCollection={handleAddToCollection}
-      />
-
-      <CreateCollectionModal
-        isVisible={showCreateCollectionModal}
-        onClose={() => setShowCreateCollectionModal(false)}
-        selectedDatasets={selectedDatasets}
-        datasets={search.datasets}
       />
     </div>
   );

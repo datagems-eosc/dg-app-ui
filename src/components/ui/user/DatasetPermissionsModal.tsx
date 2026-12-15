@@ -2,6 +2,7 @@
 
 import { Button } from "@ui/Button";
 import { ConfirmationModal } from "@ui/ConfirmationModal";
+import { ErrorMessage } from "@ui/ErrorMessage";
 import { Input } from "@ui/Input";
 import { Search, Settings2, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -15,6 +16,7 @@ import { useError } from "@/contexts/ErrorContext";
 import { useFeatureFlag } from "@/contexts/FeatureFlagsContext";
 import { useApi } from "@/hooks/useApi";
 import { useModalFocus } from "@/hooks/useModalFocus";
+import { ownCopy, type ShownError } from "@/lib/gatewayError";
 import { logError, logWarn } from "@/lib/logger";
 import { ManageGroupsModal } from "./ManageGroupsModal";
 
@@ -30,10 +32,9 @@ type GroupPermissionsRow = {
 type GroupPermissionsState =
   | { status: "loading" }
   | { status: "loaded"; rows: GroupPermissionsRow[] }
-  | { status: "failed" };
+  | { status: "failed"; error: ShownError };
 
 const LOADING_GROUP_PERMISSIONS: GroupPermissionsState = { status: "loading" };
-const FAILED_GROUP_PERMISSIONS: GroupPermissionsState = { status: "failed" };
 const NO_GROUP_ROWS: GroupPermissionsRow[] = [];
 
 const GROUP_READ_FAILURE_MESSAGE =
@@ -201,7 +202,10 @@ export function DatasetPermissionsModal({
           error: errorMessage,
         });
         if (cancelled) return;
-        setGroupState(FAILED_GROUP_PERMISSIONS);
+        setGroupState({
+          status: "failed",
+          error: ownCopy(error, GROUP_READ_FAILURE_MESSAGE),
+        });
       }
     })();
     return () => {
@@ -546,7 +550,7 @@ export function DatasetPermissionsModal({
                           role="alert"
                           className="min-h-[72px] flex items-center px-4 py-4 text-[14px] text-red-600"
                         >
-                          {GROUP_READ_FAILURE_MESSAGE}
+                          <ErrorMessage error={groupState.error} />
                         </div>
                       )}
                       {groupState.status === "loaded" &&

@@ -1,0 +1,31 @@
+export const MAX_DATASETS_PER_QUERY = 100;
+
+interface DatasetQueryApi {
+  queryDatasets(
+    payload: Record<string, unknown>,
+  ): Promise<{ items?: unknown[] } | undefined>;
+}
+
+export async function queryDatasetsByIds<T = unknown>(
+  api: DatasetQueryApi,
+  ids: readonly string[],
+  fields: readonly string[],
+  extra: Record<string, unknown> = {},
+): Promise<T[]> {
+  const pages: string[][] = [];
+  for (let start = 0; start < ids.length; start += MAX_DATASETS_PER_QUERY) {
+    pages.push(ids.slice(start, start + MAX_DATASETS_PER_QUERY));
+  }
+  const answers = await Promise.all(
+    pages.map((page) =>
+      api.queryDatasets({
+        project: { fields: [...fields] },
+        ids: page,
+        page: { Offset: 0, Size: page.length },
+        Order: { Items: ["+code"] },
+        ...extra,
+      }),
+    ),
+  );
+  return answers.flatMap((answer) => (answer?.items ?? []) as T[]);
+}

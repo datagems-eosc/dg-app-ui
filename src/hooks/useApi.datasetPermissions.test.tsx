@@ -375,9 +375,9 @@ it.each([403, 404, 500])(
     const { result } = renderApi();
     await expect(
       result.current.getDatasetById(DATASET_ID),
-    ).rejects.toMatchObject({ status });
+    ).rejects.toMatchObject({ details: { status } });
     await expect(
       result.current.downloadDatasetFile(DATASET_ID, "file-1"),
-    ).rejects.toMatchObject({ status });
+    ).rejects.toMatchObject({ details: { status } });
   },
 );
