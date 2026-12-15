@@ -115,9 +115,8 @@ const parsedJson = (value: unknown): unknown => {
  * is shown; anything else, which can hold internal detail, is dropped.
  *
  * - Common error format (Gateway `main`, `ErrorHandlingMiddleware.cs`): the
- *   last cause with `visibility: "user"`; without causes, the outer message
- *   when it is for users. An outer message over causes is the Gateway's fixed
- *   wrapper and is never shown.
+ *   last cause with `visibility: "user"`; otherwise the outer message when it
+ *   is for users, which over causes is the Gateway's fixed wrapper.
  * - Legacy Gateway format: `message.payload` holds
  *   the upstream body, kept only as a user-facing error object or a
  *   validation body.
@@ -135,11 +134,11 @@ function failureReason(body: unknown): string | null {
   }
 
   const causes = Array.isArray(outer.causes) ? outer.causes : [];
-  if (causes.length === 0) return userMessage(outer);
   return (
     causes
       .map(userMessage)
-      .findLast((message): message is string => message !== null) ?? null
+      .findLast((message): message is string => message !== null) ??
+    userMessage(outer)
   );
 }
 
@@ -239,12 +238,19 @@ export function createPowerSearchGateway(
       reportGatewayError("evaluatePowerSearch", error, {
         correlationId: reference,
       });
-      const reason = failureReason(errorBody);
+      const reason = failureReason(errorBody)?.slice(0, REASON_LENGTH) ?? null;
       return {
         kind: "failed",
-        reason: reason?.slice(0, REASON_LENGTH) ?? null,
+        reason,
         reference,
-        chain: error.chain,
+        chain:
+          reason === null || error.chain.length > 0
+            ? error.chain
+            : [
+                reference === null
+                  ? { message: reason }
+                  : { message: reason, correlationId: reference },
+              ],
       };
     },
 

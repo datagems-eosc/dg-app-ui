@@ -96,9 +96,14 @@ describe("ad-hoc runs", () => {
     );
     await expect(gateway.evaluate(request)).resolves.toEqual({
       kind: "failed",
-      reason: null,
+      reason: "Invalid SELECT from customer_data.",
       reference: "corr-safe-1234",
-      chain: [],
+      chain: [
+        {
+          message: "Invalid SELECT from customer_data.",
+          correlationId: "corr-safe-1234",
+        },
+      ],
     });
     expect(logger.logApiError).toHaveBeenCalledExactlyOnceWith(
       "evaluatePowerSearch",
@@ -247,7 +252,7 @@ describe("ad-hoc runs", () => {
       });
     });
 
-    it("gives no reason, only the reference, when every cause is internal", async () => {
+    it("shows the Gateway's own message, with its reference, when every cause is internal", async () => {
       const { gateway } = gatewayWith(
         envelope([
           {
@@ -262,9 +267,16 @@ describe("ad-hoc runs", () => {
       );
       await expect(gateway.evaluate(request)).resolves.toEqual({
         kind: "failed",
-        reason: null,
+        reason:
+          "The request could not be completed because a platform service failed.",
         reference: "corr-new",
-        chain: [],
+        chain: [
+          {
+            message:
+              "The request could not be completed because a platform service failed.",
+            correlationId: "corr-new",
+          },
+        ],
       });
     });
 
