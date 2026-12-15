@@ -12,6 +12,7 @@ interface PickerState {
   owner: string;
   status: Status;
   items: CollectionPickerItem[];
+  failure?: unknown;
 }
 
 export function useCollectionPicker({
@@ -90,8 +91,9 @@ export function useCollectionPicker({
           if (!data.items.length) throw new Error("Incomplete collection list");
         }
         if (!cancelled) setState({ owner, status: "ready", items });
-      } catch {
-        if (!cancelled) setState({ owner, status: "error", items: [] });
+      } catch (failure) {
+        if (!cancelled)
+          setState({ owner, status: "error", items: [], failure });
       }
     }
     void load();

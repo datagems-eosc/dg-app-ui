@@ -5,6 +5,7 @@ vi.mock("next-auth/react", () => ({
   getSession: () => mockGetSession(),
 }));
 
+import { commonErrorBody } from "./gatewayError.fixtures";
 import { type AuthRetryPolicy, fetchWithAuth, isFetchRejection } from "./utils";
 
 // ---------------------------------------------------------------------------
@@ -149,6 +150,65 @@ describe("retryOn401: false", () => {
 // They exist to detect a regression introduced by the new argument, not to
 // endorse the default itself; the default mutation replay in particular is
 // recorded as-is and remains a separate, unresolved concern.
+
+// ---------------------------------------------------------------------------
+// No-access 401 — Gateway v2.0.0 answers "no access" with 401 and code 101
+// from some call sites; that is not an expired session.
+// ---------------------------------------------------------------------------
+
+describe("a 401 reporting no access (code 101)", () => {
+  const gateway401 = (body: string, marker: string): Response =>
+    new Response(body, { status: 401, statusText: `gateway-401-${marker}` });
+
+  const noAccessBody = JSON.stringify(
+    commonErrorBody({ code: 101, message: "insufficient rights" }),
+  );
+
+  it("is handed back after one request, without refresh or sign-out", async () => {
+    const original = gateway401(noAccessBody, "no-access");
+    const { calls } = createFetch(() => original);
+    mockGetSession.mockResolvedValue({ accessToken: "old-token" });
+
+    const response = await fetchWithAuth(URL_UNDER_TEST, BEARER_INIT);
+
+    expect(response).toBe(original);
+    expect(calls).toHaveLength(1);
+    expect(mockGetSession).not.toHaveBeenCalled();
+    await expect(response.json()).resolves.toMatchObject({ code: 101 });
+  });
+
+  it.each([
+    [
+      "an invalid token (code 114)",
+      JSON.stringify(commonErrorBody({ code: 114 })),
+    ],
+    ["an empty body", ""],
+    ["a body that is not JSON", "<html>401</html>"],
+    ["code 101 as a string", JSON.stringify(commonErrorBody({ code: "101" }))],
+  ])("keeps refreshing and retrying for %s", async (_, body) => {
+    const original = gateway401(body, "session");
+    const retried = new Response("{}", { status: 200 });
+    const { calls } = createFetch((call) => (call === 1 ? original : retried));
+    mockGetSession.mockResolvedValue({ accessToken: "new-token" });
+
+    const response = await fetchWithAuth(URL_UNDER_TEST, BEARER_INIT);
+
+    expect(calls).toHaveLength(2);
+    expect(headerOf(calls[1], "Authorization")).toBe("Bearer new-token");
+    expect(response).toBe(retried);
+  });
+
+  it("still signs out an expired session with an empty 401", async () => {
+    const original = gateway401("", "expired");
+    createFetch(() => original);
+    mockGetSession.mockResolvedValue(null);
+
+    expectForcedLogout(
+      await fetchWithAuth(URL_UNDER_TEST, BEARER_INIT),
+      original,
+    );
+  });
+});
 
 describe("default callers keep their existing behaviour", () => {
   it("passes a non-401 response through without refreshing", async () => {

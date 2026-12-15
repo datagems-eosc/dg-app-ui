@@ -9,6 +9,12 @@ vi.mock("next-auth/react", () => ({
   getSession,
 }));
 
+import { GatewayError } from "@/lib/gatewayError";
+import {
+  CORRELATION_ID,
+  commonErrorBody,
+  upstreamErrorCause,
+} from "@/lib/gatewayError.fixtures";
 import { useApi } from "./useApi";
 
 /**
@@ -177,7 +183,7 @@ it("does not replay a late 401 with another account's refreshed credentials", as
       signal: new AbortController().signal,
       principalId: "user",
     }),
-  ).rejects.toMatchObject({ status: 401 });
+  ).rejects.toMatchObject({ details: { status: 401 } });
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
@@ -240,4 +246,29 @@ it("does not retry an aborted read after the session refresh", async () => {
   resolve({ accessToken: "refreshed-token", user: { id: "user" } });
   await rejected;
   expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it("rejects a failed read with the Gateway's error and its status", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockResolvedValue(
+        new Response(
+          JSON.stringify(
+            commonErrorBody({ causes: [upstreamErrorCause(500)] }),
+          ),
+          { status: 424, headers: { "Content-Type": "application/json" } },
+        ),
+      ),
+  );
+  const { result } = renderHook(() => useApi());
+
+  const failure = await result.current.getDatasetById("ds").catch((e) => e);
+
+  expect(failure).toBeInstanceOf(GatewayError);
+  expect(failure).toMatchObject({
+    details: { status: 424 },
+    correlationId: CORRELATION_ID,
+  });
 });

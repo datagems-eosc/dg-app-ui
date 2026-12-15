@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { Button } from "./Button";
+import { ErrorMessage } from "./ErrorMessage";
 import { InlineNotice, Notice } from "./Notice";
 
 const meta: Meta<typeof Notice> = {
@@ -115,6 +116,21 @@ export const ListBody: Story = {
         <li>measurements_2024_very_long_file_name_without_breaks.csv</li>
         <li>stations.json</li>
       </ul>
+    ),
+  },
+};
+
+export const WithErrorDetails: Story = {
+  args: {
+    tone: "neutral",
+    icon: false,
+    title: (
+      <ErrorMessage
+        error={{
+          text: "Recommendations are not available for this dataset right now.",
+          reference: "924cb525-fdb6-4049-ac05-79c5a28f077b",
+        }}
+      />
     ),
   },
 };

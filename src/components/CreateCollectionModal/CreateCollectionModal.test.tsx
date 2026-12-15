@@ -2,6 +2,8 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Profiler } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { CollectionsProvider } from "@/contexts/CollectionsContext";
+import { gatewayErrorFromResponse } from "@/lib/gatewayError";
+import { CORRELATION_ID, systemErrorBody } from "@/lib/gatewayError.fixtures";
 import CreateCollectionModal from "./CreateCollectionModal";
 
 const fixture = vi.hoisted(() => ({
@@ -112,6 +114,19 @@ it("shows a retryable failure without an empty state", async () => {
   ).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   await screen.findByText("Favorites");
+});
+it("keeps the Gateway's reference of a failed collection list", async () => {
+  fixture.query.mockRejectedValueOnce(
+    gatewayErrorFromResponse(500, systemErrorBody()),
+  );
+  render(<Modal />);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "We couldn't load your collections.",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Show error details" }));
+  expect(
+    screen.getByRole("dialog", { name: "Error details" }),
+  ).toHaveTextContent(`Reference: ${CORRELATION_ID}`);
 });
 it("preserves focus restoration and collection mutations", async () => {
   const onClose = vi.fn();

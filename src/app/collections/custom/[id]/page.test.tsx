@@ -62,7 +62,7 @@ vi.mock("@/components/Browse", () => ({
     selectsForChat = true,
   }: {
     datasets: { id: string; title: string }[];
-    error?: string;
+    error?: { text: string } | null;
     isModal?: boolean;
     onSelectedDatasetsChange: (ids: string[]) => void;
     onRemoveDataset?: (id: string) => void;
@@ -81,7 +81,7 @@ vi.mock("@/components/Browse", () => ({
         {isModal ? "Picker" : "List"} Select needs search:{" "}
         {String(selectsForChat)}
       </p>
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{error.text}</p>}
       {isModal && onSearchTermSubmit && (
         <button
           type="button"

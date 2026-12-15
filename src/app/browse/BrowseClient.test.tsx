@@ -55,8 +55,8 @@ vi.mock("@/components/Browse", () => ({
     totalCount?: number;
     hasMore?: boolean;
     onLoadMore?: () => void;
-    error?: string | null;
-    loadMoreError?: string | null;
+    error?: { text: string } | null;
+    loadMoreError?: { text: string; reference?: string } | null;
     appliedSearchTerm?: string;
     onApplyFilters?: (filters: unknown) => void;
     onSortByChange?: (value: string) => void;
@@ -66,7 +66,7 @@ vi.mock("@/components/Browse", () => ({
     onPackageSelect: (id: string) => void;
   }) => (
     <div>
-      {props.error && <p data-testid="error">{props.error}</p>}
+      {props.error && <p data-testid="error">{props.error.text}</p>}
       <p data-testid="selected">{props.selectedDatasets?.join(",")}</p>
       <button
         type="button"
@@ -97,7 +97,12 @@ vi.mock("@/components/Browse", () => ({
         Preview example
       </button>
       {props.loadMoreError && (
-        <p data-testid="load-more-error">{props.loadMoreError}</p>
+        <>
+          <p data-testid="load-more-error">{props.loadMoreError.text}</p>
+          <p data-testid="load-more-reference">
+            {props.loadMoreError.reference}
+          </p>
+        </>
       )}
       <button type="button" onClick={() => props.onSearchTermChange?.("ab")}>
         Type ab
@@ -165,6 +170,8 @@ vi.mock("@/components/Browse", () => ({
 }));
 
 import { storeConversationSelection } from "@/lib/chatSelection/conversationSelection";
+import { gatewayErrorFromResponse } from "@/lib/gatewayError";
+import { CORRELATION_ID, systemErrorBody } from "@/lib/gatewayError.fixtures";
 import { handoffStore } from "@/lib/intentRouting/handoffStore";
 import BrowseClient from "./BrowseClient";
 
@@ -783,6 +790,32 @@ describe("BrowseClient – Home handoff", () => {
       expect(
         screen.getByRole("button", { name: "Load more datasets" }),
       ).toBeInTheDocument();
+    });
+
+    it("keeps the Gateway's reference of a failed load more", async () => {
+      api.queryDatasets
+        .mockResolvedValueOnce({ items: items(1, 25), count: 40 })
+        .mockRejectedValueOnce(
+          gatewayErrorFromResponse(500, systemErrorBody()),
+        );
+      render(<BrowseClient />);
+      await waitFor(() =>
+        expect(screen.getByTestId("shown")).toHaveTextContent("25"),
+      );
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole("button", { name: "Load more datasets" }),
+        );
+      });
+
+      await waitFor(() =>
+        expect(screen.getByTestId("load-more-error")).toHaveTextContent(
+          "Couldn't load more datasets. Try again.",
+        ),
+      );
+      expect(screen.getByTestId("load-more-reference")).toHaveTextContent(
+        CORRELATION_ID,
+      );
     });
 
     it("does not offer more when everything is shown", async () => {

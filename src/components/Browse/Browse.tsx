@@ -25,6 +25,7 @@ type DatasetWithCollections = Dataset & { collections?: Collection[] };
 import { Button } from "@ui/Button";
 import { ConfirmationModal } from "@ui/ConfirmationModal";
 import DatasetCardSkeleton from "@ui/datasets/DatasetCardSkeleton";
+import { ErrorMessage } from "@ui/ErrorMessage";
 import { InlineNotice } from "@ui/Notice";
 import SmartSearch from "@ui/SmartSearch";
 import SmartSearchExamples from "@ui/SmartSearchExamples";
@@ -52,6 +53,7 @@ import {
   canChatWithDataset,
 } from "@/lib/chatSelection/permission";
 import { dropNotice } from "@/lib/chatSelection/resolve";
+import type { ShownError } from "@/lib/gatewayError";
 import logger, { logApiError } from "@/lib/logger";
 import { getNavigationUrl } from "@/lib/utils";
 import {
@@ -123,7 +125,7 @@ interface BrowseProps {
   /**
    * Error message for async dataset fetching (from parent).
    */
-  error?: string | null;
+  error?: ShownError | null;
   /**
    * Server total for the current list, when it is larger than what is shown.
    */
@@ -135,7 +137,7 @@ interface BrowseProps {
   isLoadingMore?: boolean;
   onLoadMore?: () => void;
   /** Shown beside "Load more"; the list already loaded stays. */
-  loadMoreError?: string | null;
+  loadMoreError?: ShownError | null;
   /**
    * The current sort value (controlled from parent).
    */
@@ -1309,7 +1311,9 @@ export default function Browse({
                 </div>
               </>
             ) : error ? (
-              <div className="text-red-600 text-center py-8">{error}</div>
+              <div className="text-red-600 text-center py-8">
+                <ErrorMessage error={error} />
+              </div>
             ) : (
               <div
                 className={
@@ -1360,7 +1364,7 @@ export default function Browse({
               <div className="flex flex-col items-center gap-2 py-6">
                 {loadMoreError && (
                   <p role="alert" className="text-body-14-regular text-red-600">
-                    {loadMoreError}
+                    <ErrorMessage error={loadMoreError} />
                   </p>
                 )}
                 <button
