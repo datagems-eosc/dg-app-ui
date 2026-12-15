@@ -19,6 +19,7 @@ import { useCollections } from "@/contexts/CollectionsContext";
 import { useApi } from "@/hooks/useApi";
 import { useDatasetDetails } from "@/hooks/useDatasetDetails";
 import { ApiErrorMessage } from "@/lib/apiErrors";
+import { chatNewAnswers } from "@/lib/chatNewAnswers";
 import { collectionSelection } from "@/lib/chatSelection/collection";
 import { loadGlobalPermissions } from "@/lib/chatSelection/globalPermissions";
 import { canChatWithDataset } from "@/lib/chatSelection/permission";
@@ -129,14 +130,29 @@ export default function Chat({
     Array.from(new Set([...selectedDatasets, ...messageRelatedDatasets])),
   );
 
-  const fetchedRecommendationsRef = useRef<Set<string>>(new Set());
+  const handledAnswerIdsRef = useRef<Set<string>>(new Set());
+  const pendingSuggestionsRef = useRef<{
+    timer: ReturnType<typeof setTimeout>;
+    controller: AbortController;
+  } | null>(null);
+
+  const cancelPendingSuggestions = () => {
+    const pending = pendingSuggestionsRef.current;
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    pending.controller.abort();
+    pendingSuggestionsRef.current = null;
+  };
+
+  useEffect(() => cancelPendingSuggestions, []);
 
   // Reset initialization state when conversationId changes
   useEffect(() => {
+    cancelPendingSuggestions();
     if (conversationId) {
       setHasInitialized(false);
       setIsMessagesLoading(true);
-      fetchedRecommendationsRef.current.clear();
+      handledAnswerIdsRef.current.clear();
     }
   }, [conversationId]);
 
@@ -152,6 +168,15 @@ export default function Chat({
         const parsed = initialMessages
           .filter((msg) => msg.kind >= 0 && msg.kind <= 3)
           .map((msg, idx) => parseConversationMessage(msg, idx));
+        const storedAnswers = parsed.filter((message) => message.type === "ai");
+        const keepLatestUnhandled =
+          !!conversationId && chatNewAnswers.isLatestNew(conversationId);
+        const handledAnswers = keepLatestUnhandled
+          ? storedAnswers.slice(0, -1)
+          : storedAnswers;
+        for (const answer of handledAnswers) {
+          handledAnswerIdsRef.current.add(answer.id);
+        }
 
         setMessages((prevMessages) => {
           const newAIMessages = detectNewAIMessages(parsed, prevMessages);
@@ -179,11 +204,6 @@ export default function Chat({
   ]);
 
   useEffect(() => {
-    // Pobierz rekomendacje tylko gdy:
-    // 1. Są wiadomości
-    // 2. Komponent jest zainicjalizowany (lub nie ma conversationId - nowa konwersacja)
-    // 3. Nie trwa ładowanie wiadomości
-    // 4. Nie trwa generowanie odpowiedzi AI (czekamy na pełne wyrenderowanie)
     if (
       messages.length > 0 &&
       (conversationId ? hasInitialized : true) &&
@@ -202,7 +222,7 @@ export default function Chat({
           lastAIMessage &&
           !lastAIMessage.recommendations &&
           !lastAIMessage.recommendationsLoading &&
-          !fetchedRecommendationsRef.current.has(lastAIMessage.id)
+          !handledAnswerIdsRef.current.has(lastAIMessage.id)
         ) {
           const toTimestamp = (value: Date | string) =>
             value instanceof Date ? value.getTime() : new Date(value).getTime();
@@ -233,15 +253,18 @@ export default function Chat({
           const currentQuery = previousUserMessage?.content ?? null;
 
           if (currentQuery) {
-            fetchedRecommendationsRef.current.add(lastAIMessage.id);
-            // Dodaj opóźnienie, aby upewnić się, że odpowiedź jest w pełni wyrenderowana
-            setTimeout(() => {
+            handledAnswerIdsRef.current.add(lastAIMessage.id);
+            if (conversationId) chatNewAnswers.settle(conversationId);
+            cancelPendingSuggestions();
+            const controller = new AbortController();
+            const timer = setTimeout(() => {
               fetchRecommendationsForMessage(
-                conversationId ?? null,
                 lastAIMessage.id,
                 currentQuery,
+                controller.signal,
               );
             }, 300);
+            pendingSuggestionsRef.current = { timer, controller };
           }
         }
       }
@@ -763,6 +786,8 @@ export default function Chat({
           setIsGeneratingAIResponse(false);
 
           if (conversationIdFromPersist && !conversationId) {
+            handledAnswerIdsRef.current.add(proposalMessage.id);
+            chatNewAnswers.markLatestAsNew(conversationIdFromPersist);
             router.push(getNavigationUrl(`/chat/${conversationIdFromPersist}`));
           }
           return;
@@ -822,6 +847,7 @@ export default function Chat({
         let newSelectedDatasets = selectedDatasets;
         // Redirect to chat details page with conversationId
         if (conversationIdFromPersist) {
+          chatNewAnswers.markLatestAsNew(conversationIdFromPersist);
           router.push(getNavigationUrl(`/chat/${conversationIdFromPersist}`));
           return; // Prevent further state updates after redirect
         }
@@ -1132,80 +1158,33 @@ export default function Chat({
   };
 
   const fetchRecommendationsForMessage = async (
-    targetConversationId: string | null,
     messageId: string,
     currentQuery: string,
+    signal: AbortSignal,
   ) => {
-    try {
-      setMessages((prev) => {
-        const messageIndex = prev.findIndex((msg) => msg.id === messageId);
-        if (messageIndex === -1) {
-          return prev;
-        }
-        const updated = [...prev];
-        updated[messageIndex] = {
-          ...updated[messageIndex],
-          recommendationsLoading: true,
-        };
-        return updated;
-      });
-
-      if (!api.hasToken) return;
-
-      const recommendationsResponse =
-        await api.getRecommendNextQueries(currentQuery);
-
-      const recommendations = extractRecommendations(
-        recommendationsResponse,
-        UI_CONSTANTS.CHAT_RECOMMENDATIONS_LIMIT,
+    const updateAnswer = (patch: Partial<Message>) => {
+      if (signal.aborted) return;
+      setMessages((prev) =>
+        prev.map((msg) => (msg.id === messageId ? { ...msg, ...patch } : msg)),
       );
+    };
 
-      // Only Gateway suggestions are shown; none is better than made-up ones.
-      const resolvedRecommendations = recommendations;
+    updateAnswer({ recommendationsLoading: true });
+    if (!api.hasToken) return;
 
-      setMessages((prev) => {
-        const messageIndex = prev.findIndex((msg) => msg.id === messageId);
-        if (messageIndex === -1) {
-          setTimeout(() => {
-            setMessages((current) => {
-              const idx = current.findIndex((msg) => msg.id === messageId);
-              if (idx !== -1) {
-                const updated = [...current];
-                updated[idx] = {
-                  ...updated[idx],
-                  recommendations: resolvedRecommendations,
-                  recommendationsLoading: false,
-                };
-                return updated;
-              }
-              return current;
-            });
-          }, 500);
-          return prev;
-        }
-
-        const updated = [...prev];
-        updated[messageIndex] = {
-          ...updated[messageIndex],
-          recommendations: resolvedRecommendations,
-          recommendationsLoading: false,
-        };
-        return updated;
+    try {
+      const response = await api.getRecommendNextQueries(currentQuery, {
+        signal,
       });
-    } catch (_error) {
-      setMessages((prev) => {
-        const messageIndex = prev.findIndex((msg) => msg.id === messageId);
-        if (messageIndex === -1) {
-          return prev;
-        }
-        const updated = [...prev];
-        updated[messageIndex] = {
-          ...updated[messageIndex],
-          recommendations: [],
-          recommendationsLoading: false,
-        };
-        return updated;
+      updateAnswer({
+        recommendations: extractRecommendations(
+          response,
+          UI_CONSTANTS.CHAT_RECOMMENDATIONS_LIMIT,
+        ),
+        recommendationsLoading: false,
       });
+    } catch {
+      updateAnswer({ recommendations: [], recommendationsLoading: false });
     }
   };
 
