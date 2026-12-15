@@ -43,6 +43,13 @@ export const commonErrorBody = (fields: Record<string, unknown> = {}) => ({
   ...fields,
 });
 
+export const systemErrorBody = () =>
+  commonErrorBody({
+    code: 100,
+    visibility: "system",
+    message: "an unexpected system error occured",
+  });
+
 /** A cause forwarded from a service on the format; defaults to unanswerable. */
 export const serviceCause = (fields: Record<string, unknown> = {}) => ({
   statusCode: 400,

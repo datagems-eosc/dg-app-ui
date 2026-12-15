@@ -141,6 +141,8 @@ import { gatewayErrorFromResponse } from "@/lib/gatewayError";
 import {
   CORRELATION_ID,
   commonErrorBody,
+  GATEWAY_UPSTREAM_FAILED,
+  systemErrorBody,
   upstreamErrorCause,
 } from "@/lib/gatewayError.fixtures";
 import DatasetDetailsPage from "./page";
@@ -737,12 +739,27 @@ it.each([
   expect(screen.getAllByText(String(message))).toHaveLength(1);
   expect(screen.queryByText("private error body")).not.toBeInTheDocument();
 });
-it("keeps the Gateway's reference of a failed dataset read", async () => {
+it("shows the Gateway's message for users when a dataset read fails", async () => {
   mockGetDatasetById.mockRejectedValueOnce(
     gatewayErrorFromResponse(
       424,
       commonErrorBody({ causes: [upstreamErrorCause(500)] }),
     ),
+  );
+  render(<DatasetDetailsPage />);
+  expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(
+    GATEWAY_UPSTREAM_FAILED,
+  );
+  await userEvent.click(
+    screen.getByRole("button", { name: "Show error details" }),
+  );
+  expect(
+    screen.getByRole("dialog", { name: "Error details" }),
+  ).toHaveTextContent(`Reference: ${CORRELATION_ID}`);
+});
+it("keeps the Gateway's reference of a failed dataset read", async () => {
+  mockGetDatasetById.mockRejectedValueOnce(
+    gatewayErrorFromResponse(500, systemErrorBody()),
   );
   render(<DatasetDetailsPage />);
   expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(

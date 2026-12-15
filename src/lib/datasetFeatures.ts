@@ -8,6 +8,8 @@
  * expected shape; a missing flag means "unknown", never `false`.
  */
 
+import type { GatewayError } from "./gatewayError";
+
 export type DatasetFeatures = {
   profiled?: boolean;
   packaged?: boolean;
@@ -16,15 +18,15 @@ export type DatasetFeatures = {
 
 /**
  * The feature status could not be read (no session, refused, failed, no
- * `features` in the answer), with the Gateway's reference when it gave one.
+ * `features` in the answer), with the Gateway's error when it answered with one.
  */
 export type FeaturesUnread = {
   readonly unread: true;
-  readonly reference?: string;
+  readonly failure?: GatewayError;
 };
 
-export const featuresUnread = (reference?: string | null): FeaturesUnread =>
-  reference ? { unread: true, reference } : { unread: true };
+export const featuresUnread = (failure?: GatewayError): FeaturesUnread =>
+  failure ? { unread: true, failure } : { unread: true };
 
 const FLAGS = ["profiled", "packaged", "recommendation"] as const;
 

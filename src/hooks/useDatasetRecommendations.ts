@@ -64,8 +64,8 @@ export function useDatasetRecommendations(
       if ("unread" in features) {
         return {
           datasetId,
-          result: features.reference
-            ? { status: "failed", reference: features.reference }
+          result: features.failure
+            ? { status: "failed", failure: features.failure }
             : { status: "failed" },
           retryOnNewToken: true,
           token: featuresToken,

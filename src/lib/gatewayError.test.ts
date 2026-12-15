@@ -167,12 +167,33 @@ describe("gatewayErrorFromNetworkFailure", () => {
 });
 
 describe("ownCopy", () => {
-  it("keeps the screen's text and adds the whole reference of a Gateway error", () => {
+  it("shows the Gateway's message for users and its chain over the screen's text", () => {
     expect(
       ownCopy(
         gatewayErrorFromResponse(
           424,
           commonErrorBody({ causes: [upstreamErrorCause(500)] }),
+        ),
+        "Couldn't load more datasets.",
+      ),
+    ).toEqual({
+      text: GATEWAY_UPSTREAM_FAILED,
+      chain: [
+        { message: GATEWAY_UPSTREAM_FAILED, correlationId: CORRELATION_ID },
+      ],
+    });
+  });
+
+  it("keeps the screen's text and adds the whole reference when nothing is written for users", () => {
+    expect(
+      ownCopy(
+        gatewayErrorFromResponse(
+          500,
+          commonErrorBody({
+            code: 100,
+            visibility: "system",
+            message: "an unexpected system error occured",
+          }),
         ),
         "Couldn't load more datasets.",
       ),
@@ -385,19 +406,20 @@ describe("gatewayErrorFromResponse with the common error format", () => {
       }),
     );
 
-    expect(error.message).toBe("Something went wrong.");
-    expect(error.reference).toBe(CORRELATION_ID);
+    expect(error.message).toBe(GATEWAY_UPSTREAM_FAILED);
   });
 
-  it("shows fixed copy with the reference when no cause is written for users", () => {
+  it("shows the Gateway's own message with its reference when no cause is written for users", () => {
     const error = gatewayErrorFromResponse(
       424,
       commonErrorBody({ causes: [upstreamErrorCause(503)] }),
     );
 
-    expect(error.message).toBe("The service is temporarily unavailable.");
-    expect(error.reference).toBe(CORRELATION_ID);
-    expect(error.chain).toEqual([]);
+    expect(error.message).toBe(GATEWAY_UPSTREAM_FAILED);
+    expect(error.kind).toBe(GatewayErrorKind.Unavailable);
+    expect(error.chain).toEqual([
+      { message: GATEWAY_UPSTREAM_FAILED, correlationId: CORRELATION_ID },
+    ]);
   });
 
   it("shows the validation message, not the fields", () => {

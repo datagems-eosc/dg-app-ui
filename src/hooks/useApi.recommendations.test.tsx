@@ -14,6 +14,7 @@ vi.mock("@/lib/logger", async (importOriginal) => {
 });
 
 import { getSession } from "next-auth/react";
+import { GatewayError } from "@/lib/gatewayError";
 import {
   CORRELATION_ID,
   commonErrorBody,
@@ -201,19 +202,23 @@ describe("useApi().getDatasetRecommendations", () => {
 
     await expect(
       result.current.getDatasetRecommendations("d1"),
-    ).resolves.toEqual({ status: "failed" });
+    ).resolves.toEqual({
+      status: "failed",
+      failure: expect.any(GatewayError),
+    });
   });
 
-  it("keeps the Gateway's reference of a failed request", async () => {
+  it("keeps the Gateway's error of a failed request", async () => {
     respond(
       424,
       commonErrorBody({ causes: [upstreamErrorCause(500, "dataset-recsys")] }),
     );
     const { result } = renderHook(() => useApi());
 
-    await expect(
-      result.current.getDatasetRecommendations("d1"),
-    ).resolves.toEqual({ status: "failed", reference: CORRELATION_ID });
+    const answer = await result.current.getDatasetRecommendations("d1");
+    expect(answer.status === "failed" && answer.failure?.correlationId).toBe(
+      CORRELATION_ID,
+    );
   });
 
   it("returns failed when the request cannot be sent", async () => {
@@ -329,23 +334,24 @@ describe("useApi().getDatasetFeatures", () => {
 
     await expect(result.current.getDatasetFeatures("d1")).resolves.toEqual({
       unread: true,
+      failure: expect.any(GatewayError),
     });
     // Only the features call: no session refresh, no sign-out round trip.
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(getSession).not.toHaveBeenCalled();
   });
 
-  it("keeps the Gateway's reference when the features cannot be read", async () => {
+  it("keeps the Gateway's error when the features cannot be read", async () => {
     respond(
       424,
       commonErrorBody({ causes: [upstreamErrorCause(500, "dataset-recsys")] }),
     );
     const { result } = renderHook(() => useApi());
 
-    await expect(result.current.getDatasetFeatures("d1")).resolves.toEqual({
-      unread: true,
-      reference: CORRELATION_ID,
-    });
+    const answer = await result.current.getDatasetFeatures("d1");
+    expect("unread" in answer && answer.failure?.correlationId).toBe(
+      CORRELATION_ID,
+    );
   });
 
   it.each([403, 404, 424, 500])("returns unread on HTTP %i", async (status) => {
@@ -354,6 +360,7 @@ describe("useApi().getDatasetFeatures", () => {
 
     await expect(result.current.getDatasetFeatures("d1")).resolves.toEqual({
       unread: true,
+      failure: expect.any(GatewayError),
     });
   });
 

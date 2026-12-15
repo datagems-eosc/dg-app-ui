@@ -2,11 +2,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { gatewayErrorFromResponse } from "@/lib/gatewayError";
-import {
-  CORRELATION_ID,
-  commonErrorBody,
-  upstreamErrorCause,
-} from "@/lib/gatewayError.fixtures";
+import { CORRELATION_ID, systemErrorBody } from "@/lib/gatewayError.fixtures";
 import { CollectionsProvider, useCollections } from "./CollectionsContext";
 
 const api = {
@@ -201,10 +197,7 @@ describe("CollectionsProvider", () => {
 
   it("keeps the Gateway's reference of a failed built-in list", async () => {
     api.queryCollections.mockRejectedValueOnce(
-      gatewayErrorFromResponse(
-        424,
-        commonErrorBody({ causes: [upstreamErrorCause(500)] }),
-      ),
+      gatewayErrorFromResponse(500, systemErrorBody()),
     );
 
     const { result } = renderCollections();

@@ -57,6 +57,7 @@ export class GatewayError extends Error {
   readonly details: GatewayErrorDetails;
   readonly reference: string | null;
   readonly chain: readonly ErrorChainEntry[];
+  readonly fromService: boolean;
 
   constructor(
     message: string,
@@ -64,10 +65,12 @@ export class GatewayError extends Error {
     {
       reference = null,
       chain = [],
+      fromService = false,
       ...options
     }: ErrorOptions & {
       reference?: string | null;
       chain?: readonly ErrorChainEntry[];
+      fromService?: boolean;
     } = {},
   ) {
     super(message, options);
@@ -75,6 +78,7 @@ export class GatewayError extends Error {
     this.details = details;
     this.reference = reference;
     this.chain = chain;
+    this.fromService = fromService;
   }
 
   get kind(): GatewayErrorKind {
@@ -163,7 +167,7 @@ const shownOrCopy = (
     ? new GatewayError(COPY[details.kind], details, {
         reference: details.correlationId,
       })
-    : new GatewayError(shownText, details, { chain });
+    : new GatewayError(shownText, details, { chain, fromService: true });
 
 const shownGatewayError = (err: GatewayError): ShownError => {
   if (err.reference !== null) {
@@ -173,10 +177,13 @@ const shownGatewayError = (err: GatewayError): ShownError => {
   return { text: err.message };
 };
 
-export const ownCopy = (err: unknown, text: string): ShownError =>
-  err instanceof GatewayError && err.correlationId !== null
-    ? { text, reference: err.correlationId }
-    : { text };
+export const ownCopy = (err: unknown, text: string): ShownError => {
+  if (!(err instanceof GatewayError)) return { text };
+  if (err.fromService) return shownGatewayError(err);
+  return err.correlationId === null
+    ? { text }
+    : { text, reference: err.correlationId };
+};
 
 export const shownError = (err: unknown, fallback: string): ShownError =>
   err instanceof GatewayError ? shownGatewayError(err) : { text: fallback };
@@ -237,10 +244,10 @@ const classifyCommon = (
  * The common error format (Gateway v2.0.0, `dg-feature-tracking#9`):
  * `{ source, code, visibility, message, context?, correlationId?, causes? }`.
  * `causes` runs from the nearest service to the original failure. The shown
- * text is the last cause written for users; without causes, the Gateway's own
- * message when it is written for users; else the copy for the kind with the
- * top-level correlation ID. A top-level message over forwarded causes is the
- * Gateway's fixed wrapper and is never shown. The chain is every message
+ * text is the last cause written for users; otherwise the Gateway's own
+ * message when it is written for users, which over forwarded causes is its
+ * fixed wrapper; else the copy for the kind with the top-level correlation
+ * ID. The chain is every message
  * written for users with its own correlation ID, top level first, each text
  * once. Cause sources, codes and `context` are never shown.
  */
@@ -253,11 +260,8 @@ const fromCommonBody = (
   const correlationId = asString(body.correlationId);
   const kind = classifyCommon(status, original);
   const shownText =
-    causes.length > 0
-      ? (causes
-          .map(userMessage)
-          .findLast((text): text is string => text !== null) ?? null)
-      : userMessage(body);
+    causes.map(userMessage).findLast((text): text is string => text !== null) ??
+    userMessage(body);
   const chain = userChain([body, ...causes]);
 
   return shownOrCopy(

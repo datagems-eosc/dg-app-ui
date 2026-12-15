@@ -11,6 +11,7 @@ import { getDisplayCollectionLabel } from "@/config/collectionConstants";
 import { useDatasetRecommendations } from "@/hooks/useDatasetRecommendations";
 import type { MappedDataset } from "@/lib/datasetMapping";
 import type { DatasetRecommendationsResult } from "@/lib/datasetRecommendations";
+import { ownCopy } from "@/lib/gatewayError";
 import { getNavigationUrl } from "@/lib/utils";
 import styles from "./DatasetRecommendationsSection.module.scss";
 import DatasetRecommendationsSkeleton from "./DatasetRecommendationsSkeleton";
@@ -45,7 +46,12 @@ export default function DatasetRecommendationsSection({
     result === null || result.status === "datasets"
       ? null
       : NOTES[result.status];
-  const reference = result?.status === "failed" ? result.reference : undefined;
+  const shown =
+    note === null
+      ? null
+      : ownCopy(result?.status === "failed" ? result.failure : undefined, note);
+  const hasDetails =
+    shown?.reference !== undefined || (shown?.chain?.length ?? 0) > 0;
 
   return (
     <div className={styles.datasetRecommendationsSection}>
@@ -84,19 +90,11 @@ export default function DatasetRecommendationsSection({
           )}
           {/* Mount the live region before its announcement. */}
           <div role="status">
-            {note && (
+            {shown && (
               <Notice
                 tone="neutral"
-                icon={reference === undefined}
-                title={
-                  <ErrorMessage
-                    error={
-                      reference === undefined
-                        ? { text: note }
-                        : { text: note, reference }
-                    }
-                  />
-                }
+                icon={!hasDetails}
+                title={<ErrorMessage error={shown} />}
               />
             )}
           </div>

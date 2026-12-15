@@ -9,6 +9,17 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mapApiDatasetToDataset } from "@/lib/datasetMapping";
 import type { DatasetRecommendationsResult } from "@/lib/datasetRecommendations";
+import {
+  type GatewayError,
+  gatewayErrorFromResponse,
+} from "@/lib/gatewayError";
+import {
+  CORRELATION_ID,
+  commonErrorBody,
+  GATEWAY_UPSTREAM_FAILED,
+  systemErrorBody,
+  upstreamErrorCause,
+} from "@/lib/gatewayError.fixtures";
 
 const mocks = vi.hoisted(() => {
   const getDatasetRecommendations = vi.fn();
@@ -145,42 +156,59 @@ describe("DatasetRecommendationsSection — notes", () => {
 });
 
 describe("DatasetRecommendationsSection — error details", () => {
-  const REFERENCE = "924cb525-fdb6-4049-ac05-79c5a28f077b";
+  const systemFailure = () => gatewayErrorFromResponse(500, systemErrorBody());
+  const wrapperFailure = () =>
+    gatewayErrorFromResponse(
+      424,
+      commonErrorBody({ causes: [upstreamErrorCause(500, "dataset-recsys")] }),
+    );
+  const failRecommend = (failure: GatewayError) =>
+    getDatasetRecommendations.mockResolvedValue({ status: "failed", failure });
+  const failFeatures = (failure: GatewayError) =>
+    getDatasetFeatures.mockResolvedValue({ unread: true, failure });
 
-  it.each<[string, () => void]>([
-    [
-      "the recommend request",
-      () =>
-        getDatasetRecommendations.mockResolvedValue({
-          status: "failed",
-          reference: REFERENCE,
-        }),
-    ],
-    [
-      "the feature status",
-      () =>
-        getDatasetFeatures.mockResolvedValue({
-          unread: true,
-          reference: REFERENCE,
-        }),
-    ],
+  it.each([
+    ["the recommend request", failRecommend],
+    ["the feature status", failFeatures],
   ])(
     "keeps the reference of a failure of %s behind the error details",
-    async (_, arrange) => {
-      arrange();
+    async (_, fail) => {
+      fail(systemFailure());
 
       render(<DatasetRecommendationsSection datasetId="d1" />);
 
       const notice = await screen.findByTestId("notice");
       expect(notice).toHaveTextContent(FAILED_NOTE);
-      expect(notice).not.toHaveTextContent(REFERENCE);
+      expect(notice).not.toHaveTextContent(CORRELATION_ID);
       expect(notice.querySelectorAll(".lucide-info")).toHaveLength(1);
       fireEvent.click(
         within(notice).getByRole("button", { name: "Show error details" }),
       );
       expect(
         screen.getByRole("dialog", { name: "Error details" }),
-      ).toHaveTextContent(`Reference: ${REFERENCE}`);
+      ).toHaveTextContent(`Reference: ${CORRELATION_ID}`);
+    },
+  );
+
+  it.each([
+    ["the recommend request", failRecommend],
+    ["the feature status", failFeatures],
+  ])(
+    "shows the Gateway's message for users of a failure of %s",
+    async (_, fail) => {
+      fail(wrapperFailure());
+
+      render(<DatasetRecommendationsSection datasetId="d1" />);
+
+      const notice = await screen.findByTestId("notice");
+      expect(notice).toHaveTextContent(GATEWAY_UPSTREAM_FAILED);
+      expect(notice).not.toHaveTextContent(FAILED_NOTE);
+      fireEvent.click(
+        within(notice).getByRole("button", { name: "Show error details" }),
+      );
+      expect(
+        screen.getByRole("dialog", { name: "Error details" }),
+      ).toHaveTextContent(`Reference: ${CORRELATION_ID}`);
     },
   );
 });

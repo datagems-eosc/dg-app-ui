@@ -1389,8 +1389,8 @@ export function useApi() {
             { datasetId },
           );
           const result = recommendationsFromStatus(response.status);
-          return result.status === "failed" && error.correlationId
-            ? { ...result, reference: error.correlationId }
+          return result.status === "failed"
+            ? { ...result, failure: error }
             : result;
         }
 
@@ -1444,7 +1444,7 @@ export function useApi() {
             await readGatewayError(response),
             { datasetId },
           );
-          return featuresUnread(error.correlationId);
+          return featuresUnread(error);
         }
         const features = featuresFromBody(await response.json());
         logApiResponse("getDatasetFeatures", { datasetId, features });

@@ -3,11 +3,7 @@ import { Profiler } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { CollectionsProvider } from "@/contexts/CollectionsContext";
 import { gatewayErrorFromResponse } from "@/lib/gatewayError";
-import {
-  CORRELATION_ID,
-  commonErrorBody,
-  upstreamErrorCause,
-} from "@/lib/gatewayError.fixtures";
+import { CORRELATION_ID, systemErrorBody } from "@/lib/gatewayError.fixtures";
 import CreateCollectionModal from "./CreateCollectionModal";
 
 const fixture = vi.hoisted(() => ({
@@ -121,10 +117,7 @@ it("shows a retryable failure without an empty state", async () => {
 });
 it("keeps the Gateway's reference of a failed collection list", async () => {
   fixture.query.mockRejectedValueOnce(
-    gatewayErrorFromResponse(
-      424,
-      commonErrorBody({ causes: [upstreamErrorCause(500)] }),
-    ),
+    gatewayErrorFromResponse(500, systemErrorBody()),
   );
   render(<Modal />);
   expect(await screen.findByRole("alert")).toHaveTextContent(

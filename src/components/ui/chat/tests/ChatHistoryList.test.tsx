@@ -3,18 +3,10 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { gatewayErrorFromResponse } from "@/lib/gatewayError";
-import {
-  CORRELATION_ID,
-  commonErrorBody,
-  upstreamErrorCause,
-} from "@/lib/gatewayError.fixtures";
+import { CORRELATION_ID, systemErrorBody } from "@/lib/gatewayError.fixtures";
 import { ChatHistoryList } from "../ChatHistoryList";
 
-const gatewayFailure = () =>
-  gatewayErrorFromResponse(
-    424,
-    commonErrorBody({ causes: [upstreamErrorCause(500)] }),
-  );
+const gatewayFailure = () => gatewayErrorFromResponse(500, systemErrorBody());
 
 const expectReferenceBehindDetails = async () => {
   await userEvent.click(

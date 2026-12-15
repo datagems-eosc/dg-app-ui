@@ -22,7 +22,7 @@ import {
   type FieldOfScienceCategory,
   fieldOfScienceLabels,
 } from "@/lib/fieldsOfScience";
-import { GatewayError } from "@/lib/gatewayError";
+import { GatewayError, ownCopy, type ShownError } from "@/lib/gatewayError";
 import { logApiError, logError } from "@/lib/logger";
 import { getNavigationUrl } from "@/lib/utils";
 import { loadFieldsOfScience } from "@/lib/vocabularyService";
@@ -48,7 +48,7 @@ type DatasetReadState =
       owner: string;
       status: "error";
       kind: DatasetErrorKind;
-      reference?: string;
+      failure?: ShownError;
     };
 
 export default function DatasetDetailsPage() {
@@ -201,11 +201,11 @@ export default function DatasetDetailsPage() {
             : status === 403
               ? "no-access"
               : "request-failed";
-        const reference =
-          err instanceof GatewayError && kind === "request-failed"
-            ? (err.correlationId ?? undefined)
+        const failure =
+          kind === "request-failed"
+            ? ownCopy(err, DATASET_ERROR_MESSAGES["request-failed"])
             : undefined;
-        setRead({ owner, status: "error", kind, reference });
+        setRead({ owner, status: "error", kind, failure });
       }
     };
 
@@ -225,10 +225,8 @@ export default function DatasetDetailsPage() {
         ? read.kind
         : null;
   const error = errorKind ? DATASET_ERROR_MESSAGES[errorKind] : null;
-  const errorReference =
-    read.owner === owner && read.status === "error"
-      ? read.reference
-      : undefined;
+  const readFailure =
+    read.owner === owner && read.status === "error" ? read.failure : undefined;
   const readDataset =
     read.owner === owner && read.status === "success" ? read.dataset : null;
   const dataset = useMemo(
@@ -267,9 +265,7 @@ export default function DatasetDetailsPage() {
           <div className="text-center">
             <h1 className="text-H2-24-semibold text-gray-900 mb-2">
               {error ? (
-                <ErrorMessage
-                  error={{ text: error, reference: errorReference }}
-                />
+                <ErrorMessage error={readFailure ?? { text: error }} />
               ) : (
                 "Dataset Not Found"
               )}

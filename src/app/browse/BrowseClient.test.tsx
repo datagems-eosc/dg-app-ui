@@ -171,11 +171,7 @@ vi.mock("@/components/Browse", () => ({
 
 import { storeConversationSelection } from "@/lib/chatSelection/conversationSelection";
 import { gatewayErrorFromResponse } from "@/lib/gatewayError";
-import {
-  CORRELATION_ID,
-  commonErrorBody,
-  upstreamErrorCause,
-} from "@/lib/gatewayError.fixtures";
+import { CORRELATION_ID, systemErrorBody } from "@/lib/gatewayError.fixtures";
 import { handoffStore } from "@/lib/intentRouting/handoffStore";
 import BrowseClient from "./BrowseClient";
 
@@ -800,10 +796,7 @@ describe("BrowseClient – Home handoff", () => {
       api.queryDatasets
         .mockResolvedValueOnce({ items: items(1, 25), count: 40 })
         .mockRejectedValueOnce(
-          gatewayErrorFromResponse(
-            424,
-            commonErrorBody({ causes: [upstreamErrorCause(500)] }),
-          ),
+          gatewayErrorFromResponse(500, systemErrorBody()),
         );
       render(<BrowseClient />);
       await waitFor(() =>

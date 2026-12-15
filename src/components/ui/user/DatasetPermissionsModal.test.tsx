@@ -11,11 +11,7 @@ import { type ReactElement, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ErrorProvider } from "@/contexts/ErrorContext";
 import { gatewayErrorFromResponse } from "@/lib/gatewayError";
-import {
-  CORRELATION_ID,
-  commonErrorBody,
-  upstreamErrorCause,
-} from "@/lib/gatewayError.fixtures";
+import { CORRELATION_ID, systemErrorBody } from "@/lib/gatewayError.fixtures";
 import { ConfirmationModal } from "../ConfirmationModal";
 import { DatasetPermissionsModal } from "./DatasetPermissionsModal";
 
@@ -347,12 +343,7 @@ describe("DatasetPermissionsModal", () => {
       createApi({
         queryUserGroups: vi
           .fn()
-          .mockRejectedValue(
-            gatewayErrorFromResponse(
-              424,
-              commonErrorBody({ causes: [upstreamErrorCause(500)] }),
-            ),
-          ),
+          .mockRejectedValue(gatewayErrorFromResponse(500, systemErrorBody())),
       }),
     );
 
