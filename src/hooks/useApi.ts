@@ -48,11 +48,11 @@ import {
   logApiResponse,
   logWarn,
 } from "@/lib/logger";
-import { readablePrincipalId } from "@/lib/sessionPrincipal";
 import {
   createPowerSearchGateway,
   type PowerSearchGateway,
 } from "@/lib/powerSearch/gateway";
+import { readablePrincipalId } from "@/lib/sessionPrincipal";
 import {
   type AuthRetryPolicy,
   fetchWithAuth,
