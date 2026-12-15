@@ -132,7 +132,7 @@ const failureMessage = (
   const text =
     warnings.length > 0
       ? FAILURE_TEXT[warnings[0]]
-      : "The service didn't say why. Check the SQL and the limits above, then try again.";
+      : "Check that the SQL is correct.";
   return run.reference === null ? { text } : { text, reference: run.reference };
 };
 

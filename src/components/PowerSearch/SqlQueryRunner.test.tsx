@@ -388,9 +388,7 @@ describe("SqlQueryRunner", () => {
     await user.click(runButton());
     const result = await screen.findByRole("region", { name: "Run result" });
     expect(
-      await within(result).findByText(
-        /The service didn't say why\. Check the SQL and the limits above, then try again\./,
-      ),
+      await within(result).findByText("Check that the SQL is correct."),
     ).toBeInTheDocument();
     expect(result).not.toHaveTextContent("b985fe9c");
 
@@ -532,9 +530,7 @@ describe("SqlQueryRunner", () => {
     await user.click(runButton());
     const result = await screen.findByRole("region", { name: "Run result" });
     expect(
-      await within(result).findByText(
-        "The service didn't say why. Check the SQL and the limits above, then try again.",
-      ),
+      await within(result).findByText("Check that the SQL is correct."),
     ).toBeInTheDocument();
     expect(
       within(result).queryByRole("button", { name: "Show error details" }),
