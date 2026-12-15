@@ -10,11 +10,22 @@ vi.mock("next-auth/react", () => ({
 
 vi.mock("@/lib/logger", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/logger")>();
-  return { ...actual, logApiError: vi.fn(), logWarn: vi.fn() };
+  return {
+    ...actual,
+    logApiError: vi.fn(),
+    logApiRequest: vi.fn(),
+    logApiResponse: vi.fn(),
+    logWarn: vi.fn(),
+  };
 });
 
 import { getSession } from "next-auth/react";
-import { logApiError, logWarn } from "@/lib/logger";
+import {
+  logApiError,
+  logApiRequest,
+  logApiResponse,
+  logWarn,
+} from "@/lib/logger";
 import { useApi } from "./useApi";
 
 const API_BASE = "https://gateway.test/dg";
@@ -33,6 +44,53 @@ afterEach(() => {
 });
 
 describe("useApi().getRecommendNextQueries", () => {
+  const answerWith = (body: unknown) =>
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify(body), { status: 200 })),
+    );
+
+  it("asks only with the question, so the call is not recorded in a conversation", async () => {
+    answerWith({ result: [{ query: "Rainfall in Patras?" }] });
+    const { result } = renderHook(() => useApi());
+
+    await result.current.getRecommendNextQueries("rainfall in Athens");
+
+    const [url, init] = vi.mocked(fetch).mock.calls[0];
+    expect(String(url)).toMatch(/\/search\/recommend$/);
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(String(init?.body))).toEqual({
+      query: "rainfall in Athens",
+      project: { fields: ["query"] },
+    });
+  });
+
+  it("sends the caller's signal so a stale request can be cancelled", async () => {
+    answerWith({ result: [] });
+    const { result } = renderHook(() => useApi());
+    const controller = new AbortController();
+
+    await result.current.getRecommendNextQueries("rainfall in Athens", {
+      signal: controller.signal,
+    });
+
+    expect(vi.mocked(fetch).mock.calls[0][1]?.signal).toBe(controller.signal);
+  });
+
+  it("logs the endpoint and the count, never the question or the suggestions", async () => {
+    answerWith({ result: [{ query: "Rainfall in Patras?" }] });
+    const { result } = renderHook(() => useApi());
+
+    await result.current.getRecommendNextQueries("rainfall in Athens");
+
+    expect(logApiRequest).toHaveBeenCalledWith("getRecommendNextQueries", {
+      endpoint: "/search/recommend",
+    });
+    expect(logApiResponse).toHaveBeenCalledWith("getRecommendNextQueries", {
+      queriesCount: 1,
+    });
+  });
+
   it("rejects with a warning, not an error log, when the Gateway fails", async () => {
     vi.stubGlobal(
       "fetch",
@@ -46,7 +104,7 @@ describe("useApi().getRecommendNextQueries", () => {
     const { result } = renderHook(() => useApi());
 
     await expect(
-      result.current.getRecommendNextQueries("rainfall in Athens", "c-1"),
+      result.current.getRecommendNextQueries("rainfall in Athens"),
     ).rejects.toThrow(
       // Classified copy, never the Gateway's own error text.
       /^The service is temporarily unavailable\. Please try again\.$/,

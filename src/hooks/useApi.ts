@@ -1642,46 +1642,22 @@ export function useApi() {
   const getRecommendNextQueries = useCallback(
     async (
       query: string,
-      conversationId?: string,
+      { signal }: { signal?: AbortSignal } = {},
     ): Promise<{
       result?: Array<{ query?: string | null }> | null;
-      conversationId?: string | null;
       next_queries?: string[];
     }> => {
       logApiRequest("getRecommendNextQueries", {
         endpoint: "/search/recommend",
       });
 
-      const requestPayload: {
-        query: string;
-        conversationOptions?: {
-          conversationId?: string;
-          autoCreateConversation?: boolean;
-        };
-        project?: {
-          fields: string[];
-        };
-      } = {
-        query: query,
-        project: {
-          fields: ["query"],
-        },
-      };
-
-      if (conversationId) {
-        requestPayload.conversationOptions = {
-          conversationId,
-          autoCreateConversation: false,
-        };
-      }
-
       const response = await makeRequest("/search/recommend", {
         method: "POST",
-        body: JSON.stringify(requestPayload),
+        body: JSON.stringify({ query, project: { fields: ["query"] } }),
+        signal,
       });
 
       if (!response.ok) {
-        // Recommendations are optional: Chat falls back to its own suggestions.
         logWarn("Query recommendations unavailable", {
           status: response.status,
         });

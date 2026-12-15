@@ -1152,10 +1152,8 @@ export default function Chat({
 
       if (!api.hasToken) return;
 
-      const recommendationsResponse = await api.getRecommendNextQueries(
-        currentQuery,
-        targetConversationId ?? undefined,
-      );
+      const recommendationsResponse =
+        await api.getRecommendNextQueries(currentQuery);
 
       const recommendations = extractRecommendations(
         recommendationsResponse,
