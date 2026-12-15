@@ -16,6 +16,7 @@ import type { ConversationMessage } from "@/app/chat/page";
 import { APP_ROUTES } from "@/config/appUrls";
 import { UI_CONSTANTS } from "@/config/uiConstants";
 import { useCollections } from "@/contexts/CollectionsContext";
+import { useFeatureFlag } from "@/contexts/FeatureFlagsContext";
 import { useApi } from "@/hooks/useApi";
 import { useDatasetDetails } from "@/hooks/useDatasetDetails";
 import { ApiErrorMessage } from "@/lib/apiErrors";
@@ -130,6 +131,7 @@ export default function Chat({
     Array.from(new Set([...selectedDatasets, ...messageRelatedDatasets])),
   );
 
+  const suggestionsEnabled = useFeatureFlag("questionRecommendation");
   const handledAnswerIdsRef = useRef<Set<string>>(new Set());
   const pendingSuggestionsRef = useRef<{
     timer: ReturnType<typeof setTimeout>;
@@ -205,6 +207,7 @@ export default function Chat({
 
   useEffect(() => {
     if (
+      suggestionsEnabled &&
       messages.length > 0 &&
       (conversationId ? hasInitialized : true) &&
       !isMessagesLoading &&
@@ -270,6 +273,7 @@ export default function Chat({
       }
     }
   }, [
+    suggestionsEnabled,
     messages,
     conversationId,
     hasInitialized,
@@ -1169,8 +1173,8 @@ export default function Chat({
       );
     };
 
-    updateAnswer({ recommendationsLoading: true });
     if (!api.hasToken) return;
+    updateAnswer({ recommendationsLoading: true });
 
     try {
       const response = await api.getRecommendNextQueries(currentQuery, {

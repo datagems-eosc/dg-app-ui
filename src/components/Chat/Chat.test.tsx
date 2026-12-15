@@ -109,6 +109,7 @@ vi.mock("@ui/chat/ChatMessages", () => ({
       content: string;
       sources?: number;
       recommendations?: string[];
+      recommendationsLoading?: boolean;
       datasetProposal?: { id: string; title: string }[];
       datasetProposalSubmitting?: boolean;
       datasetProposalResolved?: boolean;
@@ -130,6 +131,7 @@ vi.mock("@ui/chat/ChatMessages", () => ({
             <span key={r}>Suggestion: {r}</span>
           ))}
           {m.recommendations ? <span>Suggestions settled</span> : null}
+          {m.recommendationsLoading ? <span>Suggestions loading</span> : null}
           {m.datasetProposal?.map((d) => (
             <span key={d.id}>Proposed: {d.title}</span>
           ))}
@@ -840,6 +842,7 @@ describe("Chat – follow-up suggestions", () => {
 
   afterEach(() => {
     flags.on = new Set();
+    api.hasToken = true;
   });
 
   it("asks for no suggestions when a stored conversation is opened", async () => {
@@ -958,6 +961,44 @@ describe("Chat – follow-up suggestions", () => {
     expect(screen.queryByText(/^Suggestion:/)).not.toBeInTheDocument();
   });
 
+  const followUpInStoredConversation = async () => {
+    api.searchInDataExplore.mockResolvedValue(inDataAnswer);
+    renderChat({
+      conversationId: "conv-9",
+      initialMessages: storedConversation,
+      selectedDatasets: ["ds-1"],
+    });
+    await screen.findByText("Proposed: Basel weather");
+    await typeAndSend("and in Zurich?");
+    await waitFor(() => expect(screen.queryByText(/^Working:/)).toBeNull());
+    await settle();
+  };
+
+  it("asks for nothing when question suggestions are switched off", async () => {
+    flags.on = new Set();
+
+    await followUpInStoredConversation();
+
+    expect(api.getRecommendNextQueries).not.toHaveBeenCalled();
+  });
+
+  it("asks for nothing and shows no placeholder without a session token", async () => {
+    api.searchInDataExplore.mockResolvedValue(inDataAnswer);
+    renderChat({
+      conversationId: "conv-9",
+      initialMessages: storedConversation,
+      selectedDatasets: ["ds-1"],
+    });
+    await screen.findByText("Proposed: Basel weather");
+    await typeAndSend("and in Zurich?");
+    await waitFor(() => expect(screen.queryByText(/^Working:/)).toBeNull());
+    api.hasToken = false;
+    await settle();
+
+    expect(api.getRecommendNextQueries).not.toHaveBeenCalled();
+    expect(screen.queryByText("Suggestions loading")).not.toBeInTheDocument();
+  });
+
   it("shows the suggestions the Gateway returns", async () => {
     api.getRecommendNextQueries = vi
       .fn()
@@ -978,6 +1019,8 @@ describe("Chat – follow-up suggestions", () => {
     await ask();
 
     expect(screen.queryByText(/^Suggestion:/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Suggestions loading")).not.toBeInTheDocument();
+    expect(screen.getByText("Proposed: Basel weather")).toBeInTheDocument();
   });
 
   it("shows no made-up suggestions when the Gateway returns none", async () => {
@@ -986,6 +1029,7 @@ describe("Chat – follow-up suggestions", () => {
     await ask();
 
     expect(screen.queryByText(/^Suggestion:/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Suggestions loading")).not.toBeInTheDocument();
   });
 });
 
