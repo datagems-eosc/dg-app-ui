@@ -4,6 +4,7 @@ import type React from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import rehypeSanitize from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
+import { remarkGeneratedText } from "@/lib/generatedMarkdown";
 import { cn } from "@/lib/utils";
 
 export type MarkdownVariant = "full" | "compact";
@@ -12,10 +13,12 @@ interface MarkdownProps {
   content?: string | null;
   className?: string;
   variant?: MarkdownVariant;
+  generated?: boolean;
 }
 
 type NodeProps = { children?: React.ReactNode };
 type AnchorProps = NodeProps & { href?: string };
+type CellProps = NodeProps & { style?: React.CSSProperties };
 type CodeProps = NodeProps & {
   className?: string;
 } & React.HTMLAttributes<HTMLElement>;
@@ -94,6 +97,32 @@ const fullComponents: Components = {
     <ol className="mb-2 list-decimal pl-6">{children}</ol>
   ),
   li: ({ children }: NodeProps) => <li className="mb-1">{children}</li>,
+  blockquote: ({ children }: NodeProps) => (
+    <blockquote className="my-2 border-l-4 border-slate-350 pl-4 text-gray-650">
+      {children}
+    </blockquote>
+  ),
+  table: ({ children }: NodeProps) => (
+    <div className="my-2 overflow-x-auto rounded-lg border border-slate-200">
+      <table className="min-w-full">{children}</table>
+    </div>
+  ),
+  thead: ({ children }: NodeProps) => (
+    <thead className="border-b border-slate-200 bg-slate-75">{children}</thead>
+  ),
+  tr: ({ children }: NodeProps) => (
+    <tr className="border-b border-slate-200 last:border-b-0">{children}</tr>
+  ),
+  th: ({ children, style }: CellProps) => (
+    <th className="px-3 py-2 text-left font-semibold" style={style}>
+      {children}
+    </th>
+  ),
+  td: ({ children, style }: CellProps) => (
+    <td className="px-3 py-2 align-top" style={style}>
+      {children}
+    </td>
+  ),
 };
 
 const compactComponents: Components = {
@@ -128,10 +157,15 @@ const compactComponents: Components = {
   ),
 };
 
+const generatedComponents: Components = {
+  img: ({ alt }: { alt?: string }) => <>{alt?.trim() || "Image"}</>,
+};
+
 export default function Markdown({
   content,
   className,
   variant = "full",
+  generated = false,
 }: MarkdownProps) {
   const source = typeof content === "string" ? content : "";
 
@@ -139,12 +173,18 @@ export default function Markdown({
     return null;
   }
 
+  const components = variant === "compact" ? compactComponents : fullComponents;
+
   return (
     <div className={className}>
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={
+          generated ? [remarkGfm, remarkGeneratedText] : [remarkGfm]
+        }
         rehypePlugins={[rehypeSanitize]}
-        components={variant === "compact" ? compactComponents : fullComponents}
+        components={
+          generated ? { ...components, ...generatedComponents } : components
+        }
       >
         {source}
       </ReactMarkdown>
