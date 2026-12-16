@@ -3,13 +3,14 @@
 import { Button } from "@ui/Button";
 import { Input } from "@ui/Input";
 import { Search, Settings2, Trash2, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   COLLECTION_ROLE_MAP,
   mapRolesToPermissions,
   type PermissionKey,
 } from "@/config/contextGrantRoles";
 import { useApi } from "@/hooks/useApi";
+import { useModalFocus } from "@/hooks/useModalFocus";
 import { logError, logWarn } from "@/lib/logger";
 import { ManageGroupsModal } from "./ManageGroupsModal";
 
@@ -172,18 +173,8 @@ export function CollectionPermissionsModal({
     queryUserGroups,
   ]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", handleEscape);
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.removeEventListener("keydown", handleEscape);
-      document.body.style.overflow = "unset";
-    };
-  }, [isOpen, onClose]);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useModalFocus({ active: isOpen, containerRef: dialogRef, onEscape: onClose });
 
   const filteredGroupRows = useMemo(() => {
     const query = groupSearch.trim().toLowerCase();
@@ -300,7 +291,9 @@ export function CollectionPermissionsModal({
         }}
       >
         <div
-          className="bg-white rounded-lg shadow-[0px_4px_10px_0px_rgba(29,41,61,0.1)] w-full max-w-[960px] h-[744px] max-h-[90vh] flex flex-col"
+          ref={dialogRef}
+          tabIndex={-1}
+          className="bg-white rounded-lg shadow-[0px_4px_10px_0px_rgba(29,41,61,0.1)] w-full max-w-[960px] h-[744px] max-h-[90vh] flex flex-col focus:outline-none"
           onClick={(event) => event.stopPropagation()}
           role="dialog"
           aria-modal="true"

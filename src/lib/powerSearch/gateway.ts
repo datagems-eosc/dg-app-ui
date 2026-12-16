@@ -21,6 +21,7 @@ import { buildFieldQuery } from "@/lib/datasetPermissions/gateway";
 import {
   asRecord,
   asString,
+  type ErrorChainEntry,
   gatewayErrorFromResponse,
   readServiceMessage,
   reportGatewayError,
@@ -40,7 +41,12 @@ export type EvaluateOutcome =
   | { kind: "ran"; id: string }
   | { kind: "refused" }
   | { kind: "signed-out" }
-  | { kind: "failed"; reason: string | null; reference: string | null };
+  | {
+      kind: "failed";
+      reason: string | null;
+      reference: string | null;
+      chain?: readonly ErrorChainEntry[];
+    };
 
 export type PreviewOutcome =
   | { kind: "read"; table: CsvTable }
@@ -105,32 +111,18 @@ const parsedJson = (value: unknown): unknown => {
 };
 
 /**
- * What a failed run may tell the user. Only text a service marked for users
- * is shown; anything else, which can hold internal detail, is dropped.
- *
- * - Common error format (Gateway `main`, `ErrorHandlingMiddleware.cs`): the
- *   last cause with `visibility: "user"`, else the outer message when it is
- *   for users.
- * - Legacy Gateway format: `message.payload` holds
- *   the upstream body, kept only as a user-facing error object or a
- *   validation body.
+ * What a failed run in the legacy Gateway format may tell the user:
+ * `message.payload` holds the upstream body, kept only as a user-facing error
+ * object or a validation body. The common error format is read by
+ * `gatewayErrorFromResponse`.
  */
-function failureReason(body: unknown): string | null {
-  const outer = asRecord(body);
-  if (outer === null) return null;
-  const legacy = asRecord(outer.message);
-  if (legacy !== null) {
-    const payload = asRecord(parsedJson(legacy.payload));
-    return (
-      userMessage(payload) ??
-      (payload?.code === 102 ? readServiceMessage(payload) : null)
-    );
-  }
-
-  const causes = Array.isArray(outer.causes) ? outer.causes : [];
+function legacyFailureReason(body: unknown): string | null {
+  const legacy = asRecord(asRecord(body)?.message);
+  if (legacy === null) return null;
+  const payload = asRecord(parsedJson(legacy.payload));
   return (
-    causes.map(userMessage).findLast((message) => message !== null) ??
-    userMessage(outer)
+    userMessage(payload) ??
+    (payload?.code === 102 ? readServiceMessage(payload) : null)
   );
 }
 
@@ -208,7 +200,12 @@ export function createPowerSearchGateway(
         );
       } catch (error) {
         if (signal?.aborted) throw error;
-        return { kind: "failed", reason: null, reference: null };
+        return {
+          kind: "failed",
+          reason: null,
+          reference: null,
+          chain: [],
+        };
       }
       const body: unknown = await response.json().catch(() => undefined);
       if (isRefusal(response.status, body)) return { kind: "refused" };
@@ -225,10 +222,14 @@ export function createPowerSearchGateway(
       reportGatewayError("evaluatePowerSearch", error, {
         correlationId: reference,
       });
+      const reason = error.fromService
+        ? error.message
+        : legacyFailureReason(errorBody);
       return {
         kind: "failed",
-        reason: failureReason(errorBody)?.slice(0, REASON_LENGTH) ?? null,
+        reason: reason?.slice(0, REASON_LENGTH) ?? null,
         reference,
+        chain: error.chain,
       };
     },
 

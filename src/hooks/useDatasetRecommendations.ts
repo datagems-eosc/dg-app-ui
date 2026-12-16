@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useApi } from "@/hooks/useApi";
+import { featuresUnread } from "@/lib/datasetFeatures";
 import type { DatasetRecommendationsResult } from "@/lib/datasetRecommendations";
 
 type Answer = {
@@ -56,17 +57,27 @@ export function useDatasetRecommendations(
     // not stay loading.
     const ask = async (): Promise<Answer | null> => {
       const featuresToken = requestRef.current.token;
-      const features = await readFeatures(datasetId, { signal }).catch(
-        () => null,
+      const features = await readFeatures(datasetId, { signal }).catch(() =>
+        featuresUnread(),
       );
       if (signal.aborted) return null;
-      if (features?.recommendation !== true) {
+      if ("unread" in features) {
+        return {
+          datasetId,
+          result: features.failure
+            ? { status: "failed", failure: features.failure }
+            : { status: "failed" },
+          retryOnNewToken: true,
+          token: featuresToken,
+        };
+      }
+      if (features.recommendation !== true) {
         return {
           datasetId,
           result: {
-            status: features?.recommendation === false ? "notKnown" : "failed",
+            status: features.recommendation === false ? "notKnown" : "failed",
           },
-          retryOnNewToken: features === null,
+          retryOnNewToken: false,
           token: featuresToken,
         };
       }

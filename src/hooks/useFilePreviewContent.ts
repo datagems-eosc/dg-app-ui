@@ -2,13 +2,14 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { buildFilePreviews } from "@/lib/datasetProfile";
+import { GatewayError, ownCopy, type ShownError } from "@/lib/gatewayError";
 import type { FilePreviewDataUnion } from "@/types/filePreview";
 
 type Entry = ReturnType<typeof buildFilePreviews>[number];
 type PreviewState =
   | { status: "loading" }
   | { status: "ready"; data: FilePreviewDataUnion }
-  | { status: "error"; message: string };
+  | { status: "error"; error: ShownError };
 
 export function useFilePreviewContent(
   datasetId: string,
@@ -56,18 +57,15 @@ export function useFilePreviewContent(
       } catch (error) {
         if (cancelled) return;
         const denied =
-          typeof error === "object" &&
-          error !== null &&
-          "status" in error &&
-          error.status === 403;
+          error instanceof GatewayError && error.details.status === 403;
         setResult({
           datasetId,
           entry,
           state: {
             status: "error",
-            message: denied
-              ? "Previewing this file needs download access."
-              : "We couldn't load the preview.",
+            error: denied
+              ? { text: "Previewing this file needs download access." }
+              : ownCopy(error, "We couldn't load the preview."),
           },
         });
       }

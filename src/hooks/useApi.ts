@@ -8,7 +8,12 @@ import type {
   ConversationDatasetLinks,
   ConversationDatasetPatchItem,
 } from "@/lib/chatSelection/conversationSelection";
-import { type DatasetFeatures, featuresFromBody } from "@/lib/datasetFeatures";
+import {
+  type DatasetFeatures,
+  type FeaturesUnread,
+  featuresFromBody,
+  featuresUnread,
+} from "@/lib/datasetFeatures";
 import {
   createDatasetAccessReader,
   type DatasetAccessReader,
@@ -37,6 +42,7 @@ import {
   gatewayErrorFromNetworkFailure,
   gatewayErrorFromResponse,
   isNetworkFailure,
+  namesDataLocations,
   readGatewayError,
   reportGatewayError,
 } from "@/lib/gatewayError";
@@ -1296,13 +1302,10 @@ export function useApi() {
       );
 
       if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        if (errorData && Object.keys(errorData).length > 0) {
-          logApiError("getDatasetById", errorData, { id });
-        }
-        throw Object.assign(
-          new Error(ApiErrorMessage.FETCH_DATASET_DETAILS_FAILED),
-          { status: response.status },
+        throw reportGatewayError(
+          "getDatasetById",
+          await readGatewayError(response),
+          { id },
         );
       }
 
@@ -1334,16 +1337,11 @@ export function useApi() {
       );
 
       if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        if (errorData && Object.keys(errorData).length > 0) {
-          logApiError("downloadDatasetFile", errorData, {
-            datasetId,
-            fileObjectNodeId,
-          });
-        }
-        throw Object.assign(new Error(ApiErrorMessage.DOWNLOAD_FILE_FAILED), {
-          status: response.status,
-        });
+        throw reportGatewayError(
+          "downloadDatasetFile",
+          await readGatewayError(response),
+          { datasetId, fileObjectNodeId },
+        );
       }
 
       logApiResponse("downloadDatasetFile", { datasetId, fileObjectNodeId });
@@ -1385,12 +1383,15 @@ export function useApi() {
         );
 
         if (!response.ok) {
-          logApiError(
+          const error = reportGatewayError(
             "getDatasetRecommendations",
-            { status: response.status },
+            await readGatewayError(response),
             { datasetId },
           );
-          return recommendationsFromStatus(response.status);
+          const result = recommendationsFromStatus(response.status);
+          return result.status === "failed"
+            ? { ...result, failure: error }
+            : result;
         }
 
         const result = recommendationsFromBody(await response.json());
@@ -1420,8 +1421,8 @@ export function useApi() {
     async (
       datasetId: string,
       { signal }: { signal?: AbortSignal } = {},
-    ): Promise<DatasetFeatures | null> => {
-      if (!credentialsRef.current.token) return null;
+    ): Promise<DatasetFeatures | FeaturesUnread> => {
+      if (!credentialsRef.current.token) return featuresUnread();
       try {
         const endpoint = `/dataset/${encodeURIComponent(
           datasetId,
@@ -1438,21 +1439,21 @@ export function useApi() {
           { retryOn401: false },
         );
         if (!response.ok) {
-          logApiError(
+          const error = reportGatewayError(
             "getDatasetFeatures",
-            { status: response.status },
+            await readGatewayError(response),
             { datasetId },
           );
-          return null;
+          return featuresUnread(error);
         }
         const features = featuresFromBody(await response.json());
         logApiResponse("getDatasetFeatures", { datasetId, features });
-        return features;
+        return features ?? featuresUnread();
       } catch (error) {
         if (!signal?.aborted) {
           logApiError("getDatasetFeatures", error, { datasetId });
         }
-        return null;
+        return featuresUnread();
       }
     },
     [makeRequest],
@@ -1856,13 +1857,7 @@ export function useApi() {
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
 
-        const locationValidationError =
-          Array.isArray((errorData as { message?: unknown }).message) &&
-          (errorData as { message: Array<{ Key?: string }> }).message.some(
-            (entry) => entry?.Key?.includes("DataLocations"),
-          );
-
-        if (locationValidationError) {
+        if (namesDataLocations(errorData)) {
           const candidates = [
             dataLocationsMapped.map((d) => ({
               ...d,

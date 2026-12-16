@@ -4,7 +4,7 @@ import { Link as LinkIcon, Upload } from "lucide-react";
 import Image from "next/image";
 import type React from "react";
 import { useCallback, useRef, useState } from "react";
-import { gatewayMessage } from "@/lib/gatewayError";
+import { GatewayError, type ShownError, shownError } from "@/lib/gatewayError";
 import { Button } from "../Button";
 import { Input } from "../Input";
 import { FileUploadCard } from "./FileUploadCard";
@@ -18,7 +18,7 @@ export interface UploadedFile {
   progress: number;
   error?: string;
   /** Shown on the card: set only from a classified Gateway failure. */
-  failureMessage?: string;
+  failure?: ShownError;
   file?: File;
   stagedPath?: string;
 }
@@ -134,7 +134,10 @@ export function DatasetUpload({
             progress: 0,
             status: "error",
             error: message,
-            failureMessage: gatewayMessage(err),
+            failure:
+              err instanceof GatewayError
+                ? shownError(err, err.message)
+                : undefined,
           });
         });
         onFilesChange(allFiles.map((f) => errorUpdates.get(f.id) ?? f));
@@ -190,7 +193,7 @@ export function DatasetUpload({
         status: "uploading",
         progress: 0,
         error: undefined,
-        failureMessage: undefined,
+        failure: undefined,
       };
       const allFiles = files.map((f) => (f.id === file.id ? retryFile : f));
       onFilesChange(allFiles);

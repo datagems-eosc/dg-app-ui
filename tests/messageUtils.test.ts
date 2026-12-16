@@ -240,7 +240,7 @@ test("parseConversationMessage - kind 3 with entries but no table", () => {
   assert.equal(result.type, "ai");
   assert.equal(
     result.content,
-    "This question can't be answered from the selected data. Try rephrasing it.",
+    "This question can't be answered from the selected data.",
   );
 });
 
@@ -373,7 +373,7 @@ test("parseSearchInDataExploreResponse - an answer without table data reads as u
   assert.equal(result?.type, "ai");
   assert.equal(
     result?.content,
-    "This question can't be answered from the selected data. Try rephrasing it.",
+    "This question can't be answered from the selected data.",
   );
   assert.equal(result?.tableData, undefined);
 });

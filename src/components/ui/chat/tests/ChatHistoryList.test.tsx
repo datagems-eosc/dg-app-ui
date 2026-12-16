@@ -2,7 +2,20 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { gatewayErrorFromResponse } from "@/lib/gatewayError";
+import { CORRELATION_ID, systemErrorBody } from "@/lib/gatewayError.fixtures";
 import { ChatHistoryList } from "../ChatHistoryList";
+
+const gatewayFailure = () => gatewayErrorFromResponse(500, systemErrorBody());
+
+const expectReferenceBehindDetails = async () => {
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Show error details" }),
+  );
+  expect(
+    screen.getByRole("dialog", { name: "Error details" }),
+  ).toHaveTextContent(`Reference: ${CORRELATION_ID}`);
+};
 
 const mockUseApi = vi.fn();
 
@@ -165,6 +178,20 @@ describe("ChatHistoryList", () => {
         screen.getByText("Failed to load chat history"),
       ).toBeInTheDocument();
     });
+  });
+
+  it("keeps the Gateway's reference when the history fails to load", async () => {
+    mockUseApi.mockReturnValue({
+      hasToken: true,
+      queryConversations: vi.fn().mockRejectedValue(gatewayFailure()),
+    });
+
+    render(<ChatHistoryList session={defaultSession} />);
+
+    expect(
+      await screen.findByText("Failed to load chat history"),
+    ).toBeInTheDocument();
+    await expectReferenceBehindDetails();
   });
 
   it("should not fetch conversations when hasToken is false", async () => {
@@ -539,6 +566,25 @@ describe("ChatHistoryList", () => {
     expect(screen.getByTestId("search-field")).toBeInTheDocument();
   });
 
+  it("keeps the Gateway's reference when a search fails", async () => {
+    mockUseApi.mockReturnValue({
+      hasToken: true,
+      queryConversations: vi
+        .fn()
+        .mockResolvedValueOnce({ items: defaultConversations, count: 3 })
+        .mockRejectedValueOnce(gatewayFailure()),
+    });
+
+    render(<ChatHistoryList session={defaultSession} />);
+    await screen.findByTestId("chat-item-conv-1");
+    await searchFor("First");
+
+    expect(await screen.findByTestId("no-data-title")).toHaveTextContent(
+      "Couldn't search chats",
+    );
+    await expectReferenceBehindDetails();
+  });
+
   it("keeps the search when loading more results", async () => {
     const many = Array.from({ length: 10 }, (_, i) => ({
       id: `s${i + 1}`,
@@ -729,6 +775,25 @@ describe("ChatHistoryList", () => {
       expect(
         screen.getByRole("button", { name: "Load more chats" }),
       ).toBeEnabled();
+    });
+
+    it("keeps the Gateway's reference when loading more fails", async () => {
+      const queryConversations = vi
+        .fn()
+        .mockResolvedValueOnce({ items: page(1, 10), count: 15 })
+        .mockRejectedValueOnce(gatewayFailure());
+      mockUseApi.mockReturnValue({ hasToken: true, queryConversations });
+
+      render(<ChatHistoryList session={defaultSession} />);
+      await screen.findByTestId("chat-item-c10");
+      await userEvent.click(
+        screen.getByRole("button", { name: "Load more chats" }),
+      );
+
+      expect(
+        await screen.findByText("Couldn't load more chats."),
+      ).toBeInTheDocument();
+      await expectReferenceBehindDetails();
     });
   });
 

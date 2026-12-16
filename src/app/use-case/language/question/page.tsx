@@ -4,15 +4,12 @@ import { ArrowLeft, ArrowRight, ArrowUpRight } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import DGIcon from "@/components/ui/chat/DGIcon";
+import { ErrorMessage } from "@/components/ui/ErrorMessage";
 import { WorkingStatus } from "@/components/ui/WorkingStatus";
 import { useFeatureFlags } from "@/contexts/FeatureFlagsContext";
 import { useApi } from "@/hooks/useApi";
-import { ApiErrorMessage } from "@/lib/apiErrors";
-import {
-  GatewayError,
-  GatewayErrorKind,
-  withReference,
-} from "@/lib/gatewayError";
+import { ApiErrorMessage, uiMessageOr } from "@/lib/apiErrors";
+import { type ShownError, shownError } from "@/lib/gatewayError";
 import { useLanguageRun } from "../LanguageRunProvider";
 
 const ANALYSIS_STATUS_MESSAGES = [
@@ -20,27 +17,8 @@ const ANALYSIS_STATUS_MESSAGES = [
   "Measuring the features",
 ] as const;
 
-/**
- * The analysis service's own text for an unanswerable question is technical
- * ("No valid RAG results were provided."), so this page always shows the
- * rephrase copy for it, with the reference. Other Gateway failures keep their
- * classified copy, and messages the UI wrote itself (a missing session token)
- * stay as they are; anything else gets fixed copy, never its own text.
- */
-const UI_MESSAGES: ReadonlySet<string> = new Set(
-  Object.values(ApiErrorMessage),
-);
-
-const analysisErrorMessage = (err: unknown): string => {
-  if (!(err instanceof GatewayError)) {
-    return err instanceof Error && UI_MESSAGES.has(err.message)
-      ? err.message
-      : ApiErrorMessage.ANALYSIS_FAILED;
-  }
-  return err.kind === GatewayErrorKind.Unanswerable
-    ? withReference(ApiErrorMessage.GATEWAY_UNANSWERABLE, err.correlationId)
-    : err.message;
-};
+const analysisErrorMessage = (err: unknown): ShownError =>
+  shownError(err, uiMessageOr(err, ApiErrorMessage.ANALYSIS_FAILED));
 
 function Toggle({
   checked,
@@ -90,7 +68,7 @@ export default function LanguageQuestionPage() {
   const [termFrequency, setTermFrequency] = useState(true);
   const [sentimentProfile, setSentimentProfile] = useState(true);
   const [collocations, setCollocations] = useState(true);
-  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<ShownError | null>(null);
   const startButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -146,7 +124,7 @@ export default function LanguageQuestionPage() {
         result,
       });
       if (!saved) {
-        setSubmitError(ApiErrorMessage.ANALYSIS_FAILED);
+        setSubmitError({ text: ApiErrorMessage.ANALYSIS_FAILED });
       } else if (onPage.current) {
         markAnalysisSeen();
         setMovingToAnalysis(true);
@@ -208,7 +186,7 @@ export default function LanguageQuestionPage() {
 
           {submitError && (
             <p role="alert" className="text-[14px] text-red-600 text-center">
-              {submitError}
+              <ErrorMessage error={submitError} />
             </p>
           )}
 

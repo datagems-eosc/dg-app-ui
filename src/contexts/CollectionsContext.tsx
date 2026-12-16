@@ -13,6 +13,8 @@ import {
   useState,
 } from "react";
 import { useApi } from "@/hooks/useApi";
+import { ApiErrorMessage } from "@/lib/apiErrors";
+import { ownCopy, type ShownError } from "@/lib/gatewayError";
 import logger, { logApiError } from "@/lib/logger";
 import type { ApiCollection } from "@/types/collection";
 
@@ -22,8 +24,8 @@ interface CollectionsContextType {
   extraCollections: ApiCollection[];
   isLoadingApiCollections: boolean;
   isLoadingExtraCollections: boolean;
-  /** The built-in collection list could not be loaded (not just empty). */
-  apiCollectionsFailed: boolean;
+  /** Why the built-in collection list could not be loaded (not just empty). */
+  apiCollectionsError: ShownError | null;
   addCollection: (name: string, datasetIds: string[]) => Promise<void>;
   updateCollection: (id: string, updates: any) => Promise<void>;
   removeCollection: (id: string) => Promise<void>;
@@ -93,7 +95,10 @@ export function CollectionsProvider({
     Boolean(sessionPrincipalId),
   );
   // Which list failed its last load; opening another page asks again.
-  const [failed, setFailed] = useState({ api: false, extra: false });
+  const [failed, setFailed] = useState<{
+    api: ShownError | null;
+    extra: boolean;
+  }>({ api: null, extra: false });
   const pathname = usePathname();
 
   if (listScope !== sessionScope) {
@@ -102,7 +107,7 @@ export function CollectionsProvider({
     setExtraCollections([]);
     setIsLoadingApiCollections(Boolean(sessionPrincipalId));
     setIsLoadingExtraCollections(Boolean(sessionPrincipalId));
-    setFailed({ api: false, extra: false });
+    setFailed({ api: null, extra: false });
   }
 
   useEffect(() => {
@@ -128,7 +133,7 @@ export function CollectionsProvider({
       if (activeSession.current?.scope !== sessionScope) return;
       const items = Array.isArray(data.items) ? data.items : [];
       setApiCollections(items);
-      setFailed((current) => ({ ...current, api: false }));
+      setFailed((current) => ({ ...current, api: null }));
       logger.debug(
         { count: items.length },
         "Successfully fetched API collections",
@@ -136,7 +141,10 @@ export function CollectionsProvider({
     } catch (err: unknown) {
       if (activeSession.current?.scope !== sessionScope) return;
       logApiError("fetchApiCollections", err);
-      setFailed((current) => ({ ...current, api: true }));
+      setFailed((current) => ({
+        ...current,
+        api: ownCopy(err, ApiErrorMessage.FETCH_COLLECTIONS_FAILED),
+      }));
     } finally {
       if (activeSession.current?.scope === sessionScope)
         setIsLoadingApiCollections(false);
@@ -234,7 +242,7 @@ export function CollectionsProvider({
         extraCollections,
         isLoadingApiCollections,
         isLoadingExtraCollections,
-        apiCollectionsFailed: failed.api,
+        apiCollectionsError: failed.api,
         addCollection: async (_name, _datasetIds) => {},
         updateCollection: async (_id, _updates) => {},
         removeCollection: async (_id) => {},

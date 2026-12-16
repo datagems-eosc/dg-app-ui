@@ -117,11 +117,11 @@ describe("running SQL with an expired token", () => {
     },
   );
 
-  it("keeps a missing grant a refusal after renewing", async () => {
+  it("keeps a missing grant a refusal without renewing", async () => {
     mockGetSession.mockResolvedValue(session("new-token"));
     const calls = createFetch(() => json({ code: 101 }, 401));
 
     expect(await evaluate()).toEqual({ kind: "refused" });
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(1);
   });
 });
