@@ -140,6 +140,46 @@ describe("useApi().getRecommendNextQueries", () => {
       expect.objectContaining({ status: 502 }),
     );
   });
+
+  it.each([
+    ["the network fails", new TypeError("Failed to fetch"), "TypeError"],
+    [
+      "the request times out",
+      new DOMException("Timed out", "TimeoutError"),
+      "TimeoutError",
+    ],
+  ])(
+    "rejects with a warning, not an error log, when %s",
+    async (_case, rejection, cause) => {
+      vi.stubGlobal("fetch", vi.fn().mockRejectedValue(rejection));
+      const { result } = renderHook(() => useApi());
+
+      await expect(
+        result.current.getRecommendNextQueries("rainfall in Athens"),
+      ).rejects.toBeInstanceOf(GatewayError);
+
+      expect(logApiError).not.toHaveBeenCalled();
+      expect(logWarn).toHaveBeenCalledExactlyOnceWith(
+        "Query recommendations unavailable",
+        { status: null, endpoint: "/search/recommend", cause },
+      );
+    },
+  );
+
+  it("logs nothing when the caller cancels the request", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockRejectedValue(new DOMException("Aborted", "AbortError")),
+    );
+    const { result } = renderHook(() => useApi());
+
+    await expect(
+      result.current.getRecommendNextQueries("rainfall in Athens"),
+    ).rejects.toThrow("Aborted");
+
+    expect(logApiError).not.toHaveBeenCalled();
+    expect(logWarn).not.toHaveBeenCalled();
+  });
 });
 
 describe("useApi().getDatasetRecommendations", () => {
