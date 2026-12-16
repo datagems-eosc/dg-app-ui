@@ -104,7 +104,7 @@ const fullComponents: Components = {
   ),
   table: ({ children }: NodeProps) => (
     <div className="my-2 overflow-x-auto rounded-lg border border-slate-200">
-      <table className="min-w-full">{children}</table>
+      <table className="min-w-full break-words">{children}</table>
     </div>
   ),
   thead: ({ children }: NodeProps) => (
