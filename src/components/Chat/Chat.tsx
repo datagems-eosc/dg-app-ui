@@ -570,9 +570,8 @@ export default function Chat({
     } catch {}
   };
 
-  const askInData = async (id: string, query: string, datasetIds: string[]) => {
-    await saveBeforeAsking(id, datasetIds);
-    return api.searchInDataExplore({
+  const searchInData = (id: string, query: string, datasetIds: string[]) =>
+    api.searchInDataExplore({
       conversationOptions: {
         conversationId: id,
         autoCreateConversation: false,
@@ -584,6 +583,10 @@ export default function Chat({
       resultCount: 100,
       datasetIds,
     });
+
+  const askInData = async (id: string, query: string, datasetIds: string[]) => {
+    await saveBeforeAsking(id, datasetIds);
+    return searchInData(id, query, datasetIds);
   };
 
   const sendMessage = async (text: string) => {
@@ -811,19 +814,11 @@ export default function Chat({
           return;
         }
         // Step 2: Call in-data-explore search with conversationId
-        const payload = {
-          conversationOptions: {
-            conversationId: conversationIdFromPersist,
-            autoCreateConversation: false,
-          },
-          project: {
-            fields: ["question", "data", "status", "entries"],
-          },
-          query: text,
-          resultCount: 100,
-          datasetIds: selectedDatasets, // Add datasetIds for in-data-explore
-        };
-        const data = await api.searchInDataExplore(payload);
+        const data = await searchInData(
+          conversationIdFromPersist,
+          text,
+          selectedDatasets,
+        );
         let newSelectedDatasets = selectedDatasets;
         // Redirect to chat details page with conversationId
         if (conversationIdFromPersist) {
