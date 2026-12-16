@@ -6,8 +6,8 @@ export interface Message {
   sources?: number;
   relatedDatasetIds?: string[];
   datasetIds?: string[];
-  tableData?: TableData;
-  sqlQuery?: string;
+  parts?: AnswerPart[];
+  hasMissingPart?: boolean;
   latitude?: number;
   longitude?: number;
   recommendations?: string[];

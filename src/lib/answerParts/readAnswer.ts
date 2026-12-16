@@ -1,6 +1,6 @@
 import type { AnswerPart, TableData } from "@/types/chat";
 
-interface AnswerEntry {
+export interface AnswerEntry {
   status?: unknown;
   process?: { sql?: { query?: unknown; pattern?: unknown } };
   result?: {
@@ -17,7 +17,7 @@ export interface ReadAnswer {
   sourceIds: string[];
 }
 
-const isFailed = (status: unknown): boolean =>
+export const isFailedStatus = (status: unknown): boolean =>
   status === 1 ||
   (typeof status === "string" && status.toLowerCase() === "error");
 
@@ -94,7 +94,7 @@ export function readAnswer(
     ? result.entries
     : [];
   const read = entries.map((entry) =>
-    isFailed(entry?.status ?? result.status) ? null : readEntry(entry),
+    isFailedStatus(entry?.status ?? result.status) ? null : readEntry(entry),
   );
   const sourceIds = entries.flatMap((entry, index) => {
     const part = read[index];

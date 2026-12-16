@@ -344,15 +344,20 @@ describe("ChatMessages", () => {
         datasetIds: ["dataset-2"],
         latitude: 10.5,
         longitude: 20.5,
-        tableData: {
-          columns: [{ columnNumber: 1, name: "A" }],
-          rows: [
-            {
-              rowNumber: 1,
-              cells: [{ column: "A", value: "1" }],
+        parts: [
+          {
+            type: "table",
+            table: {
+              columns: [{ columnNumber: 1, name: "A" }],
+              rows: [
+                {
+                  rowNumber: 1,
+                  cells: [{ column: "A", value: "1" }],
+                },
+              ],
             },
-          ],
-        },
+          },
+        ],
       },
     ];
 

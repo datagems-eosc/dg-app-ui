@@ -79,21 +79,15 @@ describe("extractQueryLocationFromSql", () => {
 });
 
 describe("resolveQueryLocation", () => {
-  it("uses the SQL of the message", () => {
+  it("uses the SQL of the table part", () => {
     expect(resolveQueryLocation({ sqlQuery: athensDaySql })).toMatchObject({
       latitude: 38,
       longitude: 23.7,
     });
   });
 
-  it("ignores InputParams coordinates on the message", () => {
-    expect(
-      resolveQueryLocation({
-        sqlQuery: "SELECT 1",
-        latitude: 38,
-        longitude: 23.7,
-      }),
-    ).toBeNull();
+  it("gives no location for a part without SQL", () => {
+    expect(resolveQueryLocation({})).toBeNull();
   });
 });
 

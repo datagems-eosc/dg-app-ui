@@ -6,7 +6,7 @@ interface AIMessageContentProps {
   content: string;
 }
 
-/** The answer text; its data has its own panel (`AnswerSection`). */
+/** The answer text; its data has its own panel (`AnswerParts`). */
 export function AIMessageContent({ content }: AIMessageContentProps) {
   return (
     <div className="w-full max-w-full">
