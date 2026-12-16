@@ -24,3 +24,11 @@ export interface TableData {
     cells: Array<{ column: string; value: string | number }>;
   }>;
 }
+
+export type AnswerPart =
+  | { type: "table"; table: TableData; sqlQuery?: string }
+  | { type: "markdown"; markdown: string }
+  | { type: "noRows" }
+  | { type: "unsupported" };
+
+export type TablePart = Extract<AnswerPart, { type: "table" }>;
