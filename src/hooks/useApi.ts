@@ -160,6 +160,18 @@ const failedRequest = async (
 ): Promise<GatewayError> =>
   reportGatewayError(operation, await readGatewayError(response), context);
 
+const warnQueryRecommendationsUnavailable: typeof reportGatewayError = (
+  _operation,
+  error,
+  context,
+) => {
+  logWarn("Query recommendations unavailable", {
+    status: error.details.status,
+    ...context,
+  });
+  return error;
+};
+
 export function useApi() {
   const { data: session, status: sessionStatus } = useSession();
   const token = session?.accessToken;
@@ -203,6 +215,7 @@ export function useApi() {
        * and keep the transport's default refresh/retry behaviour.
        */
       policy?: AuthRetryPolicy,
+      reportNetworkFailure: typeof reportGatewayError = reportGatewayError,
     ): Promise<Response> => {
       const { token, principalId: currentPrincipalId } = credentialsRef.current;
       if (!hasToken || !token || principalId !== currentPrincipalId) {
@@ -242,7 +255,7 @@ export function useApi() {
         // TypeError for a request it refused to send, and the endpoint tells
         // which one.
         if (isFetchRejection(error) && isNetworkFailure(error)) {
-          throw reportGatewayError(
+          throw reportNetworkFailure(
             "request",
             gatewayErrorFromNetworkFailure(error),
             { endpoint, cause: error.name },
@@ -1643,50 +1656,31 @@ export function useApi() {
   const getRecommendNextQueries = useCallback(
     async (
       query: string,
-      conversationId?: string,
+      { signal }: { signal?: AbortSignal } = {},
     ): Promise<{
       result?: Array<{ query?: string | null }> | null;
-      conversationId?: string | null;
       next_queries?: string[];
     }> => {
       logApiRequest("getRecommendNextQueries", {
         endpoint: "/search/recommend",
       });
 
-      const requestPayload: {
-        query: string;
-        conversationOptions?: {
-          conversationId?: string;
-          autoCreateConversation?: boolean;
-        };
-        project?: {
-          fields: string[];
-        };
-      } = {
-        query: query,
-        project: {
-          fields: ["query"],
+      const response = await makeRequest(
+        "/search/recommend",
+        {
+          method: "POST",
+          body: JSON.stringify({ query, project: { fields: ["query"] } }),
+          signal,
         },
-      };
-
-      if (conversationId) {
-        requestPayload.conversationOptions = {
-          conversationId,
-          autoCreateConversation: false,
-        };
-      }
-
-      const response = await makeRequest("/search/recommend", {
-        method: "POST",
-        body: JSON.stringify(requestPayload),
-      });
+        undefined,
+        warnQueryRecommendationsUnavailable,
+      );
 
       if (!response.ok) {
-        // Recommendations are optional: Chat falls back to its own suggestions.
-        logWarn("Query recommendations unavailable", {
-          status: response.status,
-        });
-        throw await readGatewayError(response);
+        throw warnQueryRecommendationsUnavailable(
+          "getRecommendNextQueries",
+          await readGatewayError(response),
+        );
       }
 
       const result = await response.json();

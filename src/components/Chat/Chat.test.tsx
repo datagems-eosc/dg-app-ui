@@ -1,5 +1,6 @@
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -47,8 +48,9 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/chat",
   useSearchParams: () => address.params,
 }));
+const flags = vi.hoisted(() => ({ on: new Set<string>() }));
 vi.mock("@/contexts/FeatureFlagsContext", () => ({
-  useFeatureFlag: () => false,
+  useFeatureFlag: (id: string) => flags.on.has(id),
 }));
 vi.mock("@/hooks/useApi", () => ({ useApi: () => apiProxy }));
 vi.mock("@/contexts/CollectionsContext", () => ({
@@ -115,6 +117,7 @@ vi.mock("@ui/chat/ChatMessages", () => ({
       content: string;
       sources?: number;
       recommendations?: string[];
+      recommendationsLoading?: boolean;
       datasetProposal?: { id: string; title: string }[];
       datasetProposalSubmitting?: boolean;
       datasetProposalResolved?: boolean;
@@ -136,6 +139,7 @@ vi.mock("@ui/chat/ChatMessages", () => ({
             <span key={r}>Suggestion: {r}</span>
           ))}
           {m.recommendations ? <span>Suggestions settled</span> : null}
+          {m.recommendationsLoading ? <span>Suggestions loading</span> : null}
           {m.datasetProposal?.map((d) => (
             <span key={d.id}>Proposed: {d.title}</span>
           ))}
@@ -827,8 +831,37 @@ describe("Chat – working status", () => {
 });
 
 describe("Chat – follow-up suggestions", () => {
+  const storedConversation = [
+    {
+      id: "m-1",
+      kind: 0,
+      data: { payload: { query: "average rainfall in Basel" } },
+      createdAt: "2026-11-20T10:00:00Z",
+    },
+    {
+      id: "m-2",
+      kind: 1,
+      data: { payload: [{ dataset: { id: "ds-1", name: "Basel weather" } }] },
+      createdAt: "2026-11-20T10:00:01Z",
+    },
+  ] as unknown as React.ComponentProps<typeof Chat>["initialMessages"];
+
+  const inDataAnswer = {
+    result: {
+      question: "and in Zurich?",
+      status: 0,
+      entries: [{ result: { table: { columns: [], rows: [] } } }],
+    },
+  };
+
+  const settle = () =>
+    act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
   beforeEach(() => {
     vi.clearAllMocks();
+    flags.on = new Set(["questionRecommendation"]);
     window.matchMedia = vi.fn().mockReturnValue({
       matches: false,
       addEventListener: vi.fn(),
@@ -836,20 +869,356 @@ describe("Chat – follow-up suggestions", () => {
     });
     api.persistConversation.mockResolvedValue({ id: "conv-1" });
     api.searchCrossDataset.mockResolvedValue(crossDatasetResult);
+    api.getRecommendNextQueries = vi
+      .fn()
+      .mockResolvedValue({ result: [{ query: "Rainfall in Zurich" }] });
   });
 
-  const ask = async () => {
-    renderChat();
-    fireEvent.change(screen.getByLabelText("Message"), {
-      target: { value: "average rainfall in Basel" },
+  afterEach(() => {
+    flags.on = new Set();
+    api.hasToken = true;
+  });
+
+  const suggestionCalls = () =>
+    (api.getRecommendNextQueries as ReturnType<typeof vi.fn>).mock.calls;
+
+  const expectNoSuggestions = () => {
+    expect(screen.queryByText(/^Suggestion:/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Suggestions loading")).not.toBeInTheDocument();
+  };
+
+  const openStored = (conversationId: string) =>
+    renderChat({ conversationId, initialMessages: storedConversation });
+
+  it("asks for no suggestions when a stored conversation is opened", async () => {
+    openStored("conv-9");
+    await screen.findByText("Proposed: Basel weather");
+    await settle();
+
+    expect(suggestionCalls()).toHaveLength(0);
+    expectNoSuggestions();
+  });
+
+  const typeAndSend = async (text: string) => {
+    fireEvent.change(await screen.findByLabelText("Message"), {
+      target: { value: text },
     });
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Send" }));
     });
+  };
+
+  const startNewChat = async () => {
+    renderChat();
+    await typeAndSend("average rainfall in Basel");
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/chat/conv-1"));
+    await settle();
+    cleanup();
+  };
+
+  const ask = async () => {
+    await startNewChat();
+    openStored("conv-1");
     await screen.findByText("Suggestions settled", undefined, {
       timeout: 3000,
     });
   };
+
+  it("asks once, on the opened conversation, for the first answer of a new chat", async () => {
+    await ask();
+
+    expect(suggestionCalls()).toEqual([
+      ["average rainfall in Basel", { signal: expect.any(AbortSignal) }],
+    ]);
+  });
+
+  it("asks once, for the first answer of a new chat with datasets", async () => {
+    api.persistConversationDeep = vi.fn().mockResolvedValue({ id: "conv-1" });
+    api.searchInDataExplore.mockResolvedValue(inDataAnswer);
+    renderChat({ selectedDatasets: ["ds-1"] });
+    await typeAndSend("average rainfall in Basel");
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/chat/conv-1"));
+    cleanup();
+    openStored("conv-1");
+    await screen.findByText("Suggestion: Rainfall in Zurich");
+    await settle();
+
+    expect(suggestionCalls()).toHaveLength(1);
+  });
+
+  it("asks for the second answer of a new chat with its own question", async () => {
+    await ask();
+    await typeAndSend("snowfall in Bern");
+    await waitFor(() => expect(suggestionCalls()).toHaveLength(2));
+    await settle();
+
+    expect(suggestionCalls().map(([question]) => question)).toEqual([
+      "average rainfall in Basel",
+      "snowfall in Bern",
+    ]);
+  });
+
+  it("keeps the newer answer's suggestions when the history loads late", async () => {
+    await startNewChat();
+    const releaseSuggestions = holdSuggestions();
+    const view = renderChat({
+      conversationId: "conv-1",
+      initialMessages: undefined,
+    });
+    await typeAndSend("snowfall in Bern");
+    await waitFor(() => expect(suggestionCalls()).toHaveLength(1));
+
+    view.rerender(
+      <Chat
+        selectedDatasets={[]}
+        onSelectedDatasetsChange={vi.fn()}
+        conversationId="conv-1"
+        initialMessages={storedConversation}
+      />,
+    );
+    await screen.findAllByText("average rainfall in Basel");
+    await releaseSuggestions();
+    await settle();
+
+    expect(suggestionCalls().map(([question]) => question)).toEqual([
+      "snowfall in Bern",
+    ]);
+    expect(
+      screen.getByText("Suggestion: Rainfall in Zurich"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Suggestions loading")).not.toBeInTheDocument();
+  });
+
+  it("asks for nothing when another conversation opens before a new chat's history", async () => {
+    await startNewChat();
+    const view = renderChat({
+      conversationId: "conv-1",
+      initialMessages: undefined,
+    });
+    view.rerender(
+      <Chat
+        selectedDatasets={[]}
+        onSelectedDatasetsChange={vi.fn()}
+        conversationId="conv-8"
+        initialMessages={storedConversation}
+      />,
+    );
+    await screen.findByText("Proposed: Basel weather");
+    await settle();
+
+    expect(suggestionCalls()).toHaveLength(0);
+  });
+
+  it("asks for nothing more when a chat started in this session is reopened", async () => {
+    await ask();
+    cleanup();
+    openStored("conv-1");
+    await settle();
+
+    expect(suggestionCalls()).toHaveLength(1);
+    expectNoSuggestions();
+  });
+
+  it("asks for nothing when a new chat was left before its history loaded", async () => {
+    await startNewChat();
+    renderChat({ conversationId: "conv-1", initialMessages: undefined });
+    cleanup();
+    openStored("conv-1");
+    await settle();
+
+    expect(suggestionCalls()).toHaveLength(0);
+    expectNoSuggestions();
+  });
+
+  it("asks for nothing when suggestions are switched on after the first answer", async () => {
+    flags.on = new Set();
+    await startNewChat();
+    openStored("conv-1");
+    await settle();
+    cleanup();
+    flags.on = new Set(["questionRecommendation"]);
+    openStored("conv-1");
+    await settle();
+
+    expect(suggestionCalls()).toHaveLength(0);
+    expectNoSuggestions();
+  });
+
+  const sendFollowUp = async (search = async () => inDataAnswer) => {
+    api.searchInDataExplore.mockImplementation(search);
+    const view = renderChat({
+      conversationId: "conv-9",
+      initialMessages: storedConversation,
+      selectedDatasets: ["ds-1"],
+    });
+    await screen.findByText("Proposed: Basel weather");
+    await typeAndSend("and in Zurich?");
+    await waitFor(() => expect(screen.queryByText(/^Working:/)).toBeNull());
+    return view;
+  };
+
+  it("asks only for the new answer after a follow-up in a stored conversation", async () => {
+    await sendFollowUp();
+    await screen.findByText("Suggestion: Rainfall in Zurich");
+    await settle();
+
+    expect(suggestionCalls()).toEqual([
+      ["and in Zurich?", { signal: expect.any(AbortSignal) }],
+    ]);
+  });
+
+  it("asks once for the new proposal after a follow-up without datasets", async () => {
+    openStored("conv-9");
+    await screen.findByText("Proposed: Basel weather");
+    await typeAndSend("snowfall in Bern");
+    await screen.findByText("Suggestion: Rainfall in Zurich");
+    await settle();
+
+    expect(suggestionCalls()).toEqual([
+      ["snowfall in Bern", { signal: expect.any(AbortSignal) }],
+    ]);
+  });
+
+  it("asks once, with the original question, after a proposal is confirmed", async () => {
+    api.searchInDataExplore.mockResolvedValue(inDataAnswer);
+    renderChat({
+      conversationId: "conv-9",
+      initialMessages: storedConversation,
+      selectedDatasets: ["ds-1"],
+    });
+    await act(async () => {
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Use these datasets" }),
+      );
+    });
+    await screen.findByText("Suggestion: Rainfall in Zurich");
+    await settle();
+
+    expect(suggestionCalls()).toEqual([
+      ["average rainfall in Basel", { signal: expect.any(AbortSignal) }],
+    ]);
+  });
+
+  it("shows at most three suggestions", async () => {
+    api.getRecommendNextQueries = vi.fn().mockResolvedValue({
+      result: ["one", "two", "three", "four"].map((query) => ({ query })),
+    });
+
+    await sendFollowUp();
+    await screen.findByText("Suggestion: three");
+
+    expect(screen.getAllByText(/^Suggestion:/)).toHaveLength(3);
+  });
+
+  const holdSuggestions = () => {
+    let release!: (value: unknown) => void;
+    api.getRecommendNextQueries = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    return () =>
+      act(async () => release({ result: [{ query: "Rainfall in Zurich" }] }));
+  };
+
+  it("shows a placeholder until the suggestions arrive", async () => {
+    const releaseSuggestions = holdSuggestions();
+    await sendFollowUp();
+
+    expect(await screen.findByText("Suggestions loading")).toBeInTheDocument();
+    await releaseSuggestions();
+
+    expect(screen.queryByText("Suggestions loading")).not.toBeInTheDocument();
+    expect(
+      screen.getByText("Suggestion: Rainfall in Zurich"),
+    ).toBeInTheDocument();
+  });
+
+  it("clears the older answer's placeholder when a newer answer arrives", async () => {
+    holdSuggestions();
+    await sendFollowUp();
+    await screen.findByText("Suggestions loading");
+    await typeAndSend("and in Geneva?");
+    await waitFor(() => expect(suggestionCalls()).toHaveLength(2));
+
+    expect(screen.getAllByText("Suggestions loading")).toHaveLength(1);
+  });
+
+  it("drops suggestions that arrive after another conversation is opened", async () => {
+    const releaseSuggestions = holdSuggestions();
+    const view = await sendFollowUp();
+    await waitFor(() => expect(suggestionCalls()).toHaveLength(1));
+    const { signal } = suggestionCalls()[0][1] as { signal: AbortSignal };
+
+    view.rerender(
+      <Chat
+        selectedDatasets={["ds-1"]}
+        onSelectedDatasetsChange={vi.fn()}
+        conversationId="conv-8"
+        initialMessages={storedConversation?.map((message) => ({
+          ...message,
+          id: `other-${message.id}`,
+        }))}
+      />,
+    );
+    await releaseSuggestions();
+    await settle();
+
+    expect(signal.aborted).toBe(true);
+    expect(suggestionCalls()).toHaveLength(1);
+    expect(screen.queryByText(/^Suggestion:/)).not.toBeInTheDocument();
+  });
+
+  it("asks for nothing when another conversation opens over a stored one", async () => {
+    const view = openStored("conv-9");
+    await screen.findByText("Proposed: Basel weather");
+
+    view.rerender(
+      <Chat
+        selectedDatasets={[]}
+        onSelectedDatasetsChange={vi.fn()}
+        conversationId="conv-8"
+        initialMessages={undefined}
+      />,
+    );
+    await settle();
+
+    expect(suggestionCalls()).toHaveLength(0);
+  });
+
+  it("cancels the request when the user leaves Chat", async () => {
+    holdSuggestions();
+    const view = await sendFollowUp();
+    await waitFor(() => expect(suggestionCalls()).toHaveLength(1));
+    const { signal } = suggestionCalls()[0][1] as { signal: AbortSignal };
+
+    view.unmount();
+
+    expect(signal.aborted).toBe(true);
+  });
+
+  it("asks for nothing when question suggestions are switched off", async () => {
+    flags.on = new Set();
+
+    await sendFollowUp();
+    await settle();
+
+    expect(suggestionCalls()).toHaveLength(0);
+    expectNoSuggestions();
+  });
+
+  it("asks for nothing and shows no placeholder without a session token", async () => {
+    const searchAfterSignOut = async () => {
+      api.hasToken = false;
+      return inDataAnswer;
+    };
+    await sendFollowUp(searchAfterSignOut);
+    await settle();
+
+    expect(suggestionCalls()).toHaveLength(0);
+    expectNoSuggestions();
+  });
 
   it("shows the suggestions the Gateway returns", async () => {
     api.getRecommendNextQueries = vi
@@ -871,6 +1240,8 @@ describe("Chat – follow-up suggestions", () => {
     await ask();
 
     expect(screen.queryByText(/^Suggestion:/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Suggestions loading")).not.toBeInTheDocument();
+    expect(screen.getByText("Proposed: Basel weather")).toBeInTheDocument();
   });
 
   it("shows no made-up suggestions when the Gateway returns none", async () => {
@@ -879,6 +1250,7 @@ describe("Chat – follow-up suggestions", () => {
     await ask();
 
     expect(screen.queryByText(/^Suggestion:/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Suggestions loading")).not.toBeInTheDocument();
   });
 });
 
