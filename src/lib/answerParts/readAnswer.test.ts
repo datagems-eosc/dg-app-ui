@@ -46,6 +46,59 @@ describe("readAnswer: one table", () => {
   });
 });
 
+describe("readAnswer: entries as the Gateway returned them in December 2026", () => {
+  const sql = { reasoning: "validator", query: SQL };
+
+  it("reads a table whose cell has no value", () => {
+    const table = {
+      columns: [{ columnNumber: 0, name: "avg_tmean_celsius" }],
+      rows: [{ rowNumber: 0, cells: [{ column: "avg_tmean_celsius" }] }],
+    };
+
+    expect(
+      read([
+        {
+          status: 0,
+          statusName: "Success",
+          process: { kind: 1, kindName: "Sql", sql },
+          result: { kind: 1, kindName: "Table", table },
+        },
+      ]),
+    ).toMatchObject({
+      parts: [{ type: "table", table, sqlQuery: SQL }],
+      hasMissingPart: false,
+    });
+  });
+
+  it("reads a query that found nothing, with its SQL kept in the entry", () => {
+    expect(
+      read([
+        {
+          status: 0,
+          statusName: "Success",
+          process: { kind: 1, kindName: "Sql", sql },
+          result: { kind: 0, kindName: "None" },
+        },
+      ]),
+    ).toMatchObject({ parts: [{ type: "noRows" }], hasMissingPart: false });
+  });
+
+  it("reads a failure without SQL or a message", () => {
+    expect(
+      read(
+        [
+          {
+            status: 1,
+            process: { kind: 0, kindName: "None" },
+            result: { kind: 0, kindName: "None" },
+          },
+        ],
+        1,
+      ),
+    ).toMatchObject({ parts: [], hasMissingPart: true });
+  });
+});
+
 const TEXT = "### Summer 2024\n\nThe warmest month was **July**.";
 
 const markdownEntry = (extra: Record<string, unknown> = {}) => ({

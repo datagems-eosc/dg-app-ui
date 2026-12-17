@@ -97,13 +97,14 @@ describe("AnswerParts", () => {
     ).toBe(true);
   });
 
-  it("shows no map or panel for coordinates and a table written in the text", () => {
+  it("draws a table written in the text in the data panel, without SQL or a map", () => {
     render(
       <AnswerParts
         parts={[
           {
             type: "markdown",
-            markdown: "At 38.0, 23.7:\n\n| City |\n| --- |\n| Athens |",
+            markdown:
+              "At 38.0, 23.7:\n\n| City | Rain (mm) |\n| --- | --- |\n| Athens | 12 |",
           },
         ]}
       />,
@@ -111,7 +112,34 @@ describe("AnswerParts", () => {
 
     expect(screen.getByText("At 38.0, 23.7:")).toBeVisible();
     expect(screen.queryByText("Query location")).toBeNull();
-    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+      "Table",
+    ]);
+    expect(
+      screen.getByRole("columnheader", { name: "Rain (mm)" }),
+    ).toBeVisible();
+  });
+
+  it("puts every entry in its own border", () => {
+    render(
+      <AnswerParts
+        parts={[
+          { type: "markdown", markdown: "Dry summer" },
+          { type: "noRows" },
+          { type: "unsupported" },
+        ]}
+        hasMissingPart
+      />,
+    );
+
+    const borders = [
+      "Dry summer",
+      "No rows returned.",
+      "This part of the answer can't be shown yet.",
+      MISSING_PART,
+    ].map((text) => screen.getByText(text).closest(".rounded-xl.border"));
+    expect(borders).not.toContain(null);
+    expect(new Set(borders).size).toBe(4);
   });
 
   it("says that a query found no rows", () => {

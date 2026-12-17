@@ -58,3 +58,6 @@ function readGeneratedText(parent: MarkdownNode): void {
 }
 
 export const remarkGeneratedText = () => readGeneratedText;
+
+export const imageText = (alt: unknown): string =>
+  (typeof alt === "string" && alt.trim()) || "Image";

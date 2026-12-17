@@ -21,7 +21,7 @@ export interface TableData {
   columns: Array<{ columnNumber: number; name: string }>;
   rows: Array<{
     rowNumber: number;
-    cells: Array<{ column: string; value: string | number }>;
+    cells: Array<{ column: string; value?: string | number }>;
   }>;
 }
 

@@ -54,6 +54,7 @@ export interface AnswerData {
 export interface InterpretOptions {
   /** Read numbers written as text, as in a CSV preview. */
   numericStrings?: boolean;
+  namesAsLabels?: boolean;
 }
 
 const MIN_CHART_POINTS = 2;
@@ -118,7 +119,7 @@ function findTimeColumn(names: string[], rows: AnswerRow[]): string | null {
 
 export function interpretAnswerData(
   tableData: TableData | undefined,
-  { numericStrings = false }: InterpretOptions = {},
+  { numericStrings = false, namesAsLabels = false }: InterpretOptions = {},
 ): AnswerData | null {
   if (
     !tableData ||
@@ -158,7 +159,7 @@ export function interpretAnswerData(
       present.every((v) => numberOf(v, numericStrings) !== null);
     return {
       name,
-      label: columnLabel(name),
+      label: namesAsLabels ? name : columnLabel(name),
       kind: name === timeColumn ? "time" : numeric ? "number" : "text",
       unit: temperatureUnit(name),
     };

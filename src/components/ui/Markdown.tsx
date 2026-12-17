@@ -4,7 +4,7 @@ import type React from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import rehypeSanitize from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
-import { remarkGeneratedText } from "@/lib/generatedMarkdown";
+import { imageText, remarkGeneratedText } from "@/lib/generatedMarkdown";
 import { cn } from "@/lib/utils";
 
 export type MarkdownVariant = "full" | "compact";
@@ -14,6 +14,7 @@ interface MarkdownProps {
   className?: string;
   variant?: MarkdownVariant;
   generated?: boolean;
+  components?: Pick<Components, "table">;
 }
 
 type NodeProps = { children?: React.ReactNode };
@@ -158,7 +159,7 @@ const compactComponents: Components = {
 };
 
 const generatedComponents: Components = {
-  img: ({ alt }: { alt?: string }) => <>{alt?.trim() || "Image"}</>,
+  img: ({ alt }: { alt?: string }) => <>{imageText(alt)}</>,
 };
 
 export default function Markdown({
@@ -166,6 +167,7 @@ export default function Markdown({
   className,
   variant = "full",
   generated = false,
+  components: replacements,
 }: MarkdownProps) {
   const source = typeof content === "string" ? content : "";
 
@@ -173,7 +175,11 @@ export default function Markdown({
     return null;
   }
 
-  const components = variant === "compact" ? compactComponents : fullComponents;
+  const components = {
+    ...(variant === "compact" ? compactComponents : fullComponents),
+    ...(generated && generatedComponents),
+    ...replacements,
+  };
 
   return (
     <div className={className}>
@@ -182,9 +188,7 @@ export default function Markdown({
           generated ? [remarkGfm, remarkGeneratedText] : [remarkGfm]
         }
         rehypePlugins={[rehypeSanitize]}
-        components={
-          generated ? { ...components, ...generatedComponents } : components
-        }
+        components={components}
       >
         {source}
       </ReactMarkdown>
