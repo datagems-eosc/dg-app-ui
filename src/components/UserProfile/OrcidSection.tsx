@@ -1,6 +1,8 @@
 import { Button } from "@ui/Button";
+import { ErrorMessage } from "@ui/ErrorMessage";
 import { Input } from "@ui/Input";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ownCopy, type ShownError } from "@/lib/gatewayError";
 import {
   orcidId,
   type ProfileApi,
@@ -34,13 +36,13 @@ export function OrcidSection({
   }, [step]);
   const removing = step === "remove";
   function move(next: typeof step) {
-    setError("");
+    setError(undefined);
     setStep(next);
   }
   async function confirm() {
     if (saving || !record) return;
     setSaving(true);
-    setError("");
+    setError(undefined);
     try {
       if (step === "preview") {
         await api.link(record.id);
@@ -54,11 +56,14 @@ export function OrcidSection({
       }
     } catch (reason) {
       setError(
-        reason instanceof ProfileError
-          ? reason.message
-          : step === "preview"
-            ? "Couldn’t link this record. Try again."
-            : "Couldn’t unlink this record. Try again.",
+        ownCopy(
+          reason,
+          reason instanceof ProfileError
+            ? reason.message
+            : step === "preview"
+              ? "Couldn’t link this record."
+              : "Couldn’t unlink this record.",
+        ),
       );
     } finally {
       setSaving(false);
@@ -66,24 +71,24 @@ export function OrcidSection({
   }
   const [value, setValue] = useState("");
   const [record, setRecord] = useState(initial);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<ShownError>();
   const [pending, setPending] = useState(false);
   const lookup = useRef<AbortController | null>(null);
   useEffect(() => () => lookup.current?.abort(), []);
   function edit(text: string) {
     lookup.current?.abort();
     setPending(false);
-    setError("");
+    setError(undefined);
     setValue(text);
   }
   async function preview() {
     if (pending) return;
     const id = orcidId(value);
-    if (!id) return setError("Enter a valid ORCID iD or link.");
+    if (!id) return setError({ text: "Enter a valid ORCID iD or link." });
     const controller = new AbortController();
     lookup.current = controller;
     setPending(true);
-    setError("");
+    setError(undefined);
     try {
       const result = await api.preview(id, controller.signal);
       if (!controller.signal.aborted) {
@@ -93,9 +98,12 @@ export function OrcidSection({
     } catch (reason) {
       if (!controller.signal.aborted)
         setError(
-          reason instanceof ProfileError
-            ? reason.message
-            : "Couldn’t load the record. Try again.",
+          ownCopy(
+            reason,
+            reason instanceof ProfileError
+              ? reason.message
+              : "Couldn’t load the record.",
+          ),
         );
     } finally {
       if (!controller.signal.aborted) setPending(false);
@@ -237,7 +245,7 @@ export function OrcidSection({
           </div>
           {error && (
             <p role="alert" className="mt-2 text-red-550">
-              {error}
+              <ErrorMessage error={error} />
             </p>
           )}
         </div>

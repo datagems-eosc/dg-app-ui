@@ -1,12 +1,13 @@
 import { Button } from "@ui/Button";
-import { useEffect, useState } from "react";
-import { GatewayError } from "@/lib/gatewayError";
+import { ErrorMessage } from "@ui/ErrorMessage";
+import { useEffect, useRef, useState } from "react";
+import { GatewayError, ownCopy } from "@/lib/gatewayError";
 import type { ProfileApi } from "@/lib/userProfile";
 import { InterestList } from "./InterestList";
 import { OrcidSection } from "./OrcidSection";
 import { ProfileForm } from "./ProfileForm";
 
-export function useProfileRead<T>(load: (signal: AbortSignal) => Promise<T>) {
+function useProfileRead<T>(load: (signal: AbortSignal) => Promise<T>) {
   const [state, set] = useState<{ data?: T; error?: unknown }>({});
   const [attempt, retry] = useState(0);
   useEffect(() => {
@@ -39,24 +40,32 @@ export function ResearchProfile({
 }) {
   const { data, error, reload } = useProfileRead(api.read);
   const interests = useProfileRead(api.interests);
+  const activeProfile = useRef<HTMLDivElement>(null);
   return (
-    <div className="mt-6 space-y-6 text-sm text-gray-750">
+    <div ref={activeProfile} className="mt-6 space-y-6 text-sm text-gray-750">
       <section aria-label="Profile">
         <h2 className="border-b border-slate-200 pb-4 text-base font-semibold">
           Profile
         </h2>
         {data ? (
           <ProfileForm
-            onSaved={() => notify("Profile saved")}
+            onSaved={() => {
+              if (activeProfile.current) notify("Profile saved");
+            }}
             initial={data}
             api={api}
           />
         ) : error ? (
           <div className="flex items-center justify-between gap-3 py-4">
             <span role="alert">
-              {error instanceof GatewayError && error.details.status === 403
-                ? "You don’t have access to this profile."
-                : "Couldn’t load your profile."}
+              <ErrorMessage
+                error={ownCopy(
+                  error,
+                  error instanceof GatewayError && error.details.status === 403
+                    ? "You don’t have access to this profile."
+                    : "Couldn’t load your profile.",
+                )}
+              />
             </span>
             <Button variant="outline" onClick={reload}>
               Try again
@@ -73,6 +82,7 @@ export function ResearchProfile({
           api={api}
           initial={data.orcid}
           onChange={(linked) => {
+            if (!activeProfile.current) return;
             notify(linked ? "ORCID record linked" : "ORCID record unlinked");
             interests.reload();
           }}

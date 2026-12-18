@@ -29,7 +29,7 @@ Every screen follows this order. A missing or unknown `visibility` counts as `sy
 
 In the example above the user sees "The question cannot be answered from this dataset."
 
-Some screens show their own copy in place of rule 3, and still show a message from rules 1 and 2 when there is one: Smart search and "Load more" on the Datasets page, the use-case collection pages, chat history (loading, searching and loading more chats), the collection picker of "Add to Collection", the group permissions of the earlier permissions window, the dataset page ("We couldn't load this dataset."), file preview and download on the dataset page, the SQL run panel in expert mode and Recommended datasets. The dataset page's "not found" and "no access" states, permission management and Home intent routing always keep their own copy.
+Some screens show their own copy in place of rule 3, and still show a message from rules 1 and 2 when there is one: Smart search and "Load more" on the Datasets page, the use-case collection pages, chat history (loading, searching and loading more chats), the collection picker of "Add to Collection", the group permissions of the earlier permissions window, the dataset page ("We couldn't load this dataset."), file preview and download on the dataset page, the SQL run panel in expert mode, Personal Settings and Recommended datasets. The dataset page's "not found" and "no access" states, permission management and Home intent routing always keep their own copy.
 
 ## Error details
 

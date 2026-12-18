@@ -1,8 +1,10 @@
 import { Button } from "@ui/Button";
 import { Chip } from "@ui/Chip";
+import { ErrorMessage } from "@ui/ErrorMessage";
 import { ChipListToggle } from "@ui/FoldedChipList";
 import { WorkingStatus } from "@ui/WorkingStatus";
 import { useState } from "react";
+import { ownCopy } from "@/lib/gatewayError";
 import type { Interests } from "@/lib/userProfile";
 
 import styles from "./InterestList.module.css";
@@ -86,7 +88,9 @@ export function InterestList({
       </h2>
       {error || data?.status === "error" ? (
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p role="alert">{messages.error}</p>
+          <p role="alert">
+            <ErrorMessage error={ownCopy(error, messages.error)} />
+          </p>
           <Button variant="outline" onClick={reload}>
             Try again
           </Button>

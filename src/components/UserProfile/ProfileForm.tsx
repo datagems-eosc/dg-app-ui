@@ -1,6 +1,8 @@
 import { Button } from "@ui/Button";
+import { ErrorMessage } from "@ui/ErrorMessage";
 import { Input } from "@ui/Input";
 import { useState } from "react";
+import { ownCopy, type ShownError } from "@/lib/gatewayError";
 import type { Details, ProfileApi } from "@/lib/userProfile";
 
 function fields(details: Details) {
@@ -22,13 +24,13 @@ export function ProfileForm({
   const [saved, setSaved] = useState(() => fields(initial));
   const [draft, setDraft] = useState(saved);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<ShownError>();
   const dirty =
     draft.affiliation !== saved.affiliation ||
     draft.city !== saved.city ||
     draft.country !== saved.country;
   function edit(next: typeof draft) {
-    setError("");
+    setError(undefined);
     setDraft(next);
   }
   async function save() {
@@ -37,11 +39,11 @@ export function ProfileForm({
     const country = draft.country.trim();
     const affiliation = draft.affiliation.trim();
     if (!affiliation || affiliation === "unknown")
-      return setError("Enter your affiliation.");
+      return setError({ text: "Enter your affiliation." });
     if (Boolean(city) !== Boolean(country))
-      return setError("Enter both city and country.");
+      return setError({ text: "Enter both city and country." });
     setBusy(true);
-    setError("");
+    setError(undefined);
     try {
       const result = await api.save({
         affiliation,
@@ -53,16 +55,16 @@ export function ProfileForm({
         next.city !== city ||
         next.country !== country
       ) {
-        setError(
-          "Your changes weren’t confirmed. Check your details and try again.",
-        );
+        setError({
+          text: "Your changes weren’t confirmed. Check your details and try again.",
+        });
         return;
       }
       setSaved(next);
       setDraft(next);
       onSaved();
-    } catch {
-      setError("Couldn’t save your profile. Try again.");
+    } catch (reason) {
+      setError(ownCopy(reason, "Couldn’t save your profile."));
     } finally {
       setBusy(false);
     }
@@ -113,7 +115,7 @@ export function ProfileForm({
       </div>
       {error && (
         <p role="alert" className="mt-3 text-right text-red-550">
-          {error}
+          <ErrorMessage error={error} />
         </p>
       )}
       <div

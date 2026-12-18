@@ -1,11 +1,11 @@
-import { gatewayErrorFromResponse } from "./gatewayError";
+import { gatewayErrorFromResponse, reportGatewayError } from "./gatewayError";
 
 export type Details = {
   affiliation: string;
   location?: { city: string; country: string } | null;
 };
 export type Profile = Details & { orcid?: { id: string } };
-export type Summary = { id: string; name?: string };
+export type Summary = { id: string; name?: string | null };
 export type Interests = {
   status:
     | "ok"
@@ -20,6 +20,17 @@ type Request = (endpoint: string, init: RequestInit) => Promise<Response>;
 export type ProfileApi = ReturnType<typeof createProfileApi>;
 export class ProfileError extends Error {}
 
+function isSummary(value: unknown): value is Summary {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "id" in value &&
+    typeof value.id === "string" &&
+    value.id.trim().length > 0 &&
+    (!("name" in value) || value.name == null || typeof value.name === "string")
+  );
+}
+
 export function createProfileApi(request: Request) {
   async function call(path: string, fields: string[], init: RequestInit = {}) {
     const query = fields.length
@@ -32,12 +43,18 @@ export function createProfileApi(request: Request) {
     });
     if (!response.ok) {
       const body = await response.json().catch(() => null);
-      const code = body?.causes?.[0]?.code;
+      const failure = reportGatewayError(
+        "userProfile",
+        gatewayErrorFromResponse(response.status, body),
+      );
+      const code = Array.isArray(body?.causes)
+        ? body.causes.at(-1)?.code
+        : undefined;
       if (response.status === 424 && code === "ORCID_NOT_FOUND")
         throw new ProfileError("No record found for this ORCID iD.");
       if (response.status === 424 && code === "ORCID_INVALID_ID")
         throw new ProfileError("Enter a valid ORCID iD or link.");
-      throw gatewayErrorFromResponse(response.status, body);
+      throw failure;
     }
     return response;
   }
@@ -49,7 +66,13 @@ export function createProfileApi(request: Request) {
         init,
       )
     ).json();
-    if (typeof data?.affiliation !== "string")
+    if (
+      typeof data?.affiliation !== "string" ||
+      (data.location != null &&
+        (typeof data.location.city !== "string" ||
+          typeof data.location.country !== "string")) ||
+      (data.orcid != null && !isSummary(data.orcid))
+    )
       throw new ProfileError("Profile unavailable.");
     return data;
   }
@@ -60,7 +83,7 @@ export function createProfileApi(request: Request) {
           signal,
         })
       ).json();
-      if (result?.id !== id)
+      if (!isSummary(result) || result.id !== id)
         throw new ProfileError("The record doesn’t match this iD.");
       return result;
     },

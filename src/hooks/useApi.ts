@@ -400,6 +400,7 @@ export function useApi() {
           init.method === "GET"
             ? { expectedPrincipalId: principalId, signOutOnFailure: false }
             : { retryOn401: false },
+          (_, failure) => reportGatewayError("userProfile", failure),
         );
       }),
     [makeRequest, principalId, authAvailability],

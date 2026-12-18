@@ -65,3 +65,34 @@ it.each([
   const api = createProfileApi(async () => Response.json(body));
   expect(await api.interests()).toEqual({ status: "error" });
 });
+
+it("recognizes the original ORCID failure behind an intermediate service", async () => {
+  const api = createProfileApi(async () =>
+    Response.json(
+      {
+        message: "Platform service failed.",
+        visibility: "user",
+        causes: [
+          { code: 104, visibility: "system" },
+          { code: "ORCID_NOT_FOUND", visibility: "system", message: "private" },
+        ],
+      },
+      { status: 424 },
+    ),
+  );
+  await expect(api.preview("0000-0002-1825-0097")).rejects.toThrow(
+    "No record found for this ORCID iD.",
+  );
+});
+
+it.each([
+  { affiliation: "A", location: { city: {}, country: "PL" } },
+  { affiliation: "A", orcid: {} },
+  { affiliation: "A", orcid: { id: "0000-0002-1825-0097", name: {} } },
+])(
+  "rejects malformed personal details before they reach the form",
+  async (body) => {
+    const api = createProfileApi(async () => Response.json(body));
+    await expect(api.read()).rejects.toThrow("Profile unavailable.");
+  },
+);

@@ -67,7 +67,7 @@ it("validates the location pair, retains failed edits and cancels back to the la
   expect(writes).toHaveLength(0);
   change("Country", "France");
   click("Save");
-  await screen.findByText("Couldn’t save your profile. Try again.");
+  await screen.findByText("Couldn’t save your profile.");
   expect(screen.getByDisplayValue("Paris")).toBeVisible();
   click("Save");
   await waitFor(() => expect(notify).toHaveBeenCalledWith("Profile saved"));
@@ -218,4 +218,104 @@ it.each([
   expect(
     screen.getByRole("region", { name: "Your interests" }),
   ).toHaveTextContent(message);
+});
+
+it("shows the safe Gateway reason and reference without losing the draft", async () => {
+  const send = async (url: string, init: RequestInit) =>
+    init.method === "POST"
+      ? Response.json(
+          {
+            message: "Internal service detail",
+            visibility: "system",
+            causes: [
+              {
+                statusCode: 400,
+                message: "Affiliation is too long.",
+                visibility: "user",
+                correlationId: "ref-profile",
+              },
+            ],
+          },
+          { status: 424 },
+        )
+      : Response.json(
+          url.includes("keywords") ? { status: "pending" } : profile,
+        );
+  render(<ResearchProfile notify={notify} api={createProfileApi(send)} />);
+  await screen.findByDisplayValue("Gdańsk");
+  change("Affiliation", "Oxford");
+  click("Save");
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Affiliation is too long.",
+  );
+  click("Show error details");
+  expect(screen.getByRole("dialog")).toHaveTextContent("ref-profile");
+  expect(document.body).not.toHaveTextContent("Internal service detail");
+  expect(screen.getByDisplayValue("Oxford")).toBeInTheDocument();
+  expect(notify).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["Profile", "me?", "Profile could not be loaded."],
+  ["Your interests", "keywords?", "Keywords are unavailable."],
+  ["ORCID", "summary?", "This record is private."],
+])(
+  "uses the Gateway message for %s and hides technical details",
+  async (name, path, message) => {
+    const api = createProfileApi(async (url) =>
+      url.includes(path)
+        ? Response.json(
+            {
+              message,
+              visibility: "user",
+              causes: [{ message: "hidden", visibility: "system" }],
+            },
+            { status: 424 },
+          )
+        : Response.json(
+            url.includes("keywords") ? { status: "pending" } : profile,
+          ),
+    );
+    render(<ResearchProfile api={api} notify={notify} />);
+    if (name === "ORCID") {
+      await screen.findByDisplayValue("Gdańsk");
+      change("iD or link", id);
+      click("Continue");
+    }
+    const section = within(screen.getByRole("region", { name }));
+    expect(await section.findByRole("alert")).toHaveTextContent(message);
+    expect(document.body).not.toHaveTextContent("hidden");
+  },
+);
+
+it("does not announce a previous account's save after switching users", async () => {
+  let finish!: (response: Response) => void;
+  const saving = new Promise<Response>((resolve) => {
+    finish = resolve;
+  });
+  const first = createProfileApi(async (url, init) =>
+    init.method === "POST"
+      ? saving
+      : Response.json(
+          url.includes("keywords") ? { status: "pending" } : profile,
+        ),
+  );
+  const second = createProfileApi(async (url) =>
+    Response.json(
+      url.includes("keywords")
+        ? { status: "pending" }
+        : { affiliation: "Paris" },
+    ),
+  );
+  const { rerender } = render(
+    <ResearchProfile key="first" api={first} notify={notify} />,
+  );
+  await screen.findByDisplayValue("Gdańsk");
+  change("Affiliation", "Oxford");
+  click("Save");
+  await screen.findByText("Saving…");
+  rerender(<ResearchProfile key="second" api={second} notify={notify} />);
+  finish(Response.json({ affiliation: "Oxford" }));
+  await screen.findByDisplayValue("Paris");
+  expect(notify).not.toHaveBeenCalled();
 });
