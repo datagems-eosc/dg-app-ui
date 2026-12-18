@@ -251,18 +251,15 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
           focus or is read out. */}
       <aside
         inert={!isSidebarOpen}
-        className={`fixed top-0 left-0 z-50 bg-white border-r border-gray-200 h-screen flex flex-col transition-all duration-300 ease-in-out ${
-          isSidebarOpen
-            ? isMobile
-              ? "w-full translate-x-0"
-              : "w-80 translate-x-0"
-            : "w-0 -translate-x-full"
-        } ${isMobile && isSidebarOpen ? "shadow-lg" : ""} overflow-x-hidden`}
+        className={`fixed top-0 left-0 z-50 bg-white border-r border-gray-200 h-screen flex flex-col transition-transform duration-300 ease-in-out motion-reduce:transition-none ${
+          isMobile ? "w-full" : "w-80"
+        } ${isSidebarOpen ? "translate-x-0" : "-translate-x-full"} ${
+          isMobile && isSidebarOpen ? "shadow-lg" : ""
+        } overflow-x-hidden`}
       >
         {/* Sidebar Header */}
         <SidebarHeader
           isMobile={isMobile}
-          isSidebarOpen={isSidebarOpen}
           session={session as any}
           onToggleSidebar={toggleSidebar}
           onLogout={handleLogout}
@@ -286,7 +283,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
 
       {/* Main content area */}
       <div
-        className={`flex-1 min-w-0 transition-all duration-300 ${
+        className={`flex-1 min-w-0 transition-[margin-left] duration-300 ease-in-out motion-reduce:transition-none ${
           isSidebarOpen && !isMobile ? "ml-80" : "ml-0"
         }`}
       >
