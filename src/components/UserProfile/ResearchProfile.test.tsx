@@ -73,6 +73,7 @@ it("validates the location pair, retains failed edits and cancels back to the la
   await waitFor(() => expect(notify).toHaveBeenCalledWith("Profile saved"));
   expect(writes[1]).toEqual({
     ...profile,
+    dateOfBirth: null,
     location: { city: "Paris", country: "France" },
   });
   change("Affiliation", "Oxford");
@@ -82,6 +83,41 @@ it("validates the location pair, retains failed edits and cancels back to the la
 });
 const id = "0000-0002-1825-0097";
 const summary = { id, name: "Josiah Carberry" };
+it("preserves the current date of birth without editing it or writing the linked ORCID", async () => {
+  const dateOfBirth = "1991-04-15T00:00:00+02:00";
+  const writes: unknown[] = [];
+  let current = {
+    ...profile,
+    orcid: { id },
+    dateOfBirth: null as string | null,
+  };
+  const api = createProfileApi(async (url, init) => {
+    if (url.includes("keywords")) return Response.json({ status: "pending" });
+    if (init.method !== "GET") {
+      const body = JSON.parse(String(init.body));
+      writes.push(body);
+      current = { ...current, ...body, dateOfBirth: body.dateOfBirth ?? null };
+    }
+    const fields = new URL(url, "https://example.org").searchParams.getAll("f");
+    return Response.json({
+      ...current,
+      dateOfBirth: fields.includes("dateOfBirth")
+        ? current.dateOfBirth
+        : undefined,
+    });
+  });
+  render(<ResearchProfile notify={notify} api={api} />);
+  await screen.findByDisplayValue("Gdańsk");
+  current.dateOfBirth = dateOfBirth;
+  change("Affiliation", "Oxford");
+  click("Save");
+  await waitFor(() => expect(notify).toHaveBeenCalledWith("Profile saved"));
+  expect(writes).toEqual([
+    { affiliation: "Oxford", location: null, dateOfBirth },
+  ]);
+  expect(screen.getByRole("button", { name: "Unlink" })).toBeVisible();
+  expect(document.body).not.toHaveTextContent(dateOfBirth);
+});
 it("checks the checksum locally and discards a late preview after editing a link", async () => {
   let resolve!: (r: Response) => void;
   const delayed = new Promise<Response>((done) => {

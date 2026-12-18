@@ -17,6 +17,7 @@ it("does not replay a profile save as another user after a 401", async () => {
   window.__env = { DATAGEMS_API_BASE_URL: "https://gateway.test" };
   const send = vi
     .fn()
+    .mockResolvedValueOnce(Response.json({ affiliation: "B" }))
     .mockResolvedValueOnce(new Response(null, { status: 401 }))
     .mockResolvedValueOnce(Response.json({ affiliation: "A" }));
   vi.stubGlobal("fetch", send);
@@ -24,7 +25,10 @@ it("does not replay a profile save as another user after a 401", async () => {
   await expect(
     result.current.profileApi.save({ affiliation: "A" }),
   ).rejects.toMatchObject({ details: { status: 401 } });
-  expect(send).toHaveBeenCalledTimes(1);
+  expect(send.mock.calls.map(([, init]) => init.method)).toEqual([
+    "GET",
+    "POST",
+  ]);
 });
 
 it("reports preview network failures without logging the ORCID iD", async () => {

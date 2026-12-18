@@ -1,9 +1,10 @@
 import { expect, it, vi } from "vitest";
 import { createProfileApi } from "./userProfile";
 
-it("limits writes to editable fields and reads back the Gateway profile", async () => {
+it("keeps an absent date empty and excludes account and ORCID fields from profile writes", async () => {
   const request = vi
     .fn()
+    .mockResolvedValueOnce(Response.json({ affiliation: "A" }))
     .mockResolvedValueOnce(Response.json({ affiliation: "A" }))
     .mockResolvedValueOnce(Response.json({ affiliation: "B" }));
   const api = createProfileApi(request);
@@ -13,10 +14,42 @@ it("limits writes to editable fields and reads back the Gateway profile", async 
   expect(request.mock.calls[0][0]).toContain(
     "/user/profile/me?f=affiliation&f=location.city&f=location.country&f=orcid.id",
   );
-  const [path, init] = request.mock.calls[1];
+  const [path, init] = request.mock.calls[2];
   expect(path).toContain("/user/profile/me/persist?");
   expect(init.method).toBe("POST");
-  expect(JSON.parse(init.body)).toEqual({ affiliation: "B" });
+  expect(JSON.parse(init.body)).toEqual({
+    affiliation: "B",
+    dateOfBirth: null,
+  });
+});
+it.each([
+  Response.json({}),
+  Response.json({ affiliation: "A", dateOfBirth: {} }),
+  Response.json({ affiliation: "A", dateOfBirth: "" }),
+  Response.json({ affiliation: "A", dateOfBirth: "invalid" }),
+  new Response(null, { status: 503 }),
+])(
+  "does not write if the current profile cannot be read safely (%#)",
+  async (response) => {
+    const request = vi.fn().mockResolvedValueOnce(response);
+    const api = createProfileApi(request);
+    await expect(
+      api.save({ affiliation: "B", location: null }),
+    ).rejects.toThrow();
+    expect(request).toHaveBeenCalledOnce();
+    expect(request.mock.calls[0][1].method).toBe("GET");
+  },
+);
+it("does not confirm a save if the Gateway drops the existing date of birth", async () => {
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce(
+      Response.json({ affiliation: "A", dateOfBirth: "1990-05-01T00:00:00Z" }),
+    )
+    .mockResolvedValueOnce(Response.json({ affiliation: "B" }));
+  await expect(
+    createProfileApi(request).save({ affiliation: "B", location: null }),
+  ).rejects.toThrow("Couldn’t confirm");
 });
 it("uses separate preview, link, interest and bodyless unlink calls", async () => {
   const id = "0000-0002-1825-0097";

@@ -58,14 +58,19 @@ export function createProfileApi(request: Request) {
     }
     return response;
   }
-  async function profile(path: string, init?: RequestInit): Promise<Profile> {
-    const data = await (
-      await call(
-        path,
-        ["affiliation", "location.city", "location.country", "orcid.id"],
-        init,
-      )
-    ).json();
+  async function profile(
+    path: string,
+    init: RequestInit,
+    expectedDateOfBirth?: string | null,
+  ): Promise<Profile> {
+    const fields = [
+      "affiliation",
+      "location.city",
+      "location.country",
+      "orcid.id",
+    ];
+    if (expectedDateOfBirth !== undefined) fields.push("dateOfBirth");
+    const data = await (await call(path, fields, init)).json();
     if (
       typeof data?.affiliation !== "string" ||
       (data.location != null &&
@@ -74,7 +79,15 @@ export function createProfileApi(request: Request) {
       (data.orcid != null && !isSummary(data.orcid))
     )
       throw new ProfileError("Profile unavailable.");
-    return data;
+    if (
+      expectedDateOfBirth !== undefined &&
+      (data.dateOfBirth ?? null) !== expectedDateOfBirth
+    )
+      throw new ProfileError(
+        "Couldn’t confirm the saved profile. Reload and check your details.",
+      );
+    const { affiliation, location, orcid } = data;
+    return { affiliation, location, orcid };
   }
   return {
     async preview(id: string, signal?: AbortSignal): Promise<Summary> {
@@ -132,11 +145,28 @@ export function createProfileApi(request: Request) {
       return data;
     },
     read: (signal?: AbortSignal) => profile("me", { signal }),
-    save: ({ affiliation, location }: Details) =>
-      profile("me/persist", {
-        method: "POST",
-        body: JSON.stringify({ affiliation, location }),
-      }),
+    async save({ affiliation, location }: Details) {
+      // Gateway clears an omitted date of birth, even though Settings cannot edit it.
+      const current = await (
+        await call("me", ["affiliation", "dateOfBirth"])
+      ).json();
+      const dateOfBirth = current?.dateOfBirth ?? null;
+      if (
+        typeof current?.affiliation !== "string" ||
+        (dateOfBirth !== null &&
+          (typeof dateOfBirth !== "string" ||
+            Number.isNaN(Date.parse(dateOfBirth))))
+      )
+        throw new ProfileError("Profile unavailable.");
+      return profile(
+        "me/persist",
+        {
+          method: "POST",
+          body: JSON.stringify({ affiliation, location, dateOfBirth }),
+        },
+        dateOfBirth,
+      );
+    },
   };
 }
 
