@@ -8,6 +8,7 @@ import { Logo } from "./Logo";
 import { UserProfileDropdown } from "./UserProfileDropdown";
 
 interface MainHeaderProps {
+  toggleRef?: React.Ref<HTMLButtonElement>;
   isMobile: boolean;
   isSidebarOpen: boolean;
   session: any;
@@ -16,6 +17,7 @@ interface MainHeaderProps {
 }
 
 export function MainHeader({
+  toggleRef,
   isMobile,
   isSidebarOpen,
   session,
@@ -25,20 +27,16 @@ export function MainHeader({
   const datasetOnboardingEnabled = useFeatureFlag("datasetOnboarding");
 
   return (
-    <header className="sticky top-0 z-50 bg-white border-b border-gray-200 h-18">
-      <div
-        className={`h-full px-4 md:px-6 flex ${
-          isSidebarOpen ? "justify-end" : "justify-between"
-        } items-center`}
-      >
-        {/* Left side - Logo and toggle when sidebar is closed */}
-        {!isSidebarOpen && (
+    <header className="sticky top-0 z-40 sm:z-50 bg-white border-b border-gray-200 h-18">
+      <div className="h-full px-4 md:px-6 flex gap-3 justify-between items-center">
+        <div className="shrink-0 overflow-clip p-1 -m-1" inert={isSidebarOpen}>
           <div
-            className={`flex items-center gap-4 transition-all duration-300 ${
-              isSidebarOpen ? "opacity-0 pointer-events-none" : "opacity-100"
-            }`}
+            className={`flex w-max items-center gap-4 transition-[margin-left,opacity] duration-300 ease-in-out motion-reduce:transition-none ${
+              isSidebarOpen ? "opacity-0" : "opacity-100"
+            } ${isSidebarOpen && !isMobile ? "-ml-80" : "ml-0"}`}
           >
             <button
+              ref={toggleRef}
               onClick={onToggleSidebar}
               className={`hover:bg-gray-100 transition-colors ${isMobile ? "rounded-lg border border-gray-300 p-1" : "p-2 rounded-md"}`}
               aria-label="Open sidebar"
@@ -54,7 +52,7 @@ export function MainHeader({
             </button>
             <Logo isMobile={isMobile} />
           </div>
-        )}
+        </div>
 
         {/* Right side - Add Dataset button and User info */}
         <div className="flex min-w-0 items-center gap-4">

@@ -59,6 +59,7 @@ import {
   type PowerSearchGateway,
 } from "@/lib/powerSearch/gateway";
 import { readablePrincipalId } from "@/lib/sessionPrincipal";
+import { createProfileApi } from "@/lib/userProfile";
 import {
   type AuthRetryPolicy,
   fetchWithAuth,
@@ -388,6 +389,22 @@ export function useApi() {
     };
   }, [makeRequest, authAvailability, principalId, gatewayOrigin]);
 
+  const profileApi = useMemo(
+    () =>
+      createProfileApi(async (path, init) => {
+        if (!principalId || authAvailability !== "available")
+          throw new Error(ApiErrorMessage.NO_AUTH_TOKEN);
+        return makeRequest(
+          path,
+          init,
+          init.method === "GET"
+            ? { expectedPrincipalId: principalId, signOutOnFailure: false }
+            : { retryOn401: false },
+          (_, failure) => reportGatewayError("userProfile", failure),
+        );
+      }),
+    [makeRequest, principalId, authAvailability],
+  );
   const powerSearchGateway = useMemo<PowerSearchGateway>(
     () =>
       // A run refused with 401 has not started: the Gateway checks and
@@ -1981,6 +1998,7 @@ export function useApi() {
     hasToken,
     token,
     authAvailability,
+    profileApi,
     sessionPrincipalId: authAvailability === "available" ? principalId : null,
     datasetOnboarding,
     datasetPermissions,

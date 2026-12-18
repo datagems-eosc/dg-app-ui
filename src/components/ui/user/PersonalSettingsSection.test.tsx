@@ -11,12 +11,12 @@ describe("PersonalSettingsSection", () => {
   it("renders account management action", () => {
     render(
       <PersonalSettingsSection
-        formData={{ name: "Jane", surname: "Doe" }}
         userData={{ name: "Jane", surname: "Doe", email: "jane@doe.com" }}
       />,
     );
 
-    expect(screen.getByText("Account management")).toBeInTheDocument();
+    expect(screen.getByText("Jane Doe")).toBeVisible();
+    expect(screen.queryByText("Account name")).toBeNull();
     expect(screen.getByText("Open account settings")).toBeInTheDocument();
     expect(screen.queryByText("Delete Account")).toBeNull();
   });
@@ -26,7 +26,6 @@ describe("PersonalSettingsSection", () => {
 
     render(
       <PersonalSettingsSection
-        formData={{ name: "Jane", surname: "Doe" }}
         userData={{ name: "Jane", surname: "Doe", email: "jane@doe.com" }}
       />,
     );
@@ -45,7 +44,6 @@ describe("PersonalSettingsSection", () => {
     delete window.__env?.AAI_ACCOUNT_URL;
     render(
       <PersonalSettingsSection
-        formData={{ name: "Jane", surname: "Doe" }}
         userData={{ name: "Jane", surname: "Doe", email: "jane@doe.com" }}
       />,
     );

@@ -263,6 +263,19 @@ describe("DashboardLayout", () => {
       expect(navigation()).toHaveAttribute("aria-expanded", "false");
     });
 
+    it("keeps the covered header and page out of phone navigation", () => {
+      setWidth(390);
+      const { container } = render(
+        <DashboardLayout>
+          <button type="button">Page action</button>
+        </DashboardLayout>,
+      );
+      fireEvent.click(navigation());
+      expect(tabbableWithin(container).map((item) => item.textContent)).toEqual(
+        ["Skip to main content", "New chat"],
+      );
+    });
+
     it("keeps a collapsed navigation out of the tab order", () => {
       setWidth(1024);
       const { container } = render(<DashboardLayout>page</DashboardLayout>);
