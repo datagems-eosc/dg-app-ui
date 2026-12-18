@@ -4,7 +4,9 @@ import { MessageCircleMore, SearchX } from "lucide-react";
 import type React from "react";
 import { useEffect, useRef, useState } from "react";
 import { useApi } from "@/hooks/useApi";
+import { ownCopy, type ShownError } from "@/lib/gatewayError";
 import { toLikePattern } from "@/lib/likePattern";
+import { ErrorMessage } from "../ErrorMessage";
 import { NoData } from "../NoData";
 import { Search as SearchInput } from "../Search";
 import { ChatItem } from "./ChatItem";
@@ -93,15 +95,15 @@ export function ChatHistoryList({
     [],
   );
   const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ShownError | null>(null);
   const [searchInput, setSearchInput] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [serverLoaded, setServerLoaded] = useState(0);
   const [total, setTotal] = useState(0);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
-  const [loadMoreFailed, setLoadMoreFailed] = useState(false);
+  const [loadMoreFailed, setLoadMoreFailed] = useState<ShownError | null>(null);
   const [like, setLike] = useState<string | null>(null);
-  const [listFailed, setListFailed] = useState(false);
+  const [listFailed, setListFailed] = useState<ShownError | null>(null);
   // Only the latest list request may update the list (search, clear, load more).
   const requestSeq = useRef(0);
   // The applied search, readable synchronously so a clear runs once even when
@@ -170,8 +172,9 @@ export function ChatHistoryList({
         const data = await queryPage(0, null);
         if (seq !== requestSeq.current) return;
         setCurrentConversations(applyPage(data, 0));
-      } catch {
-        if (seq === requestSeq.current) setError("Failed to load chat history");
+      } catch (err) {
+        if (seq === requestSeq.current)
+          setError(ownCopy(err, "Failed to load chat history"));
       } finally {
         if (seq === requestSeq.current) setIsLoading(false);
       }
@@ -184,19 +187,24 @@ export function ChatHistoryList({
     setLike(nameLike);
     setServerLoaded(0);
     setTotal(0);
-    setListFailed(false);
-    setLoadMoreFailed(false);
+    setListFailed(null);
+    setLoadMoreFailed(null);
     setIsLoadingMore(false);
     try {
       const data = await queryPage(0, nameLike);
       if (seq !== requestSeq.current) return;
       setCurrentConversations(applyPage(data, 0));
-    } catch {
+    } catch (err) {
       if (seq !== requestSeq.current) return;
       setCurrentConversations([]);
       setServerLoaded(0);
       setTotal(0);
-      setListFailed(true);
+      setListFailed(
+        ownCopy(
+          err,
+          nameLike ? "Couldn't search chats" : "Couldn't load chats",
+        ),
+      );
     }
   };
 
@@ -218,7 +226,7 @@ export function ChatHistoryList({
   const loadMore = async () => {
     const seq = ++requestSeq.current;
     setIsLoadingMore(true);
-    setLoadMoreFailed(false);
+    setLoadMoreFailed(null);
     try {
       const shown = new Set(currentConversations.map((c) => c.id));
       let deleted = 0;
@@ -233,8 +241,9 @@ export function ChatHistoryList({
         ...prev,
         ...next,
       ]);
-    } catch {
-      if (seq === requestSeq.current) setLoadMoreFailed(true);
+    } catch (err) {
+      if (seq === requestSeq.current)
+        setLoadMoreFailed(ownCopy(err, "Couldn't load more chats."));
     } finally {
       if (seq === requestSeq.current) setIsLoadingMore(false);
     }
@@ -246,7 +255,7 @@ export function ChatHistoryList({
     <div className="flex flex-col items-center gap-1 py-2">
       {loadMoreFailed && (
         <p className="text-descriptions-12-regular text-red-600">
-          Couldn&apos;t load more chats.
+          <ErrorMessage error={loadMoreFailed} />
         </p>
       )}
       <button
@@ -264,7 +273,11 @@ export function ChatHistoryList({
     return <ChatHistorySkeleton />;
   }
   if (error) {
-    return <div className="text-red-600 text-center py-4">{error}</div>;
+    return (
+      <div className="text-red-600 text-center py-4">
+        <ErrorMessage error={error} />
+      </div>
+    );
   }
   const filtered = currentConversations;
   return (
@@ -288,7 +301,7 @@ export function ChatHistoryList({
       {listFailed ? (
         <NoData
           icon={SearchX}
-          title={searchQuery ? "Couldn't search chats" : "Couldn't load chats"}
+          title={<ErrorMessage error={listFailed} />}
           description="Please try again"
           className="px-5"
         />

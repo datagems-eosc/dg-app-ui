@@ -10,11 +10,28 @@ vi.mock("next-auth/react", () => ({
 
 vi.mock("@/lib/logger", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/logger")>();
-  return { ...actual, logApiError: vi.fn(), logWarn: vi.fn() };
+  return {
+    ...actual,
+    logApiError: vi.fn(),
+    logApiRequest: vi.fn(),
+    logApiResponse: vi.fn(),
+    logWarn: vi.fn(),
+  };
 });
 
 import { getSession } from "next-auth/react";
-import { logApiError, logWarn } from "@/lib/logger";
+import { GatewayError } from "@/lib/gatewayError";
+import {
+  CORRELATION_ID,
+  commonErrorBody,
+  upstreamErrorCause,
+} from "@/lib/gatewayError.fixtures";
+import {
+  logApiError,
+  logApiRequest,
+  logApiResponse,
+  logWarn,
+} from "@/lib/logger";
 import { useApi } from "./useApi";
 
 const API_BASE = "https://gateway.test/dg";
@@ -33,6 +50,53 @@ afterEach(() => {
 });
 
 describe("useApi().getRecommendNextQueries", () => {
+  const answerWith = (body: unknown) =>
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify(body), { status: 200 })),
+    );
+
+  it("asks only with the question, so the call is not recorded in a conversation", async () => {
+    answerWith({ result: [{ query: "Rainfall in Patras?" }] });
+    const { result } = renderHook(() => useApi());
+
+    await result.current.getRecommendNextQueries("rainfall in Athens");
+
+    const [url, init] = vi.mocked(fetch).mock.calls[0];
+    expect(String(url)).toMatch(/\/search\/recommend$/);
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(String(init?.body))).toEqual({
+      query: "rainfall in Athens",
+      project: { fields: ["query"] },
+    });
+  });
+
+  it("sends the caller's signal so a stale request can be cancelled", async () => {
+    answerWith({ result: [] });
+    const { result } = renderHook(() => useApi());
+    const controller = new AbortController();
+
+    await result.current.getRecommendNextQueries("rainfall in Athens", {
+      signal: controller.signal,
+    });
+
+    expect(vi.mocked(fetch).mock.calls[0][1]?.signal).toBe(controller.signal);
+  });
+
+  it("logs the endpoint and the count, never the question or the suggestions", async () => {
+    answerWith({ result: [{ query: "Rainfall in Patras?" }] });
+    const { result } = renderHook(() => useApi());
+
+    await result.current.getRecommendNextQueries("rainfall in Athens");
+
+    expect(logApiRequest).toHaveBeenCalledWith("getRecommendNextQueries", {
+      endpoint: "/search/recommend",
+    });
+    expect(logApiResponse).toHaveBeenCalledWith("getRecommendNextQueries", {
+      queriesCount: 1,
+    });
+  });
+
   it("rejects with a warning, not an error log, when the Gateway fails", async () => {
     vi.stubGlobal(
       "fetch",
@@ -46,10 +110,10 @@ describe("useApi().getRecommendNextQueries", () => {
     const { result } = renderHook(() => useApi());
 
     await expect(
-      result.current.getRecommendNextQueries("rainfall in Athens", "c-1"),
+      result.current.getRecommendNextQueries("rainfall in Athens"),
     ).rejects.toThrow(
       // Classified copy, never the Gateway's own error text.
-      /^The service is temporarily unavailable\. Please try again\.$/,
+      /^The service is temporarily unavailable\.$/,
     );
 
     expect(logApiError).not.toHaveBeenCalled();
@@ -75,6 +139,46 @@ describe("useApi().getRecommendNextQueries", () => {
       "Query recommendations unavailable",
       expect.objectContaining({ status: 502 }),
     );
+  });
+
+  it.each([
+    ["the network fails", new TypeError("Failed to fetch"), "TypeError"],
+    [
+      "the request times out",
+      new DOMException("Timed out", "TimeoutError"),
+      "TimeoutError",
+    ],
+  ])(
+    "rejects with a warning, not an error log, when %s",
+    async (_case, rejection, cause) => {
+      vi.stubGlobal("fetch", vi.fn().mockRejectedValue(rejection));
+      const { result } = renderHook(() => useApi());
+
+      await expect(
+        result.current.getRecommendNextQueries("rainfall in Athens"),
+      ).rejects.toBeInstanceOf(GatewayError);
+
+      expect(logApiError).not.toHaveBeenCalled();
+      expect(logWarn).toHaveBeenCalledExactlyOnceWith(
+        "Query recommendations unavailable",
+        { status: null, endpoint: "/search/recommend", cause },
+      );
+    },
+  );
+
+  it("logs nothing when the caller cancels the request", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockRejectedValue(new DOMException("Aborted", "AbortError")),
+    );
+    const { result } = renderHook(() => useApi());
+
+    await expect(
+      result.current.getRecommendNextQueries("rainfall in Athens"),
+    ).rejects.toThrow("Aborted");
+
+    expect(logApiError).not.toHaveBeenCalled();
+    expect(logWarn).not.toHaveBeenCalled();
   });
 });
 
@@ -196,7 +300,23 @@ describe("useApi().getDatasetRecommendations", () => {
 
     await expect(
       result.current.getDatasetRecommendations("d1"),
-    ).resolves.toEqual({ status: "failed" });
+    ).resolves.toEqual({
+      status: "failed",
+      failure: expect.any(GatewayError),
+    });
+  });
+
+  it("keeps the Gateway's error of a failed request", async () => {
+    respond(
+      424,
+      commonErrorBody({ causes: [upstreamErrorCause(500, "dataset-recsys")] }),
+    );
+    const { result } = renderHook(() => useApi());
+
+    const answer = await result.current.getDatasetRecommendations("d1");
+    expect(answer.status === "failed" && answer.failure?.correlationId).toBe(
+      CORRELATION_ID,
+    );
   });
 
   it("returns failed when the request cannot be sent", async () => {
@@ -306,21 +426,40 @@ describe("useApi().getDatasetFeatures", () => {
     );
   });
 
-  it("returns null on 401 and does not sign the user out", async () => {
+  it("returns unread on 401 and does not sign the user out", async () => {
     respond(401, { code: 101, error: "insufficient rights" });
     const { result } = renderHook(() => useApi());
 
-    await expect(result.current.getDatasetFeatures("d1")).resolves.toBeNull();
+    await expect(result.current.getDatasetFeatures("d1")).resolves.toEqual({
+      unread: true,
+      failure: expect.any(GatewayError),
+    });
     // Only the features call: no session refresh, no sign-out round trip.
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(getSession).not.toHaveBeenCalled();
   });
 
-  it.each([403, 404, 424, 500])("returns null on HTTP %i", async (status) => {
+  it("keeps the Gateway's error when the features cannot be read", async () => {
+    respond(
+      424,
+      commonErrorBody({ causes: [upstreamErrorCause(500, "dataset-recsys")] }),
+    );
+    const { result } = renderHook(() => useApi());
+
+    const answer = await result.current.getDatasetFeatures("d1");
+    expect("unread" in answer && answer.failure?.correlationId).toBe(
+      CORRELATION_ID,
+    );
+  });
+
+  it.each([403, 404, 424, 500])("returns unread on HTTP %i", async (status) => {
     respond(status, { code: 104, error: "System error" });
     const { result } = renderHook(() => useApi());
 
-    await expect(result.current.getDatasetFeatures("d1")).resolves.toBeNull();
+    await expect(result.current.getDatasetFeatures("d1")).resolves.toEqual({
+      unread: true,
+      failure: expect.any(GatewayError),
+    });
   });
 
   it("sends the caller's signal so leaving the page cancels the request", async () => {
@@ -348,28 +487,32 @@ describe("useApi().getDatasetFeatures", () => {
 
     await expect(
       result.current.getDatasetFeatures("d1", { signal: controller.signal }),
-    ).resolves.toBeNull();
+    ).resolves.toEqual({ unread: true });
     expect(logApiError).not.toHaveBeenCalled();
   });
 
-  it("returns null when the answer has no features", async () => {
+  it("returns unread when the answer has no features", async () => {
     respond(200, { id: "d1" });
     const { result } = renderHook(() => useApi());
 
-    await expect(result.current.getDatasetFeatures("d1")).resolves.toBeNull();
+    await expect(result.current.getDatasetFeatures("d1")).resolves.toEqual({
+      unread: true,
+    });
   });
 
-  it("returns null when a successful answer is not JSON", async () => {
+  it("returns unread when a successful answer is not JSON", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => new Response("<html>", { status: 200 })),
     );
     const { result } = renderHook(() => useApi());
 
-    await expect(result.current.getDatasetFeatures("d1")).resolves.toBeNull();
+    await expect(result.current.getDatasetFeatures("d1")).resolves.toEqual({
+      unread: true,
+    });
   });
 
-  it("returns null when the request cannot be sent", async () => {
+  it("returns unread when the request cannot be sent", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => {
@@ -378,25 +521,29 @@ describe("useApi().getDatasetFeatures", () => {
     );
     const { result } = renderHook(() => useApi());
 
-    await expect(result.current.getDatasetFeatures("d1")).resolves.toBeNull();
+    await expect(result.current.getDatasetFeatures("d1")).resolves.toEqual({
+      unread: true,
+    });
   });
 
-  it("returns null without calling the Gateway when the id cannot go in a URL", async () => {
+  it("returns unread without calling the Gateway when the id cannot go in a URL", async () => {
     vi.stubGlobal("fetch", vi.fn());
     const { result } = renderHook(() => useApi());
 
-    await expect(
-      result.current.getDatasetFeatures("\uD800"),
-    ).resolves.toBeNull();
+    await expect(result.current.getDatasetFeatures("\uD800")).resolves.toEqual({
+      unread: true,
+    });
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("returns null without calling the Gateway when there is no session token", async () => {
+  it("returns unread without calling the Gateway when there is no session token", async () => {
     mockUseSession.mockReturnValue({ status: "unauthenticated", data: null });
     vi.stubGlobal("fetch", vi.fn());
     const { result } = renderHook(() => useApi());
 
-    await expect(result.current.getDatasetFeatures("d1")).resolves.toBeNull();
+    await expect(result.current.getDatasetFeatures("d1")).resolves.toEqual({
+      unread: true,
+    });
     expect(fetch).not.toHaveBeenCalled();
   });
 });

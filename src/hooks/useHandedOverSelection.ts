@@ -18,7 +18,6 @@ import {
   resolveHandover,
 } from "@/lib/chatSelection/resolve";
 import { queryDatasetsByIds } from "@/lib/datasetLookup";
-import { GatewayError, withReference } from "@/lib/gatewayError";
 import { logWarn } from "@/lib/logger";
 import { getNavigationUrl } from "@/lib/utils";
 
@@ -146,7 +145,7 @@ export function useHandedOverSelection(
         });
         onSelectRef.current(resolved.ids);
       })
-      .catch((err: unknown) => {
+      .catch(() => {
         if (cancelled) return;
         logWarn("Handed-over datasets could not be loaded", {
           count: ids.length,
@@ -155,10 +154,7 @@ export function useHandedOverSelection(
         setResult({
           key,
           names: {},
-          notice: withReference(
-            HANDOVER_FAILED_NOTICE,
-            err instanceof GatewayError ? err.correlationId : null,
-          ),
+          notice: HANDOVER_FAILED_NOTICE,
         });
       });
     return () => {

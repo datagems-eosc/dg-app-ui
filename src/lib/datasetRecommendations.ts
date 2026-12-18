@@ -11,6 +11,7 @@ import {
   type MappedDataset,
   mapApiDatasetToDataset,
 } from "@/lib/datasetMapping";
+import type { GatewayError } from "./gatewayError";
 
 /** How many similar datasets the page asks for and shows. */
 export const RECOMMENDATION_COUNT = 6;
@@ -35,7 +36,7 @@ export type DatasetRecommendationsResult =
   | { status: "datasets"; datasets: MappedDataset[] }
   | { status: "none" }
   | { status: "noAccess" }
-  | { status: "failed" }
+  | { status: "failed"; failure?: GatewayError }
   // Not asked: the dataset's feature status says the recommender does not
   // know it (`features.recommendation: false`).
   | { status: "notKnown" };

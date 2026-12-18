@@ -33,6 +33,15 @@ describe("Notice", () => {
     expect(iconOf(container)).toContain("lucide-circle-check");
   });
 
+  it("leaves out the tone icon when the title brings its own", () => {
+    const { container } = render(
+      <Notice tone="neutral" title="Not available." icon={false} />,
+    );
+
+    expect(container.querySelector("svg")).toBeNull();
+    expect(screen.getByText("Not available.")).toBeInTheDocument();
+  });
+
   // File names and ids have no break points, so by default the body may
   // break anywhere.
   it("lets the body break anywhere by default", () => {

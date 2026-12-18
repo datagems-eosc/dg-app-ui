@@ -416,7 +416,7 @@ describe("ChatPageContent – dataset hand-over", () => {
     expect(lastChatProps().selectedDatasets).toEqual([]);
   });
 
-  it("adds the support reference when the Gateway gives one", async () => {
+  it("keeps the support reference off the notice when the Gateway gives one", async () => {
     api.queryDatasets.mockRejectedValue(
       new GatewayError("Something went wrong. Please try again.", {
         kind: GatewayErrorKind.Generic,
@@ -432,7 +432,7 @@ describe("ChatPageContent – dataset hand-over", () => {
 
     await waitFor(() =>
       expect(lastChatProps().selectionNotice).toBe(
-        "We couldn't load the datasets you selected. Reload the page to try again, or select them again from Datasets. Reference: 1f8ceb2a",
+        "We couldn't load the datasets you selected. Reload the page to try again, or select them again from Datasets.",
       ),
     );
     expect(lastChatProps().selectedDatasets).toEqual([]);

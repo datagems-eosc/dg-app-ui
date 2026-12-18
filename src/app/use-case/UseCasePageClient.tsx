@@ -6,7 +6,6 @@ import DashboardLayout from "@/components/DashboardLayout";
 import { useCollections } from "@/contexts/CollectionsContext";
 import { useChatWithDatasets } from "@/hooks/useChatWithDatasets";
 import { useDatasetSearch } from "@/hooks/useDatasetSearch";
-import { ApiErrorMessage } from "@/lib/apiErrors";
 
 interface UseCasePageClientProps {
   collectionName: string;
@@ -22,7 +21,7 @@ export default function UseCasePageClient({
   withLayout = true,
 }: UseCasePageClientProps) {
   const chatWithDatasets = useChatWithDatasets();
-  const { apiCollections, isLoadingApiCollections, apiCollectionsFailed } =
+  const { apiCollections, isLoadingApiCollections, apiCollectionsError } =
     useCollections();
 
   // The use case lists one built-in collection, found by name among the
@@ -39,15 +38,20 @@ export default function UseCasePageClient({
   const unavailable =
     collectionId || isLoadingApiCollections
       ? null
-      : apiCollectionsFailed
-        ? ApiErrorMessage.FETCH_COLLECTIONS_FAILED
-        : `The ${collectionName} collection could not be found.`;
+      : (apiCollectionsError ?? {
+          text: `The ${collectionName} collection could not be found.`,
+        });
 
   const search = useDatasetSearch({
     scope: collectionId ? { kind: "collection", id: collectionId } : null,
   });
   const view = unavailable
-    ? { ...search, datasets: [], isLoading: false, error: unavailable }
+    ? {
+        ...search,
+        datasets: [],
+        isLoading: false,
+        error: unavailable,
+      }
     : search;
 
   const [selectedDatasets, setSelectedDatasets] = useState<string[]>([]);

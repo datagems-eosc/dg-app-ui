@@ -2,9 +2,13 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DatasetContentItem } from "@/lib/datasetContents";
+import { gatewayErrorFromResponse } from "@/lib/gatewayError";
+import { CORRELATION_ID, systemErrorBody } from "@/lib/gatewayError.fixtures";
 import type { FilePreviewData } from "@/types/filePreview";
 import type { ContentTab } from "../FilePreview/FilePreviewTabs";
 import ContentCard from "./ContentCard";
+
+const gatewayFailure = () => gatewayErrorFromResponse(500, systemErrorBody());
 
 vi.mock("../FilePreview/PdfFilePreview", () => ({
   default: ({ data }: { data: { fileUrl: string } }) => (
@@ -292,6 +296,31 @@ describe("ContentCard", () => {
     );
   });
 
+  it("keeps the Gateway's reference of a failed download", async () => {
+    const download = vi.fn().mockRejectedValue(gatewayFailure());
+    render(<Card item={csv} download={download} />);
+    fireEvent.click(screen.getByRole("button", { name: "Download file" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Download failed. Try again.");
+    fireEvent.click(
+      within(alert).getByRole("button", { name: "Show error details" }),
+    );
+    expect(
+      screen.getByRole("dialog", { name: "Error details" }),
+    ).toHaveTextContent(`Reference: ${CORRELATION_ID}`);
+  });
+
+  it("keeps the Gateway's reference of a failed preview", async () => {
+    const download = vi.fn().mockRejectedValue(gatewayFailure());
+    render(<Card item={json} initialTab="preview" download={download} />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Show error details" }),
+    );
+    expect(
+      screen.getByRole("dialog", { name: "Error details" }),
+    ).toHaveTextContent(`Reference: ${CORRELATION_ID}`);
+  });
+
   it("offers no Download for a database table, which has no original file", () => {
     render(<Card item={{ ...csv, kind: "table", downloadId: undefined }} />);
     expect(screen.queryByRole("button", { name: /download/i })).toBeNull();
@@ -448,6 +477,23 @@ describe("ContentCard", () => {
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       "Download failed. Try again.",
     );
+  });
+
+  it("keeps the Gateway's reference of a failed download in the extended view", async () => {
+    const download = vi.fn().mockRejectedValue(gatewayFailure());
+    render(<Card item={csv} download={download} />);
+    fireEvent.click(screen.getByRole("button", { name: "Expand preview" }));
+    const dialog = screen.getByRole("dialog", { name: "Extended view" });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Download file" }),
+    );
+    const alert = await within(dialog).findByRole("alert");
+    fireEvent.click(
+      within(alert).getByRole("button", { name: "Show error details" }),
+    );
+    expect(
+      screen.getByRole("dialog", { name: "Error details" }),
+    ).toHaveTextContent(`Reference: ${CORRELATION_ID}`);
   });
 
   it("shows only the current selection's columns and report after the selection changes", () => {

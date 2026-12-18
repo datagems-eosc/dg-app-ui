@@ -9,6 +9,17 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mapApiDatasetToDataset } from "@/lib/datasetMapping";
 import type { DatasetRecommendationsResult } from "@/lib/datasetRecommendations";
+import {
+  type GatewayError,
+  gatewayErrorFromResponse,
+} from "@/lib/gatewayError";
+import {
+  CORRELATION_ID,
+  commonErrorBody,
+  GATEWAY_UPSTREAM_FAILED,
+  systemErrorBody,
+  upstreamErrorCause,
+} from "@/lib/gatewayError.fixtures";
 
 const mocks = vi.hoisted(() => {
   const getDatasetRecommendations = vi.fn();
@@ -132,11 +143,72 @@ describe("DatasetRecommendationsSection — notes", () => {
       // In the shared notice box, not a box of its own.
       expect(screen.getByTestId("notice")).toHaveTextContent(note);
       expect(
+        screen.getByTestId("notice").querySelectorAll(".lucide-info"),
+      ).toHaveLength(1);
+      expect(
         screen.getByRole("heading", { name: "Recommended datasets" }),
       ).toBeInTheDocument();
       expect(screen.queryByRole("button")).toBeNull();
       expectSkeletonHidden();
       expect(announced()).toEqual([note]);
+    },
+  );
+});
+
+describe("DatasetRecommendationsSection — error details", () => {
+  const systemFailure = () => gatewayErrorFromResponse(500, systemErrorBody());
+  const wrapperFailure = () =>
+    gatewayErrorFromResponse(
+      424,
+      commonErrorBody({ causes: [upstreamErrorCause(500, "dataset-recsys")] }),
+    );
+  const failRecommend = (failure: GatewayError) =>
+    getDatasetRecommendations.mockResolvedValue({ status: "failed", failure });
+  const failFeatures = (failure: GatewayError) =>
+    getDatasetFeatures.mockResolvedValue({ unread: true, failure });
+
+  it.each([
+    ["the recommend request", failRecommend],
+    ["the feature status", failFeatures],
+  ])(
+    "keeps the reference of a failure of %s behind the error details",
+    async (_, fail) => {
+      fail(systemFailure());
+
+      render(<DatasetRecommendationsSection datasetId="d1" />);
+
+      const notice = await screen.findByTestId("notice");
+      expect(notice).toHaveTextContent(FAILED_NOTE);
+      expect(notice).not.toHaveTextContent(CORRELATION_ID);
+      expect(notice.querySelectorAll(".lucide-info")).toHaveLength(1);
+      fireEvent.click(
+        within(notice).getByRole("button", { name: "Show error details" }),
+      );
+      expect(
+        screen.getByRole("dialog", { name: "Error details" }),
+      ).toHaveTextContent(`Reference: ${CORRELATION_ID}`);
+    },
+  );
+
+  it.each([
+    ["the recommend request", failRecommend],
+    ["the feature status", failFeatures],
+  ])(
+    "shows the Gateway's message for users of a failure of %s",
+    async (_, fail) => {
+      fail(wrapperFailure());
+
+      render(<DatasetRecommendationsSection datasetId="d1" />);
+
+      const notice = await screen.findByTestId("notice");
+      expect(notice).toHaveTextContent(GATEWAY_UPSTREAM_FAILED);
+      expect(notice).not.toHaveTextContent(FAILED_NOTE);
+      fireEvent.click(
+        within(notice).getByRole("button", { name: "Show error details" }),
+      );
+      expect(
+        screen.getByRole("dialog", { name: "Error details" }),
+      ).toHaveTextContent(`Reference: ${CORRELATION_ID}`);
     },
   );
 });
@@ -159,7 +231,7 @@ describe("DatasetRecommendationsSection — feature status", () => {
     ],
     [
       "cannot be read (refused, failed, no session)",
-      () => getDatasetFeatures.mockResolvedValue(null),
+      () => getDatasetFeatures.mockResolvedValue({ unread: true }),
       FAILED_NOTE,
     ],
     [
@@ -581,7 +653,7 @@ describe("DatasetRecommendationsSection — session token refresh", () => {
   });
 
   it("reads the feature status once more with a refreshed token after it could not be read", async () => {
-    getDatasetFeatures.mockResolvedValueOnce(null);
+    getDatasetFeatures.mockResolvedValueOnce({ unread: true });
     getDatasetRecommendations.mockResolvedValue(
       datasets({ id: "r1", name: "Alpha Dataset" }),
     );
@@ -633,7 +705,7 @@ describe("DatasetRecommendationsSection — session token refresh", () => {
     mocks.token = "second";
     rerender(<DatasetRecommendationsSection datasetId="d1" />);
     await act(async () => {
-      resolveFirst(null);
+      resolveFirst({ unread: true });
     });
 
     expect(await screen.findByText("Alpha Dataset")).toBeInTheDocument();
@@ -642,7 +714,7 @@ describe("DatasetRecommendationsSection — session token refresh", () => {
   });
 
   it("keeps the not-available note when the feature status still cannot be read with the refreshed token", async () => {
-    getDatasetFeatures.mockResolvedValue(null);
+    getDatasetFeatures.mockResolvedValue({ unread: true });
     const { rerender } = render(
       <DatasetRecommendationsSection datasetId="d1" />,
     );
