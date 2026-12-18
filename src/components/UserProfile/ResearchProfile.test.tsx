@@ -1,0 +1,221 @@
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { beforeEach, expect, it, vi } from "vitest";
+import { createProfileApi } from "@/lib/userProfile";
+import { ResearchProfile } from "./ResearchProfile";
+
+const click = (name: string) =>
+  fireEvent.click(screen.getByRole("button", { name }));
+const change = (name: string, value: string) =>
+  fireEvent.change(screen.getByRole("textbox", { name }), {
+    target: { value },
+  });
+const notify = vi.fn();
+beforeEach(() => {
+  notify.mockClear();
+});
+const profile = { affiliation: "Gdańsk" };
+const request = () =>
+  vi.fn(async (_url: string, _init: RequestInit) => Response.json(profile));
+it.each([403, 404, 503])(
+  "keeps unavailable details read-only and lets the user retry (%s)",
+  async (status) => {
+    const send = request().mockResolvedValueOnce(
+      new Response(null, { status }),
+    );
+    render(<ResearchProfile notify={notify} api={createProfileApi(send)} />);
+    expect(screen.getByText("Loading profile…")).toBeVisible();
+    await screen.findByText(
+      status === 403
+        ? "You don’t have access to this profile."
+        : "Couldn’t load your profile.",
+    );
+    expect(screen.queryByLabelText("Affiliation")).toBeNull();
+    fireEvent.click(
+      within(screen.getByRole("region", { name: "Profile" })).getByRole(
+        "button",
+        { name: "Try again" },
+      ),
+    );
+    expect(await screen.findByDisplayValue("Gdańsk")).toBeVisible();
+  },
+);
+it("validates the location pair, retains failed edits and cancels back to the last saved details", async () => {
+  const writes: unknown[] = [];
+  const send = vi.fn(async (url: string, init: RequestInit) => {
+    if (init.method === "POST") {
+      const data = JSON.parse(String(init.body));
+      writes.push(data);
+      return writes.length === 1
+        ? new Response(null, { status: 503 })
+        : Response.json(data);
+    }
+    return Response.json(
+      url.includes("keywords") ? { status: "pending" } : profile,
+    );
+  });
+  render(<ResearchProfile notify={notify} api={createProfileApi(send)} />);
+  await screen.findByDisplayValue("Gdańsk");
+  change("City", "Paris");
+  click("Save");
+  expect(screen.getByText("Enter both city and country.")).toBeVisible();
+  expect(writes).toHaveLength(0);
+  change("Country", "France");
+  click("Save");
+  await screen.findByText("Couldn’t save your profile. Try again.");
+  expect(screen.getByDisplayValue("Paris")).toBeVisible();
+  click("Save");
+  await waitFor(() => expect(notify).toHaveBeenCalledWith("Profile saved"));
+  expect(writes[1]).toEqual({
+    ...profile,
+    location: { city: "Paris", country: "France" },
+  });
+  change("Affiliation", "Oxford");
+  click("Cancel");
+  expect(screen.getByDisplayValue("Gdańsk")).toBeVisible();
+  expect(screen.getByDisplayValue("Paris")).toBeVisible();
+});
+const id = "0000-0002-1825-0097";
+const summary = { id, name: "Josiah Carberry" };
+it("checks the checksum locally and discards a late preview after editing a link", async () => {
+  let resolve!: (r: Response) => void;
+  const delayed = new Promise<Response>((done) => {
+    resolve = done;
+  });
+  const send = vi.fn(async (url: string) =>
+    url.includes("summary")
+      ? delayed
+      : Response.json(
+          url.includes("keywords") ? { status: "pending" } : profile,
+        ),
+  );
+  render(<ResearchProfile notify={notify} api={createProfileApi(send)} />);
+  await screen.findByDisplayValue("Gdańsk");
+  change("iD or link", `${id.slice(0, -1)}8`);
+  click("Continue");
+  expect(screen.getByText("Enter a valid ORCID iD or link.")).toBeVisible();
+  change("iD or link", `https://orcid.org/${id}`);
+  click("Continue");
+  expect(
+    send.mock.calls.filter(([url]) => url.includes("summary")),
+  ).toHaveLength(1);
+  change("iD or link", "other");
+  resolve(Response.json(summary));
+  await waitFor(() => expect(screen.getByDisplayValue("other")).toBeVisible());
+  expect(screen.queryByText(summary.name)).toBeNull();
+});
+it("links and unlinks only on confirmation, preserving the independent draft through retries", async () => {
+  const writes: string[] = [];
+  const send = vi.fn(async (url: string, init: RequestInit) => {
+    if (init.method === "GET")
+      return Response.json(
+        url.includes("summary")
+          ? summary
+          : url.includes("keywords")
+            ? { status: "pending" }
+            : profile,
+      );
+    writes.push(String(init.method));
+    if (writes.length === 1) return new Response(null, { status: 503 });
+    return init.method === "DELETE"
+      ? new Response(null)
+      : Response.json({ ...profile, orcid: { id } });
+  });
+  render(<ResearchProfile notify={notify} api={createProfileApi(send)} />);
+  await screen.findByDisplayValue("Gdańsk");
+  change("Affiliation", "Oxford");
+  const section = within(screen.getByRole("region", { name: "ORCID" }));
+  const action = (name: string) =>
+    fireEvent.click(section.getByRole("button", { name }));
+  change("iD or link", id);
+  click("Continue");
+  await section.findByRole("button", { name: "Cancel" });
+  expect(section.getByText("Is this your record?")).toBeVisible();
+  action("Cancel");
+  expect(screen.getByDisplayValue(id)).toHaveFocus();
+  expect(writes).toEqual([]);
+  click("Continue");
+  await section.findByRole("button", { name: "Save" });
+  action("Save");
+  await section.findByRole("alert");
+  action("Save");
+  await section.findByRole("button", { name: "Unlink" });
+  expect(notify).toHaveBeenCalledWith("ORCID record linked");
+  action("Unlink");
+  action("Cancel");
+  expect(writes).toEqual(["POST", "POST"]);
+  action("Unlink");
+  action("Unlink");
+  await section.findByRole("textbox");
+  expect(notify).toHaveBeenCalledWith("ORCID record unlinked");
+  expect(writes).toEqual(["POST", "POST", "DELETE"]);
+  expect(screen.getByDisplayValue("Oxford")).toBeVisible();
+});
+it("ranks interests and refreshes their source after linking without losing edits", async () => {
+  let linked = false;
+  let resolveRefresh!: () => void;
+  const refresh = new Promise<void>((resolve) => {
+    resolveRefresh = resolve;
+  });
+  const started = vi.fn();
+  const api = createProfileApi(async (url) => {
+    if (url.includes("summary")) return Response.json(summary);
+    if (url.includes("orcid/persist")) linked = true;
+    if (linked && url.includes("keywords")) {
+      started();
+      await refresh;
+    }
+    if (url.includes("keywords"))
+      return Response.json({
+        status: "ok",
+        keywords: Array.from({ length: 6 }, (_, i) => ({
+          weight: i / 10,
+          value: `Topic ${i}`,
+          source: linked ? "orcid" : "session",
+        })),
+      });
+    return Response.json(linked ? { ...profile, orcid: { id } } : profile);
+  });
+  render(<ResearchProfile notify={notify} api={api} />);
+  await screen.findByText("Topic 5");
+  expect(screen.queryByRole("list", { name: "More interests" })).toBeNull();
+  click("+1 more interests");
+  expect(
+    screen.getByRole("list", { name: "More interests" }),
+  ).toHaveTextContent("Topic 0");
+  click("Show less, interests");
+  expect(screen.queryByRole("list", { name: "More interests" })).toBeNull();
+  change("Affiliation", "Oxford");
+  change("iD or link", id);
+  click("Continue");
+  const section = within(screen.getByRole("region", { name: "ORCID" }));
+  fireEvent.click(await section.findByRole("button", { name: "Save" }));
+  await waitFor(() => expect(started).toHaveBeenCalledOnce());
+  expect(screen.getByText("Topic 5")).toBeVisible();
+  expect(screen.queryByText("Loading interests…")).toBeNull();
+  resolveRefresh();
+  await screen.findByText(/Inferred from .*ORCID/);
+  expect(screen.getByDisplayValue("Oxford")).toBeVisible();
+});
+it.each([
+  ["pending", "Your interests are being updated."],
+  ["no_profile", "Your profile isn’t ready yet."],
+  ["no_queries", "Your interests will appear after you search."],
+  ["no_keywords", "No interests identified yet."],
+  ["error", "Interests are unavailable."],
+  ["unexpected", "Interests are unavailable."],
+])("keeps details usable when interests report %s", async (status, message) => {
+  const api = createProfileApi(async (url) =>
+    Response.json(url.includes("keywords") ? { status } : profile),
+  );
+  render(<ResearchProfile notify={notify} api={api} />);
+  await screen.findByDisplayValue("Gdańsk");
+  expect(
+    screen.getByRole("region", { name: "Your interests" }),
+  ).toHaveTextContent(message);
+});

@@ -1,0 +1,25 @@
+import { renderHook } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { useApi } from "./useApi";
+
+vi.mock("next-auth/react", () => ({
+  useSession: () => ({
+    status: "authenticated",
+    data: { accessToken: "one", user: { id: "first" } },
+  }),
+  getSession: async () => ({ accessToken: "two", user: { id: "second" } }),
+}));
+afterEach(() => vi.unstubAllGlobals());
+it("does not replay a profile save as another user after a 401", async () => {
+  window.__env = { DATAGEMS_API_BASE_URL: "https://gateway.test" };
+  const send = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(null, { status: 401 }))
+    .mockResolvedValueOnce(Response.json({ affiliation: "A" }));
+  vi.stubGlobal("fetch", send);
+  const { result } = renderHook(() => useApi());
+  await expect(
+    result.current.profileApi.save({ affiliation: "A" }),
+  ).rejects.toMatchObject({ details: { status: 401 } });
+  expect(send).toHaveBeenCalledTimes(1);
+});

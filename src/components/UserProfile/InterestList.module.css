@@ -1,0 +1,35 @@
+.toggle {
+  display: flex;
+}
+.toggle button {
+  min-width: 5rem;
+  transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.toggle button:active:not(:focus-visible) {
+  transform: scale(0.97);
+  transition-duration: 100ms;
+}
+.more {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition:
+    grid-template-rows 200ms cubic-bezier(0.23, 1, 0.32, 1),
+    opacity 160ms ease-out;
+}
+.more[inert] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition-duration: 160ms, 100ms;
+}
+ul:has(.toggle button:focus-visible) + .more {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .toggle button:active:not(:focus-visible) {
+    transform: none;
+  }
+  .more {
+    transition: none;
+  }
+}

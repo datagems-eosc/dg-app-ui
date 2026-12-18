@@ -138,25 +138,44 @@ export function FoldedChipList({
         ))}
         {folded && (
           <li className="flex">
-            <button
-              type="button"
-              aria-expanded={expanded}
-              aria-label={
-                expanded
-                  ? `Show less, ${about}`
-                  : `+${values.length - count} more ${about}`
-              }
-              onClick={() => setExpanded(!expanded)}
-              className={cn(
-                "inline-flex h-6 items-center rounded-full border border-slate-300 bg-white px-2 text-xs font-medium hover:bg-slate-75",
-                foldToggleClass,
-              )}
-            >
-              {expanded ? "Show less" : `+${values.length - count} more`}
-            </button>
+            <ChipListToggle
+              expanded={expanded}
+              hiddenCount={values.length - count}
+              about={about}
+              onToggle={() => setExpanded(!expanded)}
+            />
           </li>
         )}
       </ul>
     </div>
+  );
+}
+
+export function ChipListToggle({
+  expanded,
+  hiddenCount,
+  about,
+  onToggle,
+}: {
+  expanded: boolean;
+  hiddenCount: number;
+  about: string;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-expanded={expanded}
+      aria-label={
+        expanded ? `Show less, ${about}` : `+${hiddenCount} more ${about}`
+      }
+      onClick={onToggle}
+      className={cn(
+        "inline-flex h-6 items-center rounded-full border border-slate-300 bg-white px-2 text-xs font-medium hover:bg-slate-75",
+        foldToggleClass,
+      )}
+    >
+      {expanded ? "Show less" : `+${hiddenCount} more`}
+    </button>
   );
 }

@@ -1,0 +1,84 @@
+import { Button } from "@ui/Button";
+import { useEffect, useState } from "react";
+import { GatewayError } from "@/lib/gatewayError";
+import type { ProfileApi } from "@/lib/userProfile";
+import { InterestList } from "./InterestList";
+import { OrcidSection } from "./OrcidSection";
+import { ProfileForm } from "./ProfileForm";
+
+export function useProfileRead<T>(load: (signal: AbortSignal) => Promise<T>) {
+  const [state, set] = useState<{ data?: T; error?: unknown }>({});
+  const [attempt, retry] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    load(signal).then(
+      (data) => {
+        if (!signal.aborted) set({ data });
+      },
+      (error) => {
+        if (!signal.aborted) set({ error });
+      },
+    );
+    return () => controller.abort();
+  }, [load, attempt]);
+  return {
+    ...state,
+    reload: () => {
+      if (!state.data) set({});
+      retry((n) => n + 1);
+    },
+  };
+}
+export function ResearchProfile({
+  api,
+  notify,
+}: {
+  api: ProfileApi;
+  notify: (message: string) => void;
+}) {
+  const { data, error, reload } = useProfileRead(api.read);
+  const interests = useProfileRead(api.interests);
+  return (
+    <div className="mt-6 space-y-6 text-sm text-gray-750">
+      <section aria-label="Profile">
+        <h2 className="border-b border-slate-200 pb-4 text-base font-semibold">
+          Profile
+        </h2>
+        {data ? (
+          <ProfileForm
+            onSaved={() => notify("Profile saved")}
+            initial={data}
+            api={api}
+          />
+        ) : error ? (
+          <div className="flex items-center justify-between gap-3 py-4">
+            <span role="alert">
+              {error instanceof GatewayError && error.details.status === 403
+                ? "You don’t have access to this profile."
+                : "Couldn’t load your profile."}
+            </span>
+            <Button variant="outline" onClick={reload}>
+              Try again
+            </Button>
+          </div>
+        ) : (
+          <p role="status" className="py-4">
+            Loading profile…
+          </p>
+        )}
+      </section>
+      {data && (
+        <OrcidSection
+          api={api}
+          initial={data.orcid}
+          onChange={(linked) => {
+            notify(linked ? "ORCID record linked" : "ORCID record unlinked");
+            interests.reload();
+          }}
+        />
+      )}
+      <InterestList {...interests} />
+    </div>
+  );
+}
