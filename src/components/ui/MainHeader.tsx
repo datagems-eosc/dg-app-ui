@@ -8,6 +8,7 @@ import { Logo } from "./Logo";
 import { UserProfileDropdown } from "./UserProfileDropdown";
 
 interface MainHeaderProps {
+  toggleRef?: React.Ref<HTMLButtonElement>;
   isMobile: boolean;
   isSidebarOpen: boolean;
   session: any;
@@ -16,6 +17,7 @@ interface MainHeaderProps {
 }
 
 export function MainHeader({
+  toggleRef,
   isMobile,
   isSidebarOpen,
   session,
@@ -34,6 +36,7 @@ export function MainHeader({
             } ${isSidebarOpen && !isMobile ? "-ml-80" : "ml-0"}`}
           >
             <button
+              ref={toggleRef}
               onClick={onToggleSidebar}
               className={`hover:bg-gray-100 transition-colors ${isMobile ? "rounded-lg border border-gray-300 p-1" : "p-2 rounded-md"}`}
               aria-label="Open sidebar"

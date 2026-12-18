@@ -2,11 +2,11 @@ import { Button } from "@ui/Button";
 import { ErrorMessage } from "@ui/ErrorMessage";
 import { Input } from "@ui/Input";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ownCopy, type ShownError } from "@/lib/gatewayError";
+import type { ShownError } from "@/lib/gatewayError";
 import {
   orcidId,
   type ProfileApi,
-  ProfileError,
+  profileErrorCopy,
   type Summary,
 } from "@/lib/userProfile";
 import styles from "./OrcidSection.module.css";
@@ -49,20 +49,18 @@ export function OrcidSection({
         move("linked");
         onChange(true);
       } else if (step === "remove") {
-        await api.unlink();
+        await api.unlink(record.id);
         edit("");
         move("entry");
         onChange(false);
       }
     } catch (reason) {
       setError(
-        ownCopy(
+        profileErrorCopy(
           reason,
-          reason instanceof ProfileError
-            ? reason.message
-            : step === "preview"
-              ? "Couldn’t link this record."
-              : "Couldn’t unlink this record.",
+          step === "preview"
+            ? "Couldn’t link this record."
+            : "Couldn’t unlink this record.",
         ),
       );
     } finally {
@@ -97,14 +95,7 @@ export function OrcidSection({
       }
     } catch (reason) {
       if (!controller.signal.aborted)
-        setError(
-          ownCopy(
-            reason,
-            reason instanceof ProfileError
-              ? reason.message
-              : "Couldn’t load the record.",
-          ),
-        );
+        setError(profileErrorCopy(reason, "Couldn’t load the record."));
     } finally {
       if (!controller.signal.aborted) setPending(false);
     }

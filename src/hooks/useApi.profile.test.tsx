@@ -23,7 +23,7 @@ it("does not replay a profile save as another user after a 401", async () => {
   vi.stubGlobal("fetch", send);
   const { result } = renderHook(() => useApi());
   await expect(
-    result.current.profileApi.save({ affiliation: "A" }),
+    result.current.profileApi.save({ affiliation: "A" }, { affiliation: "B" }),
   ).rejects.toMatchObject({ details: { status: 401 } });
   expect(send.mock.calls.map(([, init]) => init.method)).toEqual([
     "GET",

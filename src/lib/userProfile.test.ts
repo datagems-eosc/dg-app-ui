@@ -10,7 +10,9 @@ it("keeps an absent date empty and excludes account and ORCID fields from profil
   const api = createProfileApi(request);
   expect(await api.read()).toEqual({ affiliation: "A" });
   const draft = { affiliation: "B", email: "private", orcid: { id: "old" } };
-  expect(await api.save(draft)).toEqual({ affiliation: "B" });
+  expect(await api.save(draft, { affiliation: "A" })).toEqual({
+    affiliation: "B",
+  });
   expect(request.mock.calls[0][0]).toContain(
     "/user/profile/me?f=affiliation&f=location.city&f=location.country&f=orcid.id",
   );
@@ -24,6 +26,7 @@ it("keeps an absent date empty and excludes account and ORCID fields from profil
 });
 it.each([
   Response.json({}),
+  Response.json({ affiliation: "A", location: {} }),
   Response.json({ affiliation: "A", dateOfBirth: {} }),
   Response.json({ affiliation: "A", dateOfBirth: "" }),
   Response.json({ affiliation: "A", dateOfBirth: "invalid" }),
@@ -34,7 +37,7 @@ it.each([
     const request = vi.fn().mockResolvedValueOnce(response);
     const api = createProfileApi(request);
     await expect(
-      api.save({ affiliation: "B", location: null }),
+      api.save({ affiliation: "B", location: null }, { affiliation: "A" }),
     ).rejects.toThrow();
     expect(request).toHaveBeenCalledOnce();
     expect(request.mock.calls[0][1].method).toBe("GET");
@@ -48,22 +51,40 @@ it("does not confirm a save if the Gateway drops the existing date of birth", as
     )
     .mockResolvedValueOnce(Response.json({ affiliation: "B" }));
   await expect(
-    createProfileApi(request).save({ affiliation: "B", location: null }),
+    createProfileApi(request).save(
+      { affiliation: "B", location: null },
+      { affiliation: "A" },
+    ),
   ).rejects.toThrow("Couldn’t confirm");
 });
+it.each(["link", "unlink"] as const)(
+  "blocks %s if another tab linked a different record",
+  async (action) => {
+    const request = vi.fn(async (_url: string, _init: RequestInit) =>
+      Response.json({ affiliation: "A", orcid: { id: "0000-0001-5109-3700" } }),
+    );
+    const api = createProfileApi(request);
+    await expect(api[action]("0000-0002-1825-0097")).rejects.toThrow(
+      "ORCID link changed",
+    );
+    expect(request.mock.calls.map(([, init]) => init.method)).toEqual(["GET"]);
+  },
+);
 it("uses separate preview, link, interest and bodyless unlink calls", async () => {
   const id = "0000-0002-1825-0097";
   const request = vi
     .fn()
     .mockResolvedValueOnce(Response.json({ id, name: "Josiah" }))
+    .mockResolvedValueOnce(Response.json({ affiliation: "A" }))
     .mockResolvedValueOnce(Response.json({ affiliation: "A", orcid: { id } }))
     .mockResolvedValueOnce(Response.json({ status: "pending" }))
+    .mockResolvedValueOnce(Response.json({ affiliation: "A", orcid: { id } }))
     .mockResolvedValueOnce(new Response(null));
   const api = createProfileApi(request);
   expect(await api.preview(id)).toEqual({ id, name: "Josiah" });
   await api.link(id);
   expect(await api.interests()).toMatchObject({ status: "pending" });
-  await api.unlink();
+  await api.unlink(id);
   expect(
     request.mock.calls.map(([url, init]) => [
       url.split("?")[0],
@@ -72,8 +93,10 @@ it("uses separate preview, link, interest and bodyless unlink calls", async () =
     ]),
   ).toEqual([
     [`/user/profile/orcid/${id}/summary`, "GET", undefined],
+    ["/user/profile/me", "GET", undefined],
     ["/user/profile/me/orcid/persist", "POST", JSON.stringify({ id })],
     ["/user/profile/me/keywords", "GET", undefined],
+    ["/user/profile/me", "GET", undefined],
     ["/user/profile/me/orcid", "DELETE", undefined],
   ]);
 });

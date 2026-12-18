@@ -19,56 +19,72 @@ const messages = {
 };
 function Topics({ data }: { data: Interests }) {
   const [expanded, setExpanded] = useState(false);
-  if (data.status === "pending")
-    return <WorkingStatus messages={[messages.pending]} />;
+
+  function toggle({
+    currentTarget: button,
+    detail,
+  }: React.MouseEvent<HTMLButtonElement>) {
+    setExpanded(!expanded);
+    for (const animation of button.getAnimations?.() ?? []) animation.cancel();
+    if (!detail || matchMedia("(prefers-reduced-motion: reduce)").matches)
+      return;
+
+    button.animate(
+      { opacity: [0, 1], transform: ["translateY(4px)", "none"] },
+      {
+        delay: expanded ? 100 : 0,
+        duration: 180,
+        easing: "cubic-bezier(0.23, 1, 0.32, 1)",
+        fill: "backwards",
+      },
+    );
+  }
+
   if (data.status !== "ok") return <p role="status">{messages[data.status]}</p>;
   const topics = [...(data.keywords ?? [])].sort(
     (a, b) => (b.weight ?? 0) - (a.weight ?? 0),
   );
   if (!topics.length) return <p>{messages.no_keywords}</p>;
-  const sources = new Set(topics.map((topic) => topic.source?.toLowerCase()));
-  const source = sources.has("orcid")
-    ? sources.size === 1
-      ? "your ORCID record"
-      : "your activity on DataGEMS and your ORCID record"
-    : "your activity on DataGEMS";
-  function renderTopic(topic: (typeof topics)[number]) {
-    return (
-      <li className="min-w-0" key={topic.value}>
-        <Chip color="info" className="max-w-full wrap-anywhere">
-          {topic.value}
-        </Chip>
-      </li>
-    );
-  }
+  const sources = new Set(
+    topics.map((topic) => topic.source?.trim().toLowerCase()),
+  );
+  const known = [...sources].every(
+    (source) => source === "session" || source === "orcid",
+  );
+  const description = !known
+    ? "DataGEMS inferred these interests."
+    : sources.size === 2
+      ? "Inferred from your activity on DataGEMS and your ORCID record."
+      : sources.has("orcid")
+        ? "Inferred from your ORCID record."
+        : "Inferred from your activity on DataGEMS.";
   return (
     <>
-      <p className="mb-3 text-gray-650">Inferred from {source}.</p>
+      <p className="mb-3 text-gray-650">{description}</p>
       <ul aria-label="Interests" className="flex flex-wrap items-center gap-2">
-        {topics.slice(0, visibleCount).map(renderTopic)}
+        {topics.map((topic, index) => (
+          <li
+            key={topic.value}
+            className={index < visibleCount ? "min-w-0" : styles.extra}
+            hidden={!expanded && index >= visibleCount}
+          >
+            <Chip color="info" className="max-w-full wrap-anywhere">
+              {topic.value}
+            </Chip>
+          </li>
+        ))}
         {topics.length > visibleCount && (
-          <li className={styles.toggle}>
+          <li className="flex">
             <ChipListToggle
+              className="h-8 px-3"
               expanded={expanded}
               hiddenCount={topics.length - visibleCount}
               about="interests"
-              onToggle={() => setExpanded((open) => !open)}
+              onToggle={toggle}
             />
           </li>
         )}
       </ul>
-      {topics.length > visibleCount && (
-        <div className={styles.more} inert={!expanded} aria-hidden={!expanded}>
-          <div className="min-h-0 overflow-hidden">
-            <ul
-              aria-label="More interests"
-              className="flex flex-wrap gap-2 pt-2"
-            >
-              {topics.slice(visibleCount).map(renderTopic)}
-            </ul>
-          </div>
-        </div>
-      )}
     </>
   );
 }
@@ -86,18 +102,33 @@ export function InterestList({
       <h2 className="mb-4 border-b border-slate-200 pb-4 text-base font-semibold">
         Your interests
       </h2>
-      {error || data?.status === "error" ? (
+      {error ? (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p role="alert">
-            <ErrorMessage error={ownCopy(error, messages.error)} />
+            <ErrorMessage
+              error={ownCopy(
+                error,
+                data?.keywords?.length
+                  ? "Couldn’t refresh interests. Showing previous results."
+                  : messages.error,
+              )}
+            />
           </p>
           <Button variant="outline" onClick={reload}>
             Try again
           </Button>
         </div>
-      ) : data ? (
+      ) : null}
+      {data?.status === "pending" && !error ? (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <WorkingStatus messages={[messages.pending]} />
+          <Button variant="outline" onClick={reload}>
+            Refresh interests
+          </Button>
+        </div>
+      ) : data && (!error || data.status === "ok") ? (
         <Topics data={data} />
-      ) : (
+      ) : error ? null : (
         <p role="status">Loading interests…</p>
       )}
     </section>

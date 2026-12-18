@@ -83,6 +83,45 @@ it("validates the location pair, retains failed edits and cancels back to the la
 });
 const id = "0000-0002-1825-0097";
 const summary = { id, name: "Josiah Carberry" };
+it.each([
+  { ...profile, location: { city: "Paris", country: "France" } },
+  { affiliation: "Updated elsewhere" },
+])("blocks a stale draft when another tab saved %o", async (latest) => {
+  const writes = vi.fn();
+  let current = profile;
+  const api = createProfileApi(async (url, init) => {
+    if (init.method === "POST") writes();
+    return Response.json(
+      url.includes("keywords") ? { status: "pending" } : current,
+    );
+  });
+  render(<ResearchProfile notify={notify} api={api} />);
+  await screen.findByDisplayValue("Gdańsk");
+  change("Affiliation", "Oxford");
+  current = latest;
+  click("Save");
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Your profile changed",
+  );
+  expect(writes).not.toHaveBeenCalled();
+  expect(screen.getByDisplayValue("Oxford")).toBeVisible();
+});
+it("keeps the draft and asks to reload when the save response loses the existing date", async () => {
+  const api = createProfileApi(async (url, init) => {
+    if (url.includes("keywords")) return Response.json({ status: "pending" });
+    if (init.method === "POST") return Response.json({ affiliation: "Oxford" });
+    return Response.json({ ...profile, dateOfBirth: "1990-05-01T00:00:00Z" });
+  });
+  render(<ResearchProfile notify={notify} api={api} />);
+  await screen.findByDisplayValue("Gdańsk");
+  change("Affiliation", "Oxford");
+  click("Save");
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Reload and check your details.",
+  );
+  expect(screen.getByDisplayValue("Oxford")).toBeVisible();
+  expect(notify).not.toHaveBeenCalled();
+});
 it("preserves the current date of birth without editing it or writing the linked ORCID", async () => {
   const dateOfBirth = "1991-04-15T00:00:00+02:00";
   const writes: unknown[] = [];
@@ -117,6 +156,39 @@ it("preserves the current date of birth without editing it or writing the linked
   ]);
   expect(screen.getByRole("button", { name: "Unlink" })).toBeVisible();
   expect(document.body).not.toHaveTextContent(dateOfBirth);
+});
+it("preserves safe ORCID error details when the Gateway also reports a known code", async () => {
+  const api = createProfileApi(async (url) =>
+    url.includes("summary")
+      ? Response.json(
+          {
+            visibility: "system",
+            message: "Internal failure",
+            causes: [
+              {
+                code: "ORCID_NOT_FOUND",
+                visibility: "user",
+                message: "Public record unavailable.",
+                correlationId: "ref-record",
+              },
+            ],
+          },
+          { status: 424 },
+        )
+      : Response.json(
+          url.includes("keywords") ? { status: "pending" } : profile,
+        ),
+  );
+  render(<ResearchProfile notify={notify} api={api} />);
+  await screen.findByDisplayValue("Gdańsk");
+  change("iD or link", id);
+  click("Continue");
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Public record unavailable.",
+  );
+  click("Show error details");
+  expect(screen.getByRole("dialog")).toHaveTextContent("ref-record");
+  expect(document.body).not.toHaveTextContent("Internal failure");
 });
 it("checks the checksum locally and discards a late preview after editing a link", async () => {
   let resolve!: (r: Response) => void;
@@ -154,7 +226,9 @@ it("links and unlinks only on confirmation, preserving the independent draft thr
           ? summary
           : url.includes("keywords")
             ? { status: "pending" }
-            : profile,
+            : writes.length === 2
+              ? { ...profile, orcid: { id } }
+              : profile,
       );
     writes.push(String(init.method));
     if (writes.length === 1) return new Response(null, { status: 503 });
@@ -192,6 +266,98 @@ it("links and unlinks only on confirmation, preserving the independent draft thr
   expect(writes).toEqual(["POST", "POST", "DELETE"]);
   expect(screen.getByDisplayValue("Oxford")).toBeVisible();
 });
+it.each([
+  { sources: [undefined] },
+  { sources: ["other"] },
+  { sources: ["orcid", "other"] },
+  { sources: ["session", undefined] },
+])(
+  "avoids guessing where interests came from for $sources",
+  async ({ sources }) => {
+    const api = createProfileApi(async (url) =>
+      Response.json(
+        url.includes("keywords")
+          ? {
+              status: "ok",
+              keywords: sources.map((source, i) => ({
+                value: `Topic ${i}`,
+                source,
+              })),
+            }
+          : profile,
+      ),
+    );
+    render(<ResearchProfile notify={notify} api={api} />);
+    await screen.findByText("Topic 0");
+    expect(
+      screen.getByText("DataGEMS inferred these interests."),
+    ).toBeVisible();
+  },
+);
+it.each([200, 503])(
+  "keeps the previous interests during a failed refresh (%i) and recovers on retry",
+  async (status) => {
+    let reads = 0;
+    let finish!: (response: Response) => void;
+    const retry = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    const api = createProfileApi(async (url) => {
+      if (url.includes("keywords")) {
+        reads++;
+        if (reads === 1)
+          return Response.json({
+            status: "ok",
+            keywords: [{ value: "Rain", source: "session" }],
+          });
+        if (reads === 2) return Response.json({ status: "error" }, { status });
+        return retry;
+      }
+      if (url.includes("summary")) return Response.json(summary);
+      return Response.json(
+        url.includes("orcid/persist") ? { ...profile, orcid: { id } } : profile,
+      );
+    });
+    render(<ResearchProfile notify={notify} api={api} />);
+    await screen.findByText("Rain");
+    change("iD or link", id);
+    click("Continue");
+    const section = within(screen.getByRole("region", { name: "ORCID" }));
+    fireEvent.click(await section.findByRole("button", { name: "Save" }));
+    await screen.findByRole("button", { name: "Try again" });
+    expect(screen.getByText("Rain")).toBeVisible();
+    click("Try again");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(screen.getByText("Rain")).toBeVisible();
+    finish(
+      Response.json({
+        status: "ok",
+        keywords: [{ value: "Wind", source: "orcid" }],
+      }),
+    );
+    await screen.findByText("Wind");
+    expect(screen.queryByText("Rain")).toBeNull();
+  },
+);
+it("refreshes pending interests on demand without losing edits", async () => {
+  let pending = true;
+  const api = createProfileApi(async (url) =>
+    Response.json(
+      url.includes("keywords")
+        ? pending
+          ? { status: "pending" }
+          : { status: "ok", keywords: [{ value: "Rain", source: "session" }] }
+        : profile,
+    ),
+  );
+  render(<ResearchProfile notify={notify} api={api} />);
+  await screen.findByDisplayValue("Gdańsk");
+  change("Affiliation", "Oxford");
+  pending = false;
+  click("Refresh interests");
+  expect(await screen.findByText("Rain")).toBeVisible();
+  expect(screen.getByDisplayValue("Oxford")).toBeVisible();
+});
 it("ranks interests and refreshes their source after linking without losing edits", async () => {
   let linked = false;
   let resolveRefresh!: () => void;
@@ -219,13 +385,21 @@ it("ranks interests and refreshes their source after linking without losing edit
   });
   render(<ResearchProfile notify={notify} api={api} />);
   await screen.findByText("Topic 5");
-  expect(screen.queryByRole("list", { name: "More interests" })).toBeNull();
+  const interests = within(screen.getByRole("list", { name: "Interests" }));
+  const visibleTopics = () =>
+    interests.getAllByRole("listitem").map((item) => item.textContent);
+  expect(visibleTopics()).toEqual([
+    "Topic 5",
+    "Topic 4",
+    "Topic 3",
+    "Topic 2",
+    "Topic 1",
+    "+1 more",
+  ]);
   click("+1 more interests");
-  expect(
-    screen.getByRole("list", { name: "More interests" }),
-  ).toHaveTextContent("Topic 0");
+  expect(visibleTopics().slice(-2)).toEqual(["Topic 0", "Show less"]);
   click("Show less, interests");
-  expect(screen.queryByRole("list", { name: "More interests" })).toBeNull();
+  expect(visibleTopics()).not.toContain("Topic 0");
   change("Affiliation", "Oxford");
   change("iD or link", id);
   click("Continue");

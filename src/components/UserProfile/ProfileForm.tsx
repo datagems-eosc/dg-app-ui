@@ -2,8 +2,12 @@ import { Button } from "@ui/Button";
 import { ErrorMessage } from "@ui/ErrorMessage";
 import { Input } from "@ui/Input";
 import { useState } from "react";
-import { ownCopy, type ShownError } from "@/lib/gatewayError";
-import type { Details, ProfileApi } from "@/lib/userProfile";
+import type { ShownError } from "@/lib/gatewayError";
+import {
+  type Details,
+  type ProfileApi,
+  profileErrorCopy,
+} from "@/lib/userProfile";
 
 function fields(details: Details) {
   return {
@@ -21,7 +25,8 @@ export function ProfileForm({
   onSaved: () => void;
   api: ProfileApi;
 }) {
-  const [saved, setSaved] = useState(() => fields(initial));
+  const [previous, setPrevious] = useState(initial);
+  const saved = fields(previous);
   const [draft, setDraft] = useState(saved);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ShownError>();
@@ -45,26 +50,18 @@ export function ProfileForm({
     setBusy(true);
     setError(undefined);
     try {
-      const result = await api.save({
-        affiliation,
-        location: city ? { city, country } : null,
-      });
-      const next = fields(result);
-      if (
-        next.affiliation !== affiliation ||
-        next.city !== city ||
-        next.country !== country
-      ) {
-        setError({
-          text: "Your changes weren’t confirmed. Check your details and try again.",
-        });
-        return;
-      }
-      setSaved(next);
-      setDraft(next);
+      const result = await api.save(
+        {
+          affiliation,
+          location: city ? { city, country } : null,
+        },
+        previous,
+      );
+      setPrevious(result);
+      setDraft(fields(result));
       onSaved();
     } catch (reason) {
-      setError(ownCopy(reason, "Couldn’t save your profile."));
+      setError(profileErrorCopy(reason, "Couldn’t save your profile."));
     } finally {
       setBusy(false);
     }

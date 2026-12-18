@@ -152,15 +152,17 @@ export function FoldedChipList({
 }
 
 export function ChipListToggle({
+  className,
   expanded,
   hiddenCount,
   about,
   onToggle,
 }: {
+  className?: string;
   expanded: boolean;
   hiddenCount: number;
   about: string;
-  onToggle: () => void;
+  onToggle: React.MouseEventHandler<HTMLButtonElement>;
 }) {
   return (
     <button
@@ -173,6 +175,7 @@ export function ChipListToggle({
       className={cn(
         "inline-flex h-6 items-center rounded-full border border-slate-300 bg-white px-2 text-xs font-medium hover:bg-slate-75",
         foldToggleClass,
+        className,
       )}
     >
       {expanded ? "Show less" : `+${hiddenCount} more`}

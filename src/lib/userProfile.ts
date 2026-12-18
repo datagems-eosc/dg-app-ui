@@ -1,4 +1,8 @@
-import { gatewayErrorFromResponse, reportGatewayError } from "./gatewayError";
+import {
+  gatewayErrorFromResponse,
+  ownCopy,
+  reportGatewayError,
+} from "./gatewayError";
 
 export type Details = {
   affiliation: string;
@@ -19,6 +23,39 @@ export type Interests = {
 type Request = (endpoint: string, init: RequestInit) => Promise<Response>;
 export type ProfileApi = ReturnType<typeof createProfileApi>;
 export class ProfileError extends Error {}
+
+function hasValidDetails(value: unknown): boolean {
+  if (
+    !value ||
+    typeof value !== "object" ||
+    !("affiliation" in value) ||
+    typeof value.affiliation !== "string"
+  )
+    return false;
+  if (!("location" in value) || value.location == null) return true;
+  const { location } = value;
+  return (
+    typeof location === "object" &&
+    "city" in location &&
+    "country" in location &&
+    typeof location.city === "string" &&
+    typeof location.country === "string"
+  );
+}
+
+function sameDetails(a: Details, b: Details) {
+  return (
+    a.affiliation === b.affiliation &&
+    a.location?.city === b.location?.city &&
+    a.location?.country === b.location?.country
+  );
+}
+
+export function profileErrorCopy(reason: unknown, fallback: string) {
+  return reason instanceof ProfileError
+    ? ownCopy(reason.cause, reason.message)
+    : ownCopy(reason, fallback);
+}
 
 function isSummary(value: unknown): value is Summary {
   return (
@@ -51,9 +88,13 @@ export function createProfileApi(request: Request) {
         ? body.causes.at(-1)?.code
         : undefined;
       if (response.status === 424 && code === "ORCID_NOT_FOUND")
-        throw new ProfileError("No record found for this ORCID iD.");
+        throw new ProfileError("No record found for this ORCID iD.", {
+          cause: failure,
+        });
       if (response.status === 424 && code === "ORCID_INVALID_ID")
-        throw new ProfileError("Enter a valid ORCID iD or link.");
+        throw new ProfileError("Enter a valid ORCID iD or link.", {
+          cause: failure,
+        });
       throw failure;
     }
     return response;
@@ -72,10 +113,7 @@ export function createProfileApi(request: Request) {
     if (expectedDateOfBirth !== undefined) fields.push("dateOfBirth");
     const data = await (await call(path, fields, init)).json();
     if (
-      typeof data?.affiliation !== "string" ||
-      (data.location != null &&
-        (typeof data.location.city !== "string" ||
-          typeof data.location.country !== "string")) ||
+      !hasValidDetails(data) ||
       (data.orcid != null && !isSummary(data.orcid))
     )
       throw new ProfileError("Profile unavailable.");
@@ -89,6 +127,13 @@ export function createProfileApi(request: Request) {
     const { affiliation, location, orcid } = data;
     return { affiliation, location, orcid };
   }
+  async function checkOrcid(expectedId?: string) {
+    const current = await profile("me", {});
+    if (current.orcid?.id !== expectedId)
+      throw new ProfileError(
+        "Your ORCID link changed. Reload and check the record.",
+      );
+  }
   return {
     async preview(id: string, signal?: AbortSignal): Promise<Summary> {
       const result = await (
@@ -101,6 +146,7 @@ export function createProfileApi(request: Request) {
       return result;
     },
     async link(id: string) {
+      await checkOrcid();
       const result = await profile("me/orcid/persist", {
         method: "POST",
         body: JSON.stringify({ id }),
@@ -111,7 +157,8 @@ export function createProfileApi(request: Request) {
         );
       return result;
     },
-    async unlink() {
+    async unlink(id: string) {
+      await checkOrcid(id);
       await call("me/orcid", [], { method: "DELETE" });
     },
     async interests(signal?: AbortSignal): Promise<Interests> {
@@ -145,20 +192,29 @@ export function createProfileApi(request: Request) {
       return data;
     },
     read: (signal?: AbortSignal) => profile("me", { signal }),
-    async save({ affiliation, location }: Details) {
+    async save({ affiliation, location }: Details, previous: Details) {
       // Gateway clears an omitted date of birth, even though Settings cannot edit it.
       const current = await (
-        await call("me", ["affiliation", "dateOfBirth"])
+        await call("me", [
+          "affiliation",
+          "location.city",
+          "location.country",
+          "dateOfBirth",
+        ])
       ).json();
       const dateOfBirth = current?.dateOfBirth ?? null;
       if (
-        typeof current?.affiliation !== "string" ||
+        !hasValidDetails(current) ||
         (dateOfBirth !== null &&
           (typeof dateOfBirth !== "string" ||
             Number.isNaN(Date.parse(dateOfBirth))))
       )
         throw new ProfileError("Profile unavailable.");
-      return profile(
+      if (!sameDetails(current, previous))
+        throw new ProfileError(
+          "Your profile changed. Reload before saving your edits.",
+        );
+      const saved = await profile(
         "me/persist",
         {
           method: "POST",
@@ -166,6 +222,11 @@ export function createProfileApi(request: Request) {
         },
         dateOfBirth,
       );
+      if (!sameDetails(saved, { affiliation, location }))
+        throw new ProfileError(
+          "Couldn’t confirm the saved profile. Reload and check your details.",
+        );
+      return saved;
     },
   };
 }

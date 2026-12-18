@@ -242,18 +242,16 @@ export default function UserProfile() {
         </div>
 
         <div className="mt-8 px-4 sm:px-6">
-          {activeTab === "personal" && (
-            <>
-              <PersonalSettingsSection userData={userData} />
-              {api.sessionPrincipalId && (
-                <ResearchProfile
-                  key={api.sessionPrincipalId}
-                  api={api.profileApi}
-                  notify={showToastMessage}
-                />
-              )}
-            </>
-          )}
+          <div hidden={activeTab !== "personal"}>
+            <PersonalSettingsSection userData={userData} />
+            {api.sessionPrincipalId && (
+              <ResearchProfile
+                key={api.sessionPrincipalId}
+                api={api.profileApi}
+                notify={showToastMessage}
+              />
+            )}
+          </div>
 
           {activeTab === "notifications" && notificationEnabled && (
             <PreferencesSection

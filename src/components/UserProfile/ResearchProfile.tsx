@@ -1,6 +1,6 @@
 import { Button } from "@ui/Button";
 import { ErrorMessage } from "@ui/ErrorMessage";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { GatewayError, ownCopy } from "@/lib/gatewayError";
 import type { ProfileApi } from "@/lib/userProfile";
 import { InterestList } from "./InterestList";
@@ -18,15 +18,21 @@ function useProfileRead<T>(load: (signal: AbortSignal) => Promise<T>) {
         if (!signal.aborted) set({ data });
       },
       (error) => {
-        if (!signal.aborted) set({ error });
+        if (signal.aborted) return;
+        const status =
+          error instanceof GatewayError ? error.details.status : null;
+        set(({ data }) => ({
+          error,
+          data: status === 401 || status === 403 ? undefined : data,
+        }));
       },
     );
     return () => controller.abort();
   }, [load, attempt]);
   return {
     ...state,
-    reload: () => {
-      if (!state.data) set({});
+    reload: (clear = false) => {
+      set(({ data }) => (clear ? {} : { data }));
       retry((n) => n + 1);
     },
   };
@@ -39,7 +45,15 @@ export function ResearchProfile({
   notify: (message: string) => void;
 }) {
   const { data, error, reload } = useProfileRead(api.read);
-  const interests = useProfileRead(api.interests);
+  const loadInterests = useCallback(
+    async (signal: AbortSignal) => {
+      const result = await api.interests(signal);
+      if (result.status === "error") throw new Error("Interests unavailable");
+      return result;
+    },
+    [api],
+  );
+  const interests = useProfileRead(loadInterests);
   const activeProfile = useRef<HTMLDivElement>(null);
   return (
     <div ref={activeProfile} className="mt-6 space-y-6 text-sm text-gray-750">
@@ -67,7 +81,7 @@ export function ResearchProfile({
                 )}
               />
             </span>
-            <Button variant="outline" onClick={reload}>
+            <Button variant="outline" onClick={() => reload()}>
               Try again
             </Button>
           </div>
@@ -88,7 +102,10 @@ export function ResearchProfile({
           }}
         />
       )}
-      <InterestList {...interests} />
+      <InterestList
+        {...interests}
+        reload={() => interests.reload(interests.data?.status === "pending")}
+      />
     </div>
   );
 }

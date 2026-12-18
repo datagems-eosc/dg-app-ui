@@ -10,6 +10,7 @@ import { usePathname } from "next/navigation";
 import { signOut, useSession } from "next-auth/react";
 import type React from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useCollections } from "@/contexts/CollectionsContext";
 import { useApi } from "@/hooks/useApi";
 import { clearConversationSelection } from "@/lib/chatSelection/conversationSelection";
@@ -45,6 +46,8 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
   const api = useApi();
   const pathname = usePathname();
   const mainRef = useRef<HTMLElement>(null);
+  const openButton = useRef<HTMLButtonElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isMobile, setIsMobile] = useState(false);
   const [isTablet, setIsTablet] = useState(false);
@@ -164,7 +167,9 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
 
   const toggleSidebar = () => {
     const nextOpen = !isSidebarOpen;
-    setIsSidebarOpen(nextOpen);
+    flushSync(() => setIsSidebarOpen(nextOpen));
+    const target = nextOpen ? closeButton : openButton;
+    target.current?.focus({ preventScroll: true });
     // When opening the sidebar on tablets, notify pages to close their right panels
     if (nextOpen && isTablet) {
       window.dispatchEvent(new CustomEvent("sidebarOpenedForTablet"));
@@ -235,7 +240,8 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
         href={`#${MAIN_CONTENT_ID}`}
         onClick={() => {
           // The open phone sidebar covers main content completely.
-          if (isMobile) setIsSidebarOpen(false);
+          if (isMobile && isSidebarOpen)
+            flushSync(() => setIsSidebarOpen(false));
           // Let the fragment jump use main's sticky-header scroll margin.
           mainRef.current?.focus({ preventScroll: true });
         }}
@@ -259,6 +265,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
       >
         {/* Sidebar Header */}
         <SidebarHeader
+          toggleRef={closeButton}
           isMobile={isMobile}
           session={session as any}
           onToggleSidebar={toggleSidebar}
@@ -283,12 +290,14 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
 
       {/* Main content area */}
       <div
+        inert={isMobile && isSidebarOpen}
         className={`flex-1 min-w-0 transition-[margin-left] duration-300 ease-in-out motion-reduce:transition-none ${
           isSidebarOpen && !isMobile ? "ml-80" : "ml-0"
         }`}
       >
         {/* Header */}
         <MainHeader
+          toggleRef={openButton}
           isMobile={isMobile}
           isSidebarOpen={isSidebarOpen}
           session={session as any}
