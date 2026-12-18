@@ -1,6 +1,6 @@
 # Answer data panel and Expert mode
 
-Every Chat answer with a result table or SQL shows one data panel. Its views come in a fixed order, and only those that apply appear:
+Every table in a [Chat answer](chat-answers.md), with its SQL, is shown in its own data panel. Its views come in a fixed order, and only those that apply appear:
 
 - **Table** (or **Value** when one row has one value): every returned column in returned order, fixed height with the header kept on top, a readable label with the original column name under it. ISO dates are shown in UTC ("1 Jul 2020"), a temperature whose column name gives its unit (`celsius`, `degc`, `kelvin`) gets the unit and one decimal place, and whole numbers are grouped by thousands.
 - **Chart**: only when one column is recognised as a date or time and at least one column is numeric, with at least two rows of distinct readable times. A column is a date or time when all its values are strict ISO times, or when it is named `time`, `timestamp`, `date` or `day` and has a readable value; with several such columns the one so named wins, and with several so named none is used. Number-like text with leading zeros (`00123`) or more than 15 digits stays text. **Show** picks up to five numeric columns to draw together, each in a fixed colour; one axis only, in °C when every drawn column is a °C temperature (K when every one is in kelvin), plain numbers otherwise. Long daily series label fewer months so the labels fit.

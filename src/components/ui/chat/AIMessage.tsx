@@ -3,7 +3,7 @@
 import { AIMessageActions } from "@ui/chat/AIMessageActions";
 import { AIMessageContent } from "@ui/chat/AIMessageContent";
 import { AIMessageHeader } from "@ui/chat/AIMessageHeader";
-import { AnswerSection } from "@ui/chat/answer/AnswerSection";
+import { AnswerParts } from "@ui/chat/answer/AnswerParts";
 import { ChatRecommendations } from "@ui/chat/ChatRecommendations";
 import DatasetProposalBlock from "@ui/chat/DatasetProposalBlock";
 import { TemperatureMap } from "@ui/chat/TemperatureMap";
@@ -45,7 +45,11 @@ export function AIMessage({
     isLastAIMessage &&
     (message.recommendationsLoading ||
       (message.recommendations && message.recommendations.length > 0));
-  const location = resolveQueryLocation(message);
+  const tableParts =
+    message.parts?.filter((part) => part.type === "table") ?? [];
+  const hasQueryLocation = tableParts.some(
+    (part) => resolveQueryLocation(part) !== null,
+  );
 
   return (
     <div className="w-full max-w-full space-y-4 shadow-s1 border border-slate-350 rounded-2xl p-4 sm:px-6 sm:py-5">
@@ -66,12 +70,12 @@ export function AIMessage({
         />
       ) : (
         <>
-          {location ? null : (
+          {hasQueryLocation ? null : (
             <TemperatureMap
               content={message.content}
               latitude={message.latitude}
               longitude={message.longitude}
-              tableData={message.tableData}
+              tableData={tableParts[0]?.table}
               baseRadius={90}
               heatOpacity={0.55}
               requireTableData={false}
@@ -80,7 +84,12 @@ export function AIMessage({
           {message.content.trim() !== "" && (
             <AIMessageContent content={message.content} />
           )}
-          <AnswerSection message={message} location={location} />
+          {message.parts && (
+            <AnswerParts
+              parts={message.parts}
+              hasMissingPart={message.hasMissingPart}
+            />
+          )}
           <AIMessageActions
             sources={message.sources}
             onSourcesClick={onSourcesClick}

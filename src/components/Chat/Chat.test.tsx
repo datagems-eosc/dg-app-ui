@@ -2314,6 +2314,59 @@ describe("Chat – saves the selection before asking (D18)", () => {
     expect(saveSelection).toHaveBeenCalledExactlyOnceWith("conv-1", ["ds-2"]);
   });
 
+  const askedWith = (
+    conversationId: string,
+    query: string,
+    datasetIds: string[],
+  ) => ({
+    conversationOptions: { conversationId, autoCreateConversation: false },
+    project: { fields: ["question", "data", "status", "entries"] },
+    query,
+    resultCount: 100,
+    datasetIds,
+  });
+
+  it("sends a first question with its datasets and the new conversation", async () => {
+    render(<StatefulChat selectedDatasets={["ds-1", "ds-2"]} />);
+
+    await send("rain in Athens?");
+
+    await waitFor(() =>
+      expect(api.searchInDataExplore).toHaveBeenCalledExactlyOnceWith(
+        askedWith("conv-2", "rain in Athens?", ["ds-1", "ds-2"]),
+      ),
+    );
+  });
+
+  it("sends a follow-up question with the datasets selected now", async () => {
+    inConversation(["ds-1", "ds-2"], vi.fn().mockResolvedValue(true));
+    await act(async () => {
+      fireEvent.click(
+        screen.getAllByRole("button", { name: "Remove ds-2" })[0],
+      );
+    });
+
+    await send("and in Geneva?");
+
+    await waitFor(() =>
+      expect(api.searchInDataExplore).toHaveBeenCalledExactlyOnceWith(
+        askedWith("conv-1", "and in Geneva?", ["ds-1"]),
+      ),
+    );
+  });
+
+  it("sends an accepted proposal as the original question", async () => {
+    inConversation(["ds-2"], vi.fn().mockResolvedValue(true));
+
+    await click("Use these datasets");
+
+    await waitFor(() =>
+      expect(api.searchInDataExplore).toHaveBeenCalledExactlyOnceWith(
+        askedWith("conv-1", "average rainfall in Basel", ["ds-2"]),
+      ),
+    );
+  });
+
   it("not for the first question of a new chat, which saves its datasets itself", async () => {
     const saveSelection = vi.fn().mockResolvedValue(true);
     renderChat({ selectedDatasets: ["ds-1"], saveSelection });

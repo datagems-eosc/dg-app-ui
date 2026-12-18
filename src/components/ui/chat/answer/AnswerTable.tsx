@@ -1,11 +1,15 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { formatCell } from "@/lib/answerData/format";
 import type { AnswerColumn, AnswerData } from "@/lib/answerData/interpret";
 import { parseTimeValue } from "@/lib/answerData/timeValue";
 
+export type WrittenCells = ReactNode[][];
+
 interface AnswerTableProps {
   data: AnswerData;
+  writtenCells?: WrittenCells;
 }
 
 function MissingCell() {
@@ -39,7 +43,7 @@ function Cell({ column, value }: { column: AnswerColumn; value: unknown }) {
 }
 
 /** The returned rows in returned order: fixed height, header stays on top. */
-export function AnswerTable({ data }: AnswerTableProps) {
+export function AnswerTable({ data, writtenCells }: AnswerTableProps) {
   return (
     <section
       tabIndex={0}
@@ -58,24 +62,38 @@ export function AnswerTable({ data }: AnswerTableProps) {
                 }`}
               >
                 {column.label}
-                <code className="block font-mono text-xs font-normal text-slate-400">
-                  {column.name}
-                </code>
+                {!writtenCells && (
+                  <code className="block font-mono text-xs font-normal text-slate-400">
+                    {column.name}
+                  </code>
+                )}
               </th>
             ))}
           </tr>
         </thead>
         <tbody>
-          {data.rows.map((row) => (
+          {data.rows.map((row, rowIndex) => (
             <tr key={row.rowNumber}>
-              {data.columns.map((column) => (
+              {data.columns.map((column, columnIndex) => (
                 <td
                   key={column.name}
                   className={`whitespace-nowrap border-b border-slate-200 px-3.5 py-2 text-body-14-regular text-slate-850 tabular-nums [&+td]:border-l ${
                     column.kind === "number" ? "text-right" : "text-left"
                   }`}
                 >
-                  <Cell column={column} value={row.cells[column.name]} />
+                  {writtenCells?.[rowIndex][columnIndex] ? (
+                    <span
+                      className={
+                        column.kind === "text"
+                          ? "block w-max max-w-80 whitespace-normal"
+                          : undefined
+                      }
+                    >
+                      {writtenCells[rowIndex][columnIndex]}
+                    </span>
+                  ) : (
+                    <Cell column={column} value={row.cells[column.name]} />
+                  )}
                 </td>
               ))}
             </tr>
