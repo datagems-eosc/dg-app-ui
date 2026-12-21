@@ -16,11 +16,10 @@ interface HeadlineProps {
   box: RefObject<HTMLSpanElement | null>;
   ruler: RefObject<HTMLSpanElement | null>;
   muted: boolean;
+  cut: boolean;
 }
 
-function Headline({ id, text, shown, box, ruler, muted }: HeadlineProps) {
-  const cut = shown !== text;
-
+function Headline({ id, text, shown, box, ruler, muted, cut }: HeadlineProps) {
   return (
     <span ref={box} className="relative block min-w-0 overflow-hidden">
       <span
@@ -113,6 +112,7 @@ export default function DatasetChoiceRow({
               box={box}
               ruler={ruler}
               muted={disabled}
+              cut={cut}
             />
           ) : null}
         </span>
