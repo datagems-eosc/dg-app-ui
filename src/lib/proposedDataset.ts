@@ -18,3 +18,11 @@ export function toProposedDataset(
     ? { id: dataset.id, title: dataset.name, headline }
     : { id: dataset.id, title: dataset.name };
 }
+
+export function toProposedDatasets(
+  datasets: (ReturnedDataset | undefined)[],
+): ProposedDataset[] {
+  return datasets
+    .map(toProposedDataset)
+    .filter((entry): entry is ProposedDataset => entry !== null);
+}

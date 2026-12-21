@@ -131,6 +131,50 @@ test("parseConversationMessage - kind 1 keeps a stored proposal's headlines", ()
   ]);
 });
 
+test("parseConversationMessage - kind 1 does not name a stored dataset without an id", () => {
+  const msg = createMockConversationMessage({
+    kind: 1,
+    data: {
+      kind: 1,
+      payload: [
+        { dataset: { name: "Orphan Data" } },
+        { dataset: { id: "dataset-1", name: "Weather Data" } },
+      ],
+      version: "1.0",
+    },
+  });
+
+  const result = parseConversationMessage(msg, 0);
+
+  assert.equal(
+    result.content,
+    "Given your question, the following dataset might be useful: Weather Data",
+  );
+  assert.deepEqual(result.relatedDatasetIds, ["dataset-1"]);
+  assert.deepEqual(result.datasetProposal, [
+    { id: "dataset-1", title: "Weather Data" },
+  ]);
+});
+
+test("parseConversationMessage - kind 1 does not relate a stored dataset without a name", () => {
+  const msg = createMockConversationMessage({
+    kind: 1,
+    data: {
+      kind: 1,
+      payload: [
+        { dataset: { id: "dataset-unnamed" } },
+        { dataset: { id: "dataset-1", name: "Weather Data" } },
+      ],
+      version: "1.0",
+    },
+  });
+
+  const result = parseConversationMessage(msg, 0);
+
+  assert.deepEqual(result.relatedDatasetIds, ["dataset-1"]);
+  assert.equal(result.sources, 1);
+});
+
 test("parseConversationMessage - kind 1 with multiple datasets", () => {
   const msg = createMockConversationMessage({
     kind: 1,

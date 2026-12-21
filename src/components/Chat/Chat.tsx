@@ -35,9 +35,9 @@ import {
   parseConversationMessage,
   parseSearchInDataExploreResponse,
 } from "@/lib/messageUtils";
-import { toProposedDataset } from "@/lib/proposedDataset";
+import { toProposedDatasets } from "@/lib/proposedDataset";
 import { getNavigationUrl } from "@/lib/utils";
-import type { Message, ProposedDataset } from "@/types/chat";
+import type { Message } from "@/types/chat";
 import type { ApiCollection, Collection } from "@/types/collection";
 import AddDatasetsModal from "../AddDatasetsModal";
 import { PowerSearchProvider } from "../PowerSearch/PowerSearchContext";
@@ -538,7 +538,7 @@ export default function Chat({
     setShowDatasetChangeWarning(false);
 
     try {
-      let newSelectedDatasets = selectedDatasets;
+      const newSelectedDatasets = selectedDatasets;
       let foundDatasetNames: string[] | null = null;
 
       // For existing conversations, use the in-data-explore API directly
@@ -651,33 +651,24 @@ export default function Chat({
             .map((item) => item.dataset?.id)
             .filter((id) => typeof id === "string" && !kept.has(id)),
         );
-        newSelectedDatasets = results
-          .map((item) => item.dataset?.id)
-          .filter((id: string | undefined) => typeof id === "string");
-        raiseNotice(dropNotice("proposal", leftOut.size), newSelectedDatasets);
+        const datasetProposal = toProposedDatasets(
+          results.map((item) => item.dataset),
+        );
+        const proposedIds = datasetProposal.map((dataset) => dataset.id);
+        raiseNotice(dropNotice("proposal", leftOut.size), proposedIds);
         const userMessage: Message = {
           id: Date.now().toString(),
           type: "user",
           content: text,
           timestamp: new Date(),
         };
-        if (results.length > 0) {
-          foundDatasetNames = results
-            .map((item) => item.dataset?.name)
-            .filter((name: string | undefined) => typeof name === "string");
-          // Build a map of id -> name for sidebar fallback
-          const namesMap: Record<string, string> = {};
-          results.forEach((item) => {
-            if (item.dataset?.id && item.dataset?.name) {
-              namesMap[item.dataset.id] = item.dataset.name;
-            }
-          });
-          setSelectedDatasetNamesMap(namesMap);
-          onSelectedDatasetsChange(newSelectedDatasets);
-
-          const datasetProposal = results
-            .map((item) => toProposedDataset(item.dataset))
-            .filter((entry): entry is ProposedDataset => entry !== null);
+        if (datasetProposal.length > 0) {
+          setSelectedDatasetNamesMap(
+            Object.fromEntries(
+              datasetProposal.map((dataset) => [dataset.id, dataset.title]),
+            ),
+          );
+          onSelectedDatasetsChange(proposedIds);
 
           const proposalMessage: Message = {
             id: `proposal-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -685,7 +676,7 @@ export default function Chat({
             content: datasetProposalPrompt(datasetProposal.length),
             timestamp: new Date(),
             sources: datasetProposal.length,
-            relatedDatasetIds: datasetProposal.map((d) => d.id),
+            relatedDatasetIds: proposedIds,
             datasetProposal,
           };
 

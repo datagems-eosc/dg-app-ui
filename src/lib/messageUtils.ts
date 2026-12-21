@@ -7,7 +7,7 @@ import {
 } from "@/lib/answerParts/readAnswer";
 import { ApiErrorMessage } from "@/lib/apiErrors";
 import { logWarn } from "@/lib/logger";
-import { toProposedDataset } from "@/lib/proposedDataset";
+import { toProposedDatasets } from "@/lib/proposedDataset";
 import type { Message, ProposedDataset } from "@/types/chat";
 
 /** A failed answer shows only the cannot-answer copy: no SQL, table or map. */
@@ -113,10 +113,6 @@ function getMessageId(msg: unknown, idx: number): string {
   return String(idx);
 }
 
-interface DatasetPayloadItem {
-  dataset?: { id?: string; code?: string; name?: string; headline?: string };
-}
-
 type MessageType = "user" | "ai";
 
 export function parseConversationMessage(
@@ -143,17 +139,11 @@ export function parseConversationMessage(
     let relatedDatasetIds: string[] = [];
     let datasetProposal: ProposedDataset[] = [];
     if (Array.isArray(msg.data?.payload)) {
-      const names = (msg.data.payload as DatasetPayloadItem[])
-        .map((item) => item.dataset?.name)
-        .filter((n: string | undefined) => typeof n === "string");
-
-      relatedDatasetIds = (msg.data.payload as DatasetPayloadItem[])
-        .map((item) => item.dataset?.id)
-        .filter((id: string | undefined) => typeof id === "string") as string[];
-
-      datasetProposal = (msg.data.payload as DatasetPayloadItem[])
-        .map((item) => toProposedDataset(item.dataset))
-        .filter((entry): entry is ProposedDataset => entry !== null);
+      datasetProposal = toProposedDatasets(
+        msg.data.payload.map((item) => item.dataset),
+      );
+      relatedDatasetIds = datasetProposal.map((dataset) => dataset.id);
+      const names = datasetProposal.map((dataset) => dataset.title);
 
       if (names.length > 0) {
         if (names.length === 1) {

@@ -460,6 +460,43 @@ describe("Chat – first question without datasets", () => {
     expect(onSelectedDatasetsChange).toHaveBeenLastCalledWith(["ds-1"]);
   });
 
+  it("neither proposes nor selects a found dataset without an id or a name", async () => {
+    const onSelectedDatasetsChange = vi.fn();
+    api.searchCrossDataset.mockResolvedValue({
+      result: [
+        { dataset: { id: "ds-unnamed", permissions: ["searchdataset"] } },
+        crossDatasetResult.result[0],
+        { dataset: { name: "No id", permissions: ["searchdataset"] } },
+      ],
+    });
+    renderChat({ onSelectedDatasetsChange });
+    await ask();
+
+    expect(await screen.findByText("Proposed: Basel weather")).toBeVisible();
+    expect(screen.getAllByText(/^Proposed: /)).toHaveLength(1);
+    expect(onSelectedDatasetsChange).toHaveBeenLastCalledWith(["ds-1"]);
+  });
+
+  it("says no datasets were found when every searchable one lacks an id or a name", async () => {
+    const onSelectedDatasetsChange = vi.fn();
+    api.searchCrossDataset.mockResolvedValue({
+      result: [
+        { dataset: { id: "ds-unnamed", permissions: ["searchdataset"] } },
+        { dataset: { name: "No id", permissions: ["searchdataset"] } },
+      ],
+    });
+    renderChat({ onSelectedDatasetsChange });
+    await ask();
+
+    expect(
+      await screen.findByText("No datasets found for your query."),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Use these datasets" }),
+    ).toBeNull();
+    expect(onSelectedDatasetsChange).not.toHaveBeenCalled();
+  });
+
   it("proposes datasets without own grant when the user may search globally", async () => {
     forgetGlobalPermissions();
     api.sessionPrincipalId = "user-1";
