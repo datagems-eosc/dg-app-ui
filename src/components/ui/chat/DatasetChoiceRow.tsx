@@ -33,7 +33,7 @@ export default function DatasetChoiceRow({
       className={cn(
         "flex items-start gap-3 rounded-lg border px-4 py-3 transition-colors",
         checked
-          ? "border-blue-200 bg-blue-50"
+          ? "border-blue-650 bg-blue-75"
           : "border-slate-200 bg-white hover:border-slate-350",
         disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer",
       )}
