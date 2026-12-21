@@ -34,7 +34,11 @@ const dataset = {
   citeAs: "",
   permissions: ["editdataset"],
 };
-const metadata = { read: vi.fn(), startUpdate: vi.fn() };
+const metadata = {
+  findActiveUpdate: vi.fn().mockResolvedValue(null),
+  read: vi.fn(),
+  startUpdate: vi.fn(),
+};
 const getProcess = vi.fn();
 const onRefresh = vi.fn();
 let principalId = scope.principalId;
@@ -94,6 +98,7 @@ beforeEach(() => {
   principalId = scope.principalId;
   credentialVersion = 0;
   workflowStatus = 0;
+  metadata.findActiveUpdate.mockReset().mockResolvedValue(null);
   metadata.read.mockReset().mockResolvedValue(dataset);
   metadata.startUpdate.mockReset().mockResolvedValue("metadata-run");
   getProcess.mockReset().mockImplementation(async (id) =>
@@ -121,6 +126,19 @@ async function changeTitle(name = "Edited readings") {
   return title;
 }
 
+it.each([null, "old-run"])(
+  "opens the active update with cached reference %s",
+  async (cached) => {
+    if (cached) window.localStorage.setItem(storageKey, cached);
+    metadata.findActiveUpdate.mockResolvedValueOnce("remote-run");
+    render(section());
+    await open("View progress");
+    expect(await progress()).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Edit metadata" })).toBeNull();
+    expect(getProcess.mock.calls[0][0]).toBe("remote-run");
+  },
+);
+
 it.each([
   {
     status: 403,
@@ -131,6 +149,11 @@ it.each([
     status: 400,
     notice: "Enter a description accepted by Gateway.",
     refresh: false,
+  },
+  {
+    status: 409,
+    notice: "This dataset can't be updated right now",
+    refresh: true,
   },
   {
     status: 503,
@@ -167,11 +190,17 @@ it.each([
     expect(await screen.findByText(notice)).toBeVisible();
     expect(title).toHaveValue("Edited readings");
     if (refresh) expect(button("Save changes")).toBeDisabled();
+    if (status === 409)
+      metadata.findActiveUpdate.mockResolvedValueOnce("remote-run");
 
     fireEvent.click(button("Cancel"));
     fireEvent.click(button("Discard changes"));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(onRefresh).toHaveBeenCalledTimes(refresh ? 1 : 0);
+    if (status === 409)
+      expect(
+        await screen.findByRole("button", { name: "View progress" }),
+      ).toBeVisible();
     expect(metadata.startUpdate).toHaveBeenCalledOnce();
   },
 );
@@ -214,15 +243,17 @@ it("blocks closing during Save and restores progress in a fresh tab for the same
   expect(getProcess).toHaveBeenCalledTimes(2);
 });
 
-it.each(["missing", "failed"])(
+it.each(["missing", "failed", "forbidden"])(
   "dismisses a %s workflow reference",
   async (state) => {
     window.localStorage.setItem(storageKey, "metadata-run");
     workflowStatus = 1;
-    if (state === "missing") {
+    if (state !== "failed") {
       getProcess.mockResolvedValue({
         ok: false,
-        failure: { kind: "unavailable-reference" },
+        failure: {
+          kind: state === "missing" ? "unavailable-reference" : "forbidden",
+        },
       });
     }
     render(section());
@@ -231,7 +262,9 @@ it.each(["missing", "failed"])(
       await screen.findByRole("button", { name: "Dismiss progress" }),
     );
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(button("Edit metadata")).toBeVisible();
+    expect(
+      await screen.findByRole("button", { name: "Edit metadata" }),
+    ).toBeVisible();
     expect(window.localStorage.getItem(storageKey)).toBeNull();
   },
 );

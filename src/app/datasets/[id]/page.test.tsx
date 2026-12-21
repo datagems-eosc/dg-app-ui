@@ -37,6 +37,7 @@ const mockGetDatasetById = vi.fn();
 const mockGetFieldsOfScience = vi.fn();
 const mockGetCurrentUserContextGrants = vi.fn();
 const mockMetadataGateway = {
+  findActiveUpdate: async () => null,
   read: vi.fn(),
   startUpdate: vi.fn(),
 };
@@ -212,7 +213,7 @@ it.each([false, true])(
       within(sidebar).getByRole("heading", { name: "Metadata" }),
     ).toBeVisible();
     await userEvent.click(
-      within(sidebar).getByRole("button", { name: "Edit metadata" }),
+      await within(sidebar).findByRole("button", { name: "Edit metadata" }),
     );
     const dialog = await screen.findByRole("dialog", { name: "Edit metadata" });
     expect(

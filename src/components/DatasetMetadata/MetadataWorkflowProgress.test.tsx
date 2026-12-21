@@ -23,13 +23,13 @@ const expected = {
   fieldOfScience: [],
   license: "cc-by-4.0",
   country: ["PL"],
+  language: [],
+  url: "",
+  citeAs: "",
 };
 const submission = {
   baseline: {
     ...expected,
-    language: [],
-    url: "",
-    citeAs: "",
     permissions: ["editdataset"],
   },
   update: expected,
@@ -189,10 +189,12 @@ it("rechecks saved metadata after a failed read without losing completed progres
   expect(readMetadata.mock.calls[1]?.[0]).toBe(expected.id);
 });
 
-it("does not show a result for a process belonging to another dataset", () => {
+it("does not show a result for a process belonging to another dataset", async () => {
+  const dismiss = vi.fn();
   reportedDataset = asDatasetId("another-dataset");
   render(
     <MetadataWorkflowProgress
+      onDone={dismiss}
       datasetId={expected.id}
       workflow={workflow()}
       onEditAfterFailure={vi.fn()}
@@ -204,4 +206,85 @@ it("does not show a result for a process belonging to another dataset", () => {
   ).toBeVisible();
   expect(screen.queryByText("Update complete")).toBeNull();
   expect(readMetadata).not.toHaveBeenCalled();
+  await userEvent.click(
+    screen.getByRole("button", { name: "Dismiss progress" }),
+  );
+  expect(dismiss).toHaveBeenCalledOnce();
+});
+
+it("explains a search failure after the metadata was saved", () => {
+  processView = {
+    ...succeededReadableView,
+    processing: "failed",
+    stages: [
+      {
+        stepDefinitionId: asStepDefinitionId("save"),
+        kind: { kind: "known", code: 6, name: "DatasetDmmMetadataUpdate" },
+        state: "succeeded",
+      },
+      {
+        stepDefinitionId: asStepDefinitionId("search"),
+        kind: { kind: "known", code: 7, name: "DatasetCddMetadataUpdate" },
+        state: "failed",
+      },
+    ],
+  };
+  render(
+    <MetadataWorkflowProgress
+      datasetId={expected.id}
+      workflow={workflow()}
+      onEditAfterFailure={vi.fn()}
+      job={{ id: processInstanceId, submission }}
+    />,
+  );
+  expect(
+    screen.getByText(
+      /Your metadata was saved. Search results may still show the previous values/,
+    ),
+  ).toBeVisible();
+});
+
+it.each([
+  [
+    6,
+    "DatasetDmmMetadataUpdate",
+    "We couldn't confirm that your changes were saved.",
+  ],
+  [
+    8,
+    "DatasetPackagingMetadataUpdate",
+    "The downloadable package may still contain the previous metadata.",
+  ],
+  [
+    9,
+    "DatasetRecommenderMetadataUpdate",
+    "Recommendations may still use the previous metadata.",
+  ],
+  [
+    10,
+    "DatasetLinkingMetadataUpdate",
+    "Dataset links may still reflect the previous metadata.",
+  ],
+] as const)("explains a failure at step %i", (code, name, message) => {
+  processView = {
+    ...succeededReadableView,
+    processing: "failed",
+    stages: [
+      {
+        stepDefinitionId: asStepDefinitionId("step"),
+        kind: { kind: "known", code, name },
+        state: "failed",
+      },
+    ],
+  };
+  render(
+    <MetadataWorkflowProgress
+      datasetId={expected.id}
+      workflow={workflow()}
+      onEditAfterFailure={vi.fn()}
+      job={{ id: processInstanceId, submission }}
+    />,
+  );
+  expect(screen.getByText((text) => text.startsWith(message))).toBeVisible();
+  expect(screen.queryByText(/Your metadata was saved/)).toBeNull();
 });

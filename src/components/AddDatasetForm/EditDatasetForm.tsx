@@ -147,9 +147,11 @@ function ScopedEditDataset({
   const { datasetMetadata, datasetPermissions, getFieldsOfScience } = useApi();
   const [state, setState] = useState<ReadState>({ kind: "loading" });
   const [editingAfterFailure, setEditingAfterFailure] = useState(false);
-  const { job, setJob } = useMetadataWorkflowJob(
+  const { job, setJob, checking } = useMetadataWorkflowJob(
     dialog ? null : datasetPermissions.scope,
     datasetId,
+    datasetMetadata,
+    { discover: state.kind === "ready" },
   );
   const showProgress =
     state.kind === "ready" && job !== null && !editingAfterFailure;
@@ -232,6 +234,10 @@ function ScopedEditDataset({
     },
   });
 
+  if (checking)
+    return (
+      <Notice tone="neutral" title="Checking for metadata updates" active />
+    );
   if (showProgress) {
     const back = () =>
       router.push(getNavigationUrl(APP_ROUTES.DATASET_DETAILS(datasetId)));
@@ -469,12 +475,10 @@ function EditableMetadataForm({
   const notice: SaveNotice | null =
     saveState === "unchanged" && isDirty ? null : SAVE_NOTICES[saveState];
   const failedUpdate = failedSubmission?.update;
-  const retryUpdate =
-    !isDirty && failedUpdate && matchesMetadataUpdate(source, failedUpdate)
-      ? failedUpdate
-      : undefined;
   const retry =
     !isDirty && (failedSubmission !== undefined || retryFromCurrent);
+  const resubmitStored =
+    retry && (!failedUpdate || !matchesMetadataUpdate(source, failedUpdate));
   const canSubmit = !notice?.locks && (isDirty || retry);
   const onDirtyChange = dialog?.onDirtyChange;
   useLayoutEffect(() => {
@@ -506,6 +510,7 @@ function EditableMetadataForm({
         restrictAccess("denied");
         break;
       case 409:
+        dialog?.onRefreshNeeded();
         setSaveState("process-active");
         break;
       case 404:
@@ -545,10 +550,6 @@ function EditableMetadataForm({
         case "allowed":
           break;
       }
-      if (retryUpdate && !matchesMetadataUpdate(current.dataset, retryUpdate)) {
-        setSaveState("conflict");
-        return;
-      }
       const result = prepareMetadataUpdate(
         source,
         draft,
@@ -560,6 +561,10 @@ function EditableMetadataForm({
         setSaveState(result.conflict ? "conflict" : "idle");
         return;
       }
+      if (retry && !matchesMetadataUpdate(source, result.update)) {
+        setSaveState("conflict");
+        return;
+      }
       if (!retry && matchesMetadataUpdate(current.dataset, result.update)) {
         setEditor({
           source: current.dataset,
@@ -568,7 +573,7 @@ function EditableMetadataForm({
         setSaveState("unchanged");
         return;
       }
-      const update = retryUpdate ?? result.update;
+      const update = result.update;
       const id = await startUpdate(update, signal).catch((error: unknown) => {
         if (!signal.aborted) showWriteError(error);
         return null;
@@ -630,6 +635,13 @@ function EditableMetadataForm({
       </div>
 
       <div className={cn("mt-6", dialog && "shrink-0")} aria-live="polite">
+        {resubmitStored && !notice && (
+          <Notice
+            tone="neutral"
+            title="Review the saved metadata"
+            body="These are the values currently saved for this dataset. Changes from the failed update may be missing. Check the fields before submitting again."
+          />
+        )}
         {notice && (
           <Notice
             tone={notice.tone}
@@ -646,7 +658,13 @@ function EditableMetadataForm({
         )}
       >
         <Button type="submit" disabled={!canSubmit}>
-          {saving ? "Saving changes…" : retry ? "Retry update" : "Save changes"}
+          {saving
+            ? "Saving changes…"
+            : resubmitStored
+              ? "Resubmit saved values"
+              : retry
+                ? "Retry update"
+                : "Save changes"}
         </Button>
         <Button
           type="button"

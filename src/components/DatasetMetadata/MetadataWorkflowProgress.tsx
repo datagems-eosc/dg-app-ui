@@ -11,12 +11,43 @@ import type { MetadataWorkflowJob } from "@/hooks/useMetadataWorkflowJob";
 import { matchesMetadataUpdate } from "@/lib/datasetMetadata/form";
 import type { ProcessingState, StageView } from "@/lib/datasetOnboarding/types";
 
-const stageLabels = new Map([
-  ["DatasetDmmMetadataUpdate", "Save dataset metadata"],
-  ["DatasetCddMetadataUpdate", "Refresh the search index"],
-  ["DatasetPackagingMetadataUpdate", "Update dataset packaging"],
-  ["DatasetRecommenderMetadataUpdate", "Update recommendations"],
-  ["DatasetLinkingMetadataUpdate", "Update dataset linking"],
+const metadataSteps = new Map([
+  [
+    "DatasetDmmMetadataUpdate",
+    {
+      label: "Save dataset metadata",
+      failure: "We couldn't confirm that your changes were saved.",
+    },
+  ],
+  [
+    "DatasetCddMetadataUpdate",
+    {
+      label: "Refresh the search index",
+      failure: "Search results may still show the previous values.",
+    },
+  ],
+  [
+    "DatasetPackagingMetadataUpdate",
+    {
+      label: "Update dataset packaging",
+      failure:
+        "The downloadable package may still contain the previous metadata.",
+    },
+  ],
+  [
+    "DatasetRecommenderMetadataUpdate",
+    {
+      label: "Update recommendations",
+      failure: "Recommendations may still use the previous metadata.",
+    },
+  ],
+  [
+    "DatasetLinkingMetadataUpdate",
+    {
+      label: "Update dataset linking",
+      failure: "Dataset links may still reflect the previous metadata.",
+    },
+  ],
 ]);
 
 function metadataStage(stage: StageView, failed: boolean): StageView {
@@ -27,7 +58,25 @@ function metadataStage(stage: StageView, failed: boolean): StageView {
   return stage;
 }
 
-function metadataHeadline(state: ProcessingState) {
+function failureMessage(stages: readonly StageView[]) {
+  const failed = stages.find((stage) => stage.state === "failed")?.kind;
+  const saved = stages.some(
+    (stage) =>
+      stage.state === "succeeded" &&
+      stage.kind?.kind === "known" &&
+      stage.kind.name === "DatasetDmmMetadataUpdate",
+  );
+  const cause =
+    (failed?.kind === "known" && metadataSteps.get(failed.name)?.failure) ||
+    "Some services may still be using the previous metadata.";
+  const prefix = saved ? "Your metadata was saved. " : "";
+  return `${prefix}${cause} Open Edit metadata to review the values and try again.`;
+}
+
+function metadataHeadline(
+  state: ProcessingState,
+  stages: readonly StageView[],
+) {
   const headline = headlineOf(state);
   if (state === "running" || state === "pending") {
     return {
@@ -40,7 +89,7 @@ function metadataHeadline(state: ProcessingState) {
     return {
       ...headline,
       title: "Metadata update incomplete",
-      body: "Some services may still be using the previous metadata.",
+      body: failureMessage(stages),
     };
   }
   if (state === "succeeded") return { ...headline, title: "Update complete" };
@@ -110,7 +159,17 @@ export function MetadataWorkflowProgress({
 
   if (reportedDataset && !matchingDataset) {
     return (
-      <Notice tone="problem" title="We couldn't verify the update reference" />
+      <>
+        <Notice
+          tone="problem"
+          title="We couldn't verify the update reference"
+        />
+        {onDone && (
+          <Button type="button" onClick={onDone}>
+            Dismiss progress
+          </Button>
+        )}
+      </>
     );
   }
 
@@ -122,7 +181,8 @@ export function MetadataWorkflowProgress({
     (verification === "unconfirmed" ||
       (verification === "checking" && verificationAttempt > 0));
   const missingReference = workflow.stopReason === "reference-unavailable";
-  const canDismiss = failed || missingReference;
+  const canDismiss =
+    failed || missingReference || workflow.stopReason === "access-denied";
   const canFinish =
     onDone && (canDismiss || (completed && verification !== "checking"));
 
@@ -156,10 +216,15 @@ export function MetadataWorkflowProgress({
           }}
           onCheckAgain={completed || failed ? undefined : workflow.checkAgain}
           onRetryConfiguration={workflow.retryConfiguration}
-          getHeadline={metadataHeadline}
+          getHeadline={(state) =>
+            metadataHeadline(state, [
+              ...workflow.view.stages,
+              ...workflow.view.unmatchedSteps,
+            ])
+          }
           getStageLabel={(stage) =>
             (stage.kind?.kind === "known" &&
-              stageLabels.get(stage.kind.name)) ||
+              metadataSteps.get(stage.kind.name)?.label) ||
             "Processing step"
           }
           stageHeading="h3"

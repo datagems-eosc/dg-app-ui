@@ -135,15 +135,17 @@ export function prepareMetadataUpdate(
     fieldOfScience,
     license: licenseChanged ? classification.license : current.license,
     country: countryChanged ? classification.countries : current.country,
-    ...(!sameList(classification.languages, source.language)
-      ? { language: classification.languages }
-      : {}),
-    ...(additionalInfo.sourceLink !== source.url
-      ? { url: additionalInfo.sourceLink.trim() }
-      : {}),
-    ...(additionalInfo.referenceString !== source.citeAs
-      ? { citeAs: additionalInfo.referenceString }
-      : {}),
+    language: sameList(classification.languages, source.language)
+      ? current.language
+      : classification.languages,
+    url:
+      additionalInfo.sourceLink === source.url
+        ? current.url
+        : additionalInfo.sourceLink.trim(),
+    citeAs:
+      additionalInfo.referenceString === source.citeAs
+        ? current.citeAs
+        : additionalInfo.referenceString,
   };
 
   if (!update.name.trim()) errors.basicInfo.title = "Title is required";
@@ -185,22 +187,19 @@ export function prepareMetadataUpdate(
   if (update.country.length !== 1 || !update.country[0]?.trim()) {
     errors.classification.countries = "Enter one country";
   }
-  if (update.language?.length === 0 && current.language.length > 0) {
+  if (!update.language.length && current.language.length) {
     errors.classification.languages = "Language can’t be cleared yet";
   }
-  if (update.url === "" && current.url) {
+  if (!update.url && current.url) {
     errors.additionalInfo.sourceLink = "Source link can’t be cleared yet";
   }
-  if (update.citeAs?.trim() === "" && current.citeAs) {
+  if (!update.citeAs.trim() && current.citeAs.trim()) {
     errors.additionalInfo.referenceString = "Citation can’t be cleared yet";
   }
   if (update.url && !isWebUrl(update.url)) {
     errors.additionalInfo.sourceLink = "Enter a valid HTTP or HTTPS URL";
   }
-  if (
-    update.citeAs !== undefined &&
-    update.citeAs.length > DATASET_TEXT_LIMITS.citation
-  ) {
+  if (update.citeAs.length > DATASET_TEXT_LIMITS.citation) {
     errors.additionalInfo.referenceString = `Enter a citation of up to ${DATASET_TEXT_LIMITS.citation} characters`;
   }
   if (

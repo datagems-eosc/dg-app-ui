@@ -57,9 +57,11 @@ export default function DatasetMetadataSection({
   const [needsRefresh, setNeedsRefresh] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
-  const { job, setJob } = useMetadataWorkflowJob(
-    useApi().datasetPermissions.scope,
+  const { datasetMetadata, datasetPermissions } = useApi();
+  const { job, setJob, checking, recheck } = useMetadataWorkflowJob(
+    datasetPermissions.scope,
     datasetId,
+    datasetMetadata,
     { observeShared: !open },
   );
   const workflow = useDatasetOnboardingRoute({
@@ -98,6 +100,7 @@ export default function DatasetMetadataSection({
     setOpen(false);
     if (needsRefresh) {
       setNeedsRefresh(false);
+      recheck();
       onRefresh();
     }
     if (workflowStatus === "succeeded") setJob(null);
@@ -120,7 +123,14 @@ export default function DatasetMetadataSection({
           type="button"
           variant="outline"
           size="sm"
-          aria-label={job ? undefined : "Edit metadata"}
+          disabled={checking}
+          aria-label={
+            checking
+              ? "Checking for metadata updates"
+              : job
+                ? undefined
+                : "Edit metadata"
+          }
           onClick={() => setOpen(true)}
           className="shrink-0 gap-1.5 max-lg:h-11"
         >
@@ -188,6 +198,7 @@ export default function DatasetMetadataSection({
                       onDone={() => {
                         close();
                         setJob(null);
+                        if (workflowStatus !== "succeeded") recheck();
                       }}
                     />
                   ) : (

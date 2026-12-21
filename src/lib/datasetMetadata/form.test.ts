@@ -32,8 +32,14 @@ it.each<{
   alreadySaved?: boolean;
 }>([
   {
-    scenario: "reuses fresh required fields when editing a different field",
-    current: { description: "A colleague's description", country: ["Germany"] },
+    scenario:
+      "reuses fresh required and optional fields when editing a different field",
+    current: {
+      description: "A colleague's description",
+      country: ["Germany"],
+      language: ["de"],
+      url: "https://new.example/",
+    },
     edit: (draft) => {
       draft.additionalInfo.referenceString = "New citation";
     },
@@ -42,6 +48,8 @@ it.each<{
         description: "A colleague's description",
         country: ["Germany"],
         citeAs: "New citation",
+        language: ["de"],
+        url: "https://new.example/",
       }),
     },
   },
@@ -76,17 +84,19 @@ it.each<{
     },
   },
   {
-    scenario: "rejects clears unsupported by the Gateway",
+    scenario: "blocks clearing stored values while dev rejects empty metadata",
     edit: (draft) => {
       draft.classification.languages = [];
       draft.additionalInfo = { sourceLink: "", referenceString: "" };
     },
     expected: {
       errors: expect.objectContaining({
-        classification: { languages: "Language can’t be cleared yet" },
+        classification: {
+          languages: expect.stringContaining("can’t be cleared"),
+        },
         additionalInfo: {
-          sourceLink: "Source link can’t be cleared yet",
-          referenceString: "Citation can’t be cleared yet",
+          sourceLink: expect.stringContaining("can’t be cleared"),
+          referenceString: expect.stringContaining("can’t be cleared"),
         },
       }),
       update: undefined,

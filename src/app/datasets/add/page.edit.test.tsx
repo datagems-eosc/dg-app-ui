@@ -44,12 +44,45 @@ describe("/datasets/add metadata editor", () => {
     ).toBe(false);
   });
 
+  it("tracks an active metadata update started in another browser before offering edits", async () => {
+    const run = {
+      id: OTHER_PRINCIPAL,
+      processId: "40bafc09-ffdd-4b21-a11d-adc2f886fcf7",
+      status: 0,
+      dataset: { id: PRINCIPAL },
+    };
+    const urls = stubFetch(editableDataset(), undefined, {
+      workflow: (path) =>
+        Response.json(
+          path.endsWith("/query")
+            ? { items: [{ ...run, id: PRINCIPAL, processId: PRINCIPAL }, run] }
+            : path.endsWith("/config")
+              ? { items: [] }
+              : run,
+        ),
+    });
+    mountEditRoute();
+    await waitFor(() =>
+      expect(
+        urls.some((url) =>
+          new URL(url).pathname.endsWith(
+            `/workflow-process/${OTHER_PRINCIPAL}`,
+          ),
+        ),
+      ).toBe(true),
+    );
+    expect(
+      screen.getByRole("heading", { name: "Metadata update progress" }),
+    ).toBeVisible();
+    expect(screen.queryByRole("textbox", { name: /Title/ })).toBeNull();
+  });
+
   it("starts the workflow for a dataset without a publication date using only contract fields", async () => {
     const dataset = {
       ...editableDataset(),
       datePublished: null,
       doi: "10.0000/example",
-      url: "legacy URI",
+      language: ["en"],
     };
     const update = vi.fn((_body: Record<string, unknown>) =>
       Response.json({ id: OTHER_PRINCIPAL, processId: PRINCIPAL }),
@@ -74,13 +107,16 @@ describe("/datasets/add metadata editor", () => {
       keywords: dataset.keywords,
       fieldOfScience: dataset.fieldOfScience,
       country: dataset.country,
+      language: dataset.language,
+      citeAs: dataset.citeAs,
+      url: dataset.url,
     });
     expect(
       urls.some((url) => {
         const { pathname, searchParams } = new URL(url);
         return (
           pathname.endsWith("/workflow-process/update-metadata") &&
-          !searchParams.has("f")
+          searchParams.get("f") === "Id"
         );
       }),
     ).toBe(true);
@@ -142,46 +178,62 @@ describe("/datasets/add metadata editor", () => {
     );
   });
 
-  it("retries a tracked failed workflow after a reload using current metadata", async () => {
-    window.localStorage.setItem(
-      `metadata-update:${JSON.stringify([API_BASE, PRINCIPAL, PRINCIPAL])}`,
-      OTHER_PRINCIPAL,
-    );
-    const dataset = editableDataset();
-    const startUpdate = vi.fn(() => Response.json({ id: OTHER_PRINCIPAL }));
-    stubFetch(dataset, startUpdate, {
-      workflow: (path) =>
-        path.endsWith("/config")
-          ? Response.json({ items: [] })
-          : Response.json({
-              id: OTHER_PRINCIPAL,
-              status: 1,
-              dataset: { id: PRINCIPAL },
-            }),
-    });
-    mountEditRoute();
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Edit metadata" }),
-    );
-    expect(await screen.findByRole("textbox", { name: /Title/ })).toHaveValue(
-      dataset.name,
-    );
-    dataset.name = "Title from the fresh read";
-    fireEvent.click(screen.getByRole("button", { name: "Retry update" }));
+  it.each([false, true])(
+    "resubmits only reviewed stored values after reload (concurrent edit: %s)",
+    async (concurrent) => {
+      window.localStorage.setItem(
+        `metadata-update:${JSON.stringify([API_BASE, PRINCIPAL, PRINCIPAL])}`,
+        OTHER_PRINCIPAL,
+      );
+      const dataset = editableDataset();
+      const startUpdate = vi.fn(() => Response.json({ id: OTHER_PRINCIPAL }));
+      stubFetch(dataset, startUpdate, {
+        workflow: (path) =>
+          path.endsWith("/config")
+            ? Response.json({ items: [] })
+            : Response.json({
+                id: OTHER_PRINCIPAL,
+                status: 1,
+                dataset: { id: PRINCIPAL },
+              }),
+      });
+      mountEditRoute();
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Edit metadata" }),
+      );
+      expect(await screen.findByRole("textbox", { name: /Title/ })).toHaveValue(
+        dataset.name,
+      );
+      expect(screen.getByText("Review the saved metadata")).toBeVisible();
+      if (concurrent) dataset.name = "Title from the fresh read";
+      fireEvent.click(
+        screen.getByRole("button", { name: "Resubmit saved values" }),
+      );
+      if (concurrent) {
+        expect(
+          await screen.findByText("The dataset changed while you were editing"),
+        ).toBeVisible();
+        expect(startUpdate).not.toHaveBeenCalled();
+        return;
+      }
 
-    await waitFor(() =>
-      expect(startUpdate).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({
-          id: PRINCIPAL,
-          name: "Title from the fresh read",
-        }),
-      ),
-    );
-    await act(async () => {});
-    expect(startUpdate).toHaveBeenCalledOnce();
-  });
+      await waitFor(() =>
+        expect(startUpdate).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({
+            id: PRINCIPAL,
+            name: dataset.name,
+            url: dataset.url,
+            citeAs: dataset.citeAs,
+            language: [],
+          }),
+        ),
+      );
+      await act(async () => {});
+      expect(startUpdate).toHaveBeenCalledOnce();
+    },
+  );
 
-  it("renders the five configured Gateway metadata steps and the reported skipped state", async () => {
+  it("shows four skipped steps when Gateway reports only the metadata save for a license change", async () => {
     const steps = [
       { id: "dmm", kind: 6, order: 0, taskId: "DatasetDmmMetadataUpdate" },
       { id: "cdd", kind: 7, order: 1, taskId: "DatasetCddMetadataUpdate" },
@@ -210,6 +262,10 @@ describe("/datasets/add metadata editor", () => {
       return Response.json({ id: OTHER_PRINCIPAL });
     });
     stubFetch(dataset, startUpdate, {
+      licenses: [
+        { code: "cc-by-4.0", name: "CC BY 4.0" },
+        { code: "cc0-1.0", name: "CC0 1.0" },
+      ],
       workflow: (path) =>
         path.endsWith("/config")
           ? Response.json({ items: [{ id: "metadata", kind: 6, steps }] })
@@ -221,15 +277,14 @@ describe("/datasets/add metadata editor", () => {
               steps: steps.map(({ id, order }) => ({
                 id: `run-${id}`,
                 stepId: id,
-                status: order === 1 ? 4 : 2,
+                status: order === 0 ? 2 : 4,
               })),
             }),
     });
     mountEditRoute();
 
-    fireEvent.change(await screen.findByRole("textbox", { name: /Title/ }), {
-      target: { value: "Updated ocean readings" },
-    });
+    fireEvent.click(await screen.findByRole("button", { name: "CC BY 4.0" }));
+    fireEvent.click(screen.getByRole("button", { name: "CC0 1.0" }));
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
     expect(await screen.findByText("Save dataset metadata")).toBeVisible();
@@ -237,7 +292,7 @@ describe("/datasets/add metadata editor", () => {
     expect(screen.getByText("Update dataset packaging")).toBeVisible();
     expect(screen.getByText("Update recommendations")).toBeVisible();
     expect(screen.getByText("Update dataset linking")).toBeVisible();
-    expect(screen.getByText("Skipped", { exact: true })).toBeVisible();
+    expect(screen.getAllByText("Skipped", { exact: true })).toHaveLength(4);
   });
 
   it.each([
@@ -277,7 +332,9 @@ describe("/datasets/add metadata editor", () => {
     dataset.headline = expectedHeadline;
     fireEvent.click(edit);
 
-    const retry = await screen.findByRole("button", { name: "Retry update" });
+    const retry = await screen.findByRole("button", {
+      name: newHeadline ? "Resubmit saved values" : "Retry update",
+    });
     if (concurrentTitle) dataset.name = concurrentTitle;
     fireEvent.click(retry);
     if (concurrentTitle) {
@@ -673,7 +730,7 @@ describe("/datasets/add metadata editor", () => {
 
     fireEvent.click(await screen.findByText("Natural sciences"));
     expect(
-      screen.getByLabelText("Earth and related environmental sciences"),
+      await screen.findByLabelText("Earth and related environmental sciences"),
     ).toBeChecked();
     fireEvent.click(screen.getByLabelText("Computer and information sciences"));
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));

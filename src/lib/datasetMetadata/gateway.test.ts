@@ -26,6 +26,8 @@ it("starts the workflow with the full top-level metadata and returns the run ID"
     license: dataset.license,
     country: dataset.country,
     language: ["de"],
+    url: dataset.url,
+    citeAs: dataset.citeAs,
   };
   const request = vi.fn(async (_path: string, _init: RequestInit) =>
     Response.json({ id: "metadata-run", processId: "metadata-definition" }),
@@ -38,7 +40,7 @@ it("starts the workflow with the full top-level metadata and returns the run ID"
   );
   expect(request).toHaveBeenCalledTimes(1);
   const [path, init] = request.mock.calls[0];
-  expect(path).toBe("/workflow-process/update-metadata");
+  expect(path).toBe("/workflow-process/update-metadata?f=Id");
   expect(init.method).toBe("POST");
   expect(JSON.parse(String(init.body))).toEqual(update);
 });

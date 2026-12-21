@@ -1,6 +1,11 @@
-import { decodeStartResponse } from "@/lib/datasetOnboarding/decode";
+import {
+  decodeProcessSnapshot,
+  decodeStartResponse,
+} from "@/lib/datasetOnboarding/decode";
 import { readGatewayError } from "@/lib/gatewayError";
 import type { AuthRetryPolicy } from "@/lib/utils";
+
+const METADATA_PROCESS_ID = "40bafc09-ffdd-4b21-a11d-adc2f886fcf7";
 
 const metadataFields = [
   "id",
@@ -32,11 +37,7 @@ export interface DatasetMetadata {
   permissions: unknown;
 }
 
-export type DatasetMetadataUpdate = Omit<
-  DatasetMetadata,
-  "language" | "url" | "citeAs" | "permissions"
-> &
-  Partial<Pick<DatasetMetadata, "language" | "url" | "citeAs">>;
+export type DatasetMetadataUpdate = Omit<DatasetMetadata, "permissions">;
 
 export function isDatasetId(value: string): boolean {
   return /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value);
@@ -143,12 +144,51 @@ export function createDatasetMetadataGateway(
   principalId: string | null,
 ) {
   return {
+    async findActiveUpdate(id: string, signal: AbortSignal) {
+      if (!principalId || !isDatasetId(id)) return null;
+      const response = await request(
+        "/workflow-process/query",
+        {
+          method: "POST",
+          signal,
+          body: JSON.stringify({
+            datasetIds: [id],
+            project: { fields: ["id", "processId", "dataset.id", "status"] },
+            order: { items: ["-createdAt"] },
+            page: { offset: 0, size: 10 },
+          }),
+        },
+        { retryOn401: false },
+      );
+      if (!response.ok) throw await readGatewayError(response);
+      const body: unknown = await response.json();
+      if (
+        !body ||
+        typeof body !== "object" ||
+        !("items" in body) ||
+        !Array.isArray(body.items)
+      )
+        return null;
+      for (const row of body.items) {
+        const decoded = decodeProcessSnapshot(row);
+        if (!decoded.ok) continue;
+        const run = decoded.value;
+        if (
+          run.datasetId?.toLowerCase() === id.toLowerCase() &&
+          run.processDefinitionId?.toLowerCase() === METADATA_PROCESS_ID &&
+          run.status.kind === "known" &&
+          run.status.code === 0
+        )
+          return run.processInstanceId;
+      }
+      return null;
+    },
     async startUpdate(update: DatasetMetadataUpdate, signal: AbortSignal) {
       if (!principalId || !isDatasetId(update.id)) {
         throw new Error("Dataset metadata update is unavailable");
       }
       const response = await request(
-        "/workflow-process/update-metadata",
+        "/workflow-process/update-metadata?f=Id",
         { method: "POST", body: JSON.stringify(update), signal },
         { retryOn401: false },
       );

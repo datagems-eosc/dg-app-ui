@@ -1,7 +1,8 @@
 "use client";
 
-import { useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import type {
+  createDatasetMetadataGateway,
   DatasetMetadata,
   DatasetMetadataUpdate,
 } from "@/lib/datasetMetadata/gateway";
@@ -45,7 +46,11 @@ function shareWorkflowId(
 export function useMetadataWorkflowJob(
   scope: OnboardingSessionScope | null,
   datasetId: string,
-  { observeShared = false }: { observeShared?: boolean } = {},
+  datasetMetadata: ReturnType<typeof createDatasetMetadataGateway>,
+  {
+    observeShared = false,
+    discover = true,
+  }: { observeShared?: boolean; discover?: boolean } = {},
 ) {
   const key = scope
     ? `${METADATA_WORKFLOW_STORAGE_PREFIX}${JSON.stringify([scope.gatewayOrigin, scope.principalId, datasetId.toLowerCase()])}`
@@ -87,6 +92,30 @@ export function useMetadataWorkflowJob(
     return () => window.removeEventListener("storage", syncReference);
   }, [key, observeShared]);
 
+  const [checkedKey, setCheckedKey] = useState<string | null>(null);
+  const job = record?.key === key ? record.job : null;
+  const checking = Boolean(discover && key && checkedKey !== key);
+  useEffect(() => {
+    if (!key || !checking) return;
+    const controller = new AbortController();
+    const signal = AbortSignal.any([
+      controller.signal,
+      AbortSignal.timeout(10000),
+    ]);
+    void datasetMetadata
+      .findActiveUpdate(datasetId, signal)
+      .catch(() => null)
+      .then((id) => {
+        if (controller.signal.aborted) return;
+        if (id) {
+          shareWorkflowId(key, undefined, { id });
+          setRecord({ key, job: { id } });
+        }
+        setCheckedKey(key);
+      });
+    return () => controller.abort();
+  }, [key, datasetId, datasetMetadata, checking]);
+
   function setJob(job: MetadataWorkflowJob | null) {
     if (!key) return;
     const previousId = record?.key === key ? record.job.id : undefined;
@@ -94,5 +123,10 @@ export function useMetadataWorkflowJob(
     shareWorkflowId(key, previousId, job);
   }
 
-  return { job: record?.key === key ? record.job : null, setJob };
+  return {
+    job: checking ? null : job,
+    setJob,
+    checking,
+    recheck: () => setCheckedKey(null),
+  };
 }
