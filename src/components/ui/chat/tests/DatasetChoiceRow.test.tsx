@@ -210,4 +210,21 @@ describe("DatasetChoiceRow", () => {
     fireEvent.click(box);
     expect(onToggle).not.toHaveBeenCalled();
   });
+
+  it("greys the text of a disabled row without fading the checkbox twice", () => {
+    render(
+      <DatasetChoiceRow
+        name="Wind"
+        headline="Hourly wind speed"
+        checked
+        disabled
+        onToggle={vi.fn()}
+      />,
+    );
+
+    const row = screen.getByText("Wind").closest("label") as HTMLElement;
+    expect(row.className).not.toMatch(/opacity/);
+    expect(screen.getByText("Wind")).toHaveClass("text-gray-400");
+    expect(screen.getByText("Hourly wind speed")).toHaveClass("text-gray-400");
+  });
 });

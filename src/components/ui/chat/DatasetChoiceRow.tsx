@@ -15,9 +15,10 @@ interface HeadlineProps {
   shown: string;
   box: RefObject<HTMLSpanElement | null>;
   ruler: RefObject<HTMLSpanElement | null>;
+  muted: boolean;
 }
 
-function Headline({ id, text, shown, box, ruler }: HeadlineProps) {
+function Headline({ id, text, shown, box, ruler, muted }: HeadlineProps) {
   const cut = shown !== text;
 
   return (
@@ -35,7 +36,11 @@ function Headline({ id, text, shown, box, ruler }: HeadlineProps) {
       <span
         id={cut ? undefined : id}
         aria-hidden={cut || undefined}
-        className={`${headlineText} line-clamp-2 block text-gray-650`}
+        className={cn(
+          headlineText,
+          "line-clamp-2 block",
+          muted ? "text-gray-400" : "text-gray-650",
+        )}
       >
         {shown}
       </span>
@@ -75,10 +80,10 @@ export default function DatasetChoiceRow({
         htmlFor={checkboxId}
         className={cn(
           "flex items-start gap-3 rounded-xl border px-4 py-3 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-blue-850 has-[:focus-visible]:ring-offset-1",
-          checked
-            ? "border-blue-300 bg-blue-50"
-            : "border-slate-200 bg-white hover:border-slate-350",
-          disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer",
+          checked ? "border-blue-300 bg-blue-50" : "border-slate-200 bg-white",
+          disabled
+            ? "cursor-not-allowed"
+            : cn("cursor-pointer", !checked && "hover:border-slate-350"),
         )}
       >
         <Checkbox
@@ -93,7 +98,10 @@ export default function DatasetChoiceRow({
         <span className="flex min-w-0 flex-col gap-0.5">
           <span
             id={nameId}
-            className="text-body-16-semibold break-words text-gray-750"
+            className={cn(
+              "text-body-16-semibold break-words",
+              disabled ? "text-gray-400" : "text-gray-750",
+            )}
           >
             {name}
           </span>
@@ -104,6 +112,7 @@ export default function DatasetChoiceRow({
               shown={shown}
               box={box}
               ruler={ruler}
+              muted={disabled}
             />
           ) : null}
         </span>
