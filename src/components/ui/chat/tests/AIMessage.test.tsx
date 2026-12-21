@@ -251,7 +251,7 @@ describe("AIMessage", () => {
       render(<AIMessage message={proposal} selectedDatasetIds={[]} />);
 
       expect(
-        screen.getByRole("button", { name: "Answer from 0 selected datasets" }),
+        screen.getByRole("button", { name: "Answer from selected datasets" }),
       ).toBeDisabled();
     });
 
@@ -259,7 +259,9 @@ describe("AIMessage", () => {
       render(<AIMessage message={proposal} selectedDatasetIds={["d1"]} />);
 
       expect(
-        screen.getByRole("button", { name: "Answer from 1 selected dataset" }),
+        screen.getByRole("button", {
+          name: "Answer from the selected dataset",
+        }),
       ).toBeEnabled();
     });
 
@@ -332,7 +334,9 @@ describe("AIMessage", () => {
       );
 
       expect(
-        screen.getByRole("button", { name: "Answer from 1 selected dataset" }),
+        screen.getByRole("button", {
+          name: "Answer from the selected dataset",
+        }),
       ).toBeDisabled();
       expect(screen.getByRole("checkbox", { name: "Rainfall" })).toBeDisabled();
     });

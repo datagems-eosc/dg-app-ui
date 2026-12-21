@@ -11,9 +11,9 @@ export function datasetProposalPrompt(count: number): string {
 }
 
 export function datasetProposalButtonLabel(selectedCount: number): string {
-  return `Answer from ${selectedCount} selected ${
-    selectedCount === 1 ? "dataset" : "datasets"
-  }`;
+  return selectedCount === 1
+    ? "Answer from the selected dataset"
+    : "Answer from selected datasets";
 }
 
 interface DatasetProposalBlockProps {

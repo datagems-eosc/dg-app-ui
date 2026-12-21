@@ -20,10 +20,10 @@ const answerButton = () => screen.getByRole("button", { name: /^Answer from/ });
 
 describe("datasetProposalButtonLabel", () => {
   it.each([
-    [0, "Answer from 0 selected datasets"],
-    [1, "Answer from 1 selected dataset"],
-    [2, "Answer from 2 selected datasets"],
-    [3, "Answer from 3 selected datasets"],
+    [0, "Answer from selected datasets"],
+    [1, "Answer from the selected dataset"],
+    [2, "Answer from selected datasets"],
+    [3, "Answer from selected datasets"],
   ])("with %i selected reads %s", (selected, label) => {
     expect(datasetProposalButtonLabel(selected)).toBe(label);
   });
@@ -82,7 +82,7 @@ describe("DatasetProposalBlock", () => {
     expect(rows[1]).not.toHaveAttribute("aria-describedby");
   });
 
-  it("answers from the current selection, counting it in the label", async () => {
+  it("answers from the current selection", async () => {
     const onConfirm = vi.fn();
     render(
       <DatasetProposalBlock
@@ -93,7 +93,7 @@ describe("DatasetProposalBlock", () => {
     );
 
     await userEvent.click(
-      screen.getByRole("button", { name: "Answer from 3 selected datasets" }),
+      screen.getByRole("button", { name: "Answer from selected datasets" }),
     );
 
     expect(onConfirm).toHaveBeenCalledOnce();
@@ -110,7 +110,7 @@ describe("DatasetProposalBlock", () => {
     );
 
     const button = screen.getByRole("button", {
-      name: "Answer from 0 selected datasets",
+      name: "Answer from selected datasets",
     });
     expect(button).toBeDisabled();
     await userEvent.click(button);
@@ -126,14 +126,14 @@ describe("DatasetProposalBlock", () => {
       />,
     );
     expect(answerButton()).toHaveAccessibleName(
-      "Answer from 3 selected datasets",
+      "Answer from selected datasets",
     );
 
     rerender(
       <DatasetProposalBlock {...props} selectedDatasetIds={["d0", "d2"]} />,
     );
     expect(answerButton()).toHaveAccessibleName(
-      "Answer from 2 selected datasets",
+      "Answer from selected datasets",
     );
 
     rerender(<DatasetProposalBlock {...props} selectedDatasetIds={[]} />);
@@ -141,7 +141,7 @@ describe("DatasetProposalBlock", () => {
 
     rerender(<DatasetProposalBlock {...props} selectedDatasetIds={["d1"]} />);
     expect(answerButton()).toHaveAccessibleName(
-      "Answer from 1 selected dataset",
+      "Answer from the selected dataset",
     );
     expect(answerButton()).toBeEnabled();
   });
