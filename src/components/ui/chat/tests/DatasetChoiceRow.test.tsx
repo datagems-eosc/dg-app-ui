@@ -1,12 +1,41 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import DatasetChoiceRow from "../DatasetChoiceRow";
 
 const headline =
   "Dataset on Airbnb pricing and key influencers across major European cities";
+const LINE = 20;
+
+function layOutTwoLinesOf(chars: number) {
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(300);
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(
+    function (this: HTMLElement) {
+      const value = this.getAttribute("data-measure-text") ?? "";
+      return value.length > chars ? LINE * 3 : LINE * 2;
+    },
+  );
+  const realStyle = window.getComputedStyle.bind(window);
+  vi.spyOn(window, "getComputedStyle").mockImplementation((element) => {
+    const style = realStyle(element);
+    Object.defineProperty(style, "lineHeight", { value: `${LINE}px` });
+    return style;
+  });
+}
+
+async function hoverAndWait(text: string) {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  await user.hover(screen.getByText(text));
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+  vi.useRealTimers();
+}
 
 describe("DatasetChoiceRow", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("is a checkbox named by the dataset and described by its headline", () => {
     render(
       <DatasetChoiceRow
@@ -23,7 +52,70 @@ describe("DatasetChoiceRow", () => {
     });
     expect(checkbox).toBeChecked();
     expect(checkbox).toHaveAccessibleDescription(headline);
-    expect(checkbox.closest("label")).toHaveAttribute("title", headline);
+  });
+
+  it("shows a cut headline whole in the app tooltip on hover, not a native title", async () => {
+    layOutTwoLinesOf(40);
+    const user = userEvent.setup();
+    const { container } = render(
+      <DatasetChoiceRow
+        id="d1"
+        name="Airbnb Prices in European Cities"
+        headline={headline}
+        checked
+        onToggle={vi.fn()}
+      />,
+    );
+
+    await user.hover(screen.getByText("Airbnb Prices in European Cities"));
+
+    expect(
+      await screen.findByText(headline, { selector: "div" }),
+    ).toBeInTheDocument();
+    expect(container.querySelector("[title]")).toBeNull();
+  });
+
+  it("shows the cut headline tooltip while the checkbox has keyboard focus", async () => {
+    layOutTwoLinesOf(40);
+    const user = userEvent.setup();
+    render(
+      <DatasetChoiceRow
+        id="d1"
+        name="Airbnb Prices in European Cities"
+        headline={headline}
+        checked
+        onToggle={vi.fn()}
+      />,
+    );
+
+    await user.tab();
+
+    expect(
+      await screen.findByText(headline, { selector: "div" }),
+    ).toBeInTheDocument();
+  });
+
+  it("cuts a headline over 2 lines without punctuation before the ellipsis", () => {
+    layOutTwoLinesOf(31);
+    const long =
+      "Hourly temperature, humidity, precipitation and wind observations";
+
+    render(
+      <DatasetChoiceRow
+        id="d1"
+        name="Basel weather"
+        headline={long}
+        checked
+        onToggle={vi.fn()}
+      />,
+    );
+
+    expect(
+      screen.getByText("Hourly temperature, humidity…"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("checkbox", { name: "Basel weather" }),
+    ).toHaveAccessibleDescription(long);
   });
 
   it("shows an unticked dataset as not checked", () => {
@@ -50,6 +142,26 @@ describe("DatasetChoiceRow", () => {
     const checkbox = screen.getByRole("checkbox", { name: "Wind" });
     expect(checkbox).not.toHaveAttribute("aria-describedby");
     expect(container.querySelector("[title]")).toBeNull();
+  });
+
+  it.each([
+    ["there is no headline", undefined],
+    ["the headline fits in 2 lines", "Hourly observations"],
+  ])("shows no tooltip on hover when %s", async (_, shortHeadline) => {
+    layOutTwoLinesOf(40);
+    render(
+      <DatasetChoiceRow
+        id="d1"
+        name="Wind"
+        headline={shortHeadline}
+        checked
+        onToggle={vi.fn()}
+      />,
+    );
+
+    await hoverAndWait("Wind");
+
+    expect(document.body.querySelector(".fixed")).toBeNull();
   });
 
   it("toggles once when the name, the headline or the box is chosen", async () => {
