@@ -17,7 +17,6 @@ const meta: Meta<typeof DatasetChoiceRow> = {
     ),
   ],
   args: {
-    id: "airbnb",
     name: "Airbnb Prices in European Cities",
     headline:
       "Dataset on Airbnb pricing and key influencers across major European cities",
@@ -39,13 +38,12 @@ export const Selected: Story = {
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByText(args.name));
-    await expect(args.onToggle).toHaveBeenCalledWith("airbnb");
+    await expect(args.onToggle).toHaveBeenCalledTimes(1);
   },
 };
 
 export const Unselected: Story = {
   args: {
-    id: "wikipedia",
     name: "Wikipedia Subset",
     headline: "Wikipedia subset linked to EncycNet corpus",
     checked: false,
@@ -61,7 +59,6 @@ export const LongHeadline: Story = {
 
 export const NoHeadline: Story = {
   args: {
-    id: "wind",
     name: "Wind",
     headline: undefined,
   },

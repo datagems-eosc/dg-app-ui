@@ -39,7 +39,6 @@ describe("DatasetChoiceRow", () => {
   it("is a checkbox named by the dataset and described by its headline", () => {
     render(
       <DatasetChoiceRow
-        id="d1"
         name="Airbnb Prices in European Cities"
         headline={headline}
         checked
@@ -59,7 +58,6 @@ describe("DatasetChoiceRow", () => {
     const user = userEvent.setup();
     const { container } = render(
       <DatasetChoiceRow
-        id="d1"
         name="Airbnb Prices in European Cities"
         headline={headline}
         checked
@@ -80,7 +78,6 @@ describe("DatasetChoiceRow", () => {
     const user = userEvent.setup();
     render(
       <DatasetChoiceRow
-        id="d1"
         name="Airbnb Prices in European Cities"
         headline={headline}
         checked
@@ -102,7 +99,6 @@ describe("DatasetChoiceRow", () => {
 
     render(
       <DatasetChoiceRow
-        id="d1"
         name="Basel weather"
         headline={long}
         checked
@@ -121,7 +117,6 @@ describe("DatasetChoiceRow", () => {
   it("shows an unticked dataset as not checked", () => {
     render(
       <DatasetChoiceRow
-        id="d1"
         name="Wikipedia Subset"
         headline="Wikipedia subset linked to EncycNet corpus"
         checked={false}
@@ -136,11 +131,11 @@ describe("DatasetChoiceRow", () => {
 
   it("shows the name alone when there is no headline", () => {
     const { container } = render(
-      <DatasetChoiceRow id="d1" name="Wind" checked onToggle={vi.fn()} />,
+      <DatasetChoiceRow name="Wind" checked onToggle={vi.fn()} />,
     );
 
     const checkbox = screen.getByRole("checkbox", { name: "Wind" });
-    expect(checkbox).not.toHaveAttribute("aria-describedby");
+    expect(checkbox).toHaveAccessibleDescription("");
     expect(container.querySelector("[title]")).toBeNull();
   });
 
@@ -151,7 +146,6 @@ describe("DatasetChoiceRow", () => {
     layOutTwoLinesOf(40);
     render(
       <DatasetChoiceRow
-        id="d1"
         name="Wind"
         headline={shortHeadline}
         checked
@@ -169,7 +163,6 @@ describe("DatasetChoiceRow", () => {
     const onToggle = vi.fn();
     render(
       <DatasetChoiceRow
-        id="d1"
         name="Basel weather"
         headline="Hourly observations"
         checked
@@ -179,7 +172,6 @@ describe("DatasetChoiceRow", () => {
 
     await user.click(screen.getByText("Basel weather"));
     expect(onToggle).toHaveBeenCalledTimes(1);
-    expect(onToggle).toHaveBeenLastCalledWith("d1");
 
     await user.click(screen.getByText("Hourly observations"));
     expect(onToggle).toHaveBeenCalledTimes(2);
@@ -193,12 +185,7 @@ describe("DatasetChoiceRow", () => {
     const user = userEvent.setup();
     const onToggle = vi.fn();
     render(
-      <DatasetChoiceRow
-        id="d1"
-        name="Wind"
-        checked={false}
-        onToggle={onToggle}
-      />,
+      <DatasetChoiceRow name="Wind" checked={false} onToggle={onToggle} />,
     );
 
     await user.tab();
@@ -214,13 +201,7 @@ describe("DatasetChoiceRow", () => {
     const user = userEvent.setup();
     const onToggle = vi.fn();
     render(
-      <DatasetChoiceRow
-        id="d1"
-        name="Wind"
-        checked
-        disabled
-        onToggle={onToggle}
-      />,
+      <DatasetChoiceRow name="Wind" checked disabled onToggle={onToggle} />,
     );
 
     expect(screen.getByRole("checkbox", { name: "Wind" })).toBeDisabled();

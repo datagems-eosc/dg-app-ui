@@ -49,7 +49,6 @@ export default function DatasetProposalBlock({
         {datasets.map((dataset) => (
           <li key={dataset.id}>
             <DatasetChoiceRow
-              id={dataset.id}
               name={dataset.title}
               headline={dataset.headline}
               checked={isSelected(dataset.id)}

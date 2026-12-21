@@ -44,16 +44,14 @@ function Headline({ id, text, shown, box, ruler }: HeadlineProps) {
 }
 
 interface DatasetChoiceRowProps {
-  id: string;
   name: string;
   headline?: string;
   checked: boolean;
-  onToggle: (id: string) => void;
+  onToggle: () => void;
   disabled?: boolean;
 }
 
 export default function DatasetChoiceRow({
-  id,
   name,
   headline,
   checked,
@@ -86,7 +84,7 @@ export default function DatasetChoiceRow({
         <Checkbox
           id={checkboxId}
           checked={checked}
-          onChange={() => onToggle(id)}
+          onChange={onToggle}
           disabled={disabled}
           labelledBy={nameId}
           describedBy={headline ? headlineId : undefined}
