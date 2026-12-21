@@ -118,7 +118,13 @@ function longest(
   return make(low);
 }
 
-const LOOSE_END = /[\s.,;:!?…\-–—]+$/;
+const LOOSE_END_CHARACTER = /[\s.,;:!?…\-–—]/;
+
+function withoutLooseEnd(text: string): string {
+  let end = text.length;
+  while (end > 0 && LOOSE_END_CHARACTER.test(text.charAt(end - 1))) end -= 1;
+  return text.slice(0, end);
+}
 
 function wholeWords(text: string, count: number): string {
   const start = text.slice(0, count);
@@ -132,7 +138,7 @@ export function cutEnd(text: string, fits: (value: string) => boolean): string {
   return (
     longest(
       text.length - 1,
-      (count) => `${wholeWords(text, count).replace(LOOSE_END, "")}…`,
+      (count) => `${withoutLooseEnd(wholeWords(text, count))}…`,
       fits,
     ) ?? "…"
   );

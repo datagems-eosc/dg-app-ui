@@ -210,6 +210,16 @@ describe("cutEnd", () => {
   it("shows the ellipsis alone when nothing else fits", () => {
     expect(cutEnd("Hourly temperature", fitsChars(1))).toBe("…");
   });
+
+  it("cuts a long run of punctuation before a word quickly", () => {
+    const dots = ".".repeat(100000);
+    const started = performance.now();
+
+    const cut = cutEnd(`${dots}x more words`, fitsChars(100003));
+
+    expect(performance.now() - started).toBeLessThan(1500);
+    expect(cut).toBe(`${dots}x…`);
+  });
 });
 
 describe("chipsThatFit", () => {

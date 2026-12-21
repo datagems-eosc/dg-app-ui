@@ -21,7 +21,7 @@ function Headline({ id, text, shown, box, ruler }: HeadlineProps) {
   const cut = shown !== text;
 
   return (
-    <span ref={box} className="relative block min-w-0">
+    <span ref={box} className="relative block min-w-0 overflow-hidden">
       <span
         ref={ruler}
         aria-hidden="true"
