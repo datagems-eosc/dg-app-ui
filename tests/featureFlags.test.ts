@@ -10,7 +10,6 @@ import {
 import { parseOverrides } from "../src/lib/featureFlags/storage";
 
 const DISABLED_EVERYWHERE = new Set([
-  "customCollection",
   "datasetPackage",
   "notification",
   "pinnedDatasetWeather",
@@ -24,12 +23,6 @@ test("flags enabled everywhere default to true on every environment", () => {
     assert.equal(resolveFlag("useCaseWeather", env, {}), true);
     assert.equal(resolveFlag("datasetOnboardingMonitoring", env, {}), true);
     assert.equal(resolveFlag("datasetGroupAccess", env, {}), true);
-  }
-});
-
-test("customCollection defaults to false on every environment", () => {
-  for (const env of ENVS) {
-    assert.equal(resolveFlag("customCollection", env, {}), false);
   }
 });
 
@@ -65,7 +58,7 @@ test("resolveFlag lets an override win over the environment default", () => {
 test("resolveFlag ignores a non-boolean override value", () => {
   assert.equal(
     // @ts-expect-error guarding against malformed persisted storage
-    resolveFlag("customCollection", "staging", { customCollection: "yes" }),
+    resolveFlag("datasetPackage", "staging", { datasetPackage: "yes" }),
     false,
   );
 });

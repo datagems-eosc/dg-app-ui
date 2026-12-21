@@ -150,6 +150,7 @@ describe("DashboardLayout", () => {
 
     afterEach(() => {
       setWidth(initialWidth);
+      sessionStorage.clear();
     });
 
     it.each([
@@ -297,6 +298,16 @@ describe("DashboardLayout", () => {
 
       fireEvent.click(navigation());
       expect(tabOrder()).toEqual(["Skip to main content", "Navigation"]);
+    });
+
+    it("keeps a collapsed desktop sidebar when navigating to another page", () => {
+      setWidth(1440);
+      const first = render(<DashboardLayout>Collections</DashboardLayout>);
+      fireEvent.click(navigation());
+      first.unmount();
+
+      render(<DashboardLayout>Collection details</DashboardLayout>);
+      expect(navigation()).toHaveAttribute("aria-expanded", "false");
     });
 
     it("keeps the user's choice while the width stays in the same range", () => {

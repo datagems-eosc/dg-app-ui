@@ -409,13 +409,11 @@ describe("Browse - Delete Collection Feature", () => {
   });
 
   it("should call deleteCollection API and show success toast", async () => {
-    const mockRefreshExtraCollections = vi.fn();
     const mockNotifyCollectionModified = vi.fn();
 
     mockUseCollections.mockReturnValue({
       apiCollections: [],
       extraCollections: [],
-      refreshExtraCollections: mockRefreshExtraCollections,
       notifyCollectionModified: mockNotifyCollectionModified,
     });
 
@@ -429,7 +427,6 @@ describe("Browse - Delete Collection Feature", () => {
 
     await waitFor(() => {
       expect(apiMock.deleteCollection).toHaveBeenCalledWith("123");
-      expect(mockRefreshExtraCollections).toHaveBeenCalled();
       expect(mockNotifyCollectionModified).toHaveBeenCalled();
     });
 
@@ -1018,6 +1015,74 @@ describe("Browse – selected datasets actions", () => {
   const selectedActionsButton = () =>
     screen.getByRole("button", { name: "Selected dataset actions" });
 
+  it("opens details for one selected dataset and offers removal for one or more", () => {
+    const edit = vi.fn();
+    const props = {
+      datasets: mockDatasets,
+      title: "Mine",
+      subtitle: "",
+      onSelectedDatasetsChange: vi.fn(),
+      onEditDataset: edit,
+      onBulkRemoveDatasets: vi.fn(),
+    };
+    const view = render(<Browse {...props} selectedDatasets={["1"]} />);
+    fireEvent.click(selectedActionsButton());
+    fireEvent.click(screen.getByText("Edit dataset"));
+    expect(edit).toHaveBeenCalledWith("1");
+    view.rerender(<Browse {...props} selectedDatasets={["1", "2"]} />);
+    fireEvent.click(selectedActionsButton());
+    expect(screen.queryByText("Edit dataset")).toBeNull();
+    expect(screen.getByText("Remove from collection")).toBeVisible();
+  });
+
+  it.each([
+    [false, "This collection is empty."],
+    [true, "No visible datasets in this collection."],
+  ] as const)(
+    "shows the correct empty state when unavailable members exist: %s",
+    (hasUnavailable, message) => {
+      render(
+        <Browse
+          datasets={[]}
+          title=""
+          subtitle=""
+          collectionHeader={{
+            heading: <h1>Mine</h1>,
+            hasUnavailable,
+            actions: <button>Add datasets</button>,
+          }}
+        />,
+      );
+      expect(screen.getByText(message)).toBeVisible();
+      expect(screen.getByText("Add datasets")).toBeVisible();
+      expect(screen.queryByText("0 Selected")).toBeNull();
+    },
+  );
+
+  it("shows a single chat action for the selection while its panel is open", () => {
+    const chat = vi.fn();
+    const props = {
+      title: "",
+      subtitle: "",
+      datasets: mockDatasets,
+      selectedDatasets: ["1"],
+      onChatWithData: chat,
+      collectionHeader: {
+        heading: <h1>Books</h1>,
+        actions: null,
+        chatAction: <button>Chat with this collection</button>,
+      },
+    };
+    const view = render(<Browse {...props} />);
+    expect(screen.getByText("Chat with this collection")).toBeVisible();
+    view.rerender(<Browse {...props} showSelectedPanel />);
+    expect(screen.queryByText("Chat with this collection")).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Chat with selected (1)" }),
+    );
+    expect(chat).toHaveBeenCalledOnce();
+  });
+
   it("keeps a selection across pages without using sample dataset details", () => {
     const selection = {
       title: "Browse",
@@ -1233,3 +1298,6 @@ describe("Browse list error", () => {
     ).toBeInTheDocument();
   });
 });
+vi.mock("@/contexts/ErrorContext", () => ({
+  useError: () => ({ showSuccess: vi.fn(), showError: vi.fn() }),
+}));

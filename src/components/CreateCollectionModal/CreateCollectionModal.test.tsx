@@ -10,6 +10,9 @@ const fixture = vi.hoisted(() => ({
   query: vi.fn(),
   add: vi.fn(),
   create: vi.fn(),
+  push: vi.fn(),
+  success: vi.fn(),
+  error: vi.fn(),
   principal: "alice",
   hasToken: true,
 }));
@@ -17,7 +20,7 @@ vi.mock("@/hooks/useApi", () => ({
   useApi: () => ({
     hasToken: fixture.hasToken,
     sessionPrincipalId: fixture.hasToken ? fixture.principal : null,
-    queryCollections: async () => ({ items: [] }),
+    queryCollections: async () => ({ items: [], count: 0 }),
     queryUserCollections: fixture.query,
     addDatasetToUserCollection: fixture.add,
     createUserCollection: fixture.create,
@@ -30,7 +33,7 @@ vi.mock("@/hooks/useApi", () => ({
   }),
 }));
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push: fixture.push }),
   usePathname: () => "/datasets/one",
 }));
 function Modal({
@@ -57,8 +60,13 @@ beforeEach(() => {
   fixture.add.mockReset();
   fixture.query.mockReset().mockResolvedValue({
     items: [
-      { id: "favorites", name: "Favorites", datasetCount: 0 },
-      { id: "other", name: "Other" },
+      {
+        id: "favorites",
+        name: "Favorites",
+        permissions: ["EditCollection"],
+        datasetCount: 0,
+      },
+      { id: "other", name: "Other", permissions: ["EditCollection"] },
     ],
     count: 2,
   });
@@ -79,7 +87,13 @@ it("loads a lightweight picker without refreshing the sidebar on open or tab cha
       .slice(1)
       .every(
         ([p]) =>
-          JSON.stringify(p.project.fields) === JSON.stringify(["id", "name"]),
+          JSON.stringify(p.project.fields) ===
+          JSON.stringify([
+            "id",
+            "name",
+            "datasets.id",
+            "permissions.editCollection",
+          ]),
       ),
   ).toBe(true);
 });
@@ -165,7 +179,11 @@ it("preserves focus restoration and collection mutations", async () => {
   fireEvent.click(screen.getByText("Favorites"));
   fireEvent.click(screen.getByRole("button", { name: "Add to Collection" }));
   await waitFor(() =>
-    expect(fixture.add).toHaveBeenCalledWith("favorites", "one"),
+    expect(fixture.add).toHaveBeenCalledWith(
+      "favorites",
+      "one",
+      expect.any(AbortSignal),
+    ),
   );
   expect(onClose).toHaveBeenCalled();
   rerender(
@@ -208,7 +226,11 @@ it("keeps the first collection choice when the picker becomes ready", async () =
   expect(add).toBeEnabled();
   fireEvent.click(add);
   await waitFor(() =>
-    expect(fixture.add).toHaveBeenCalledWith("favorites", "one"),
+    expect(fixture.add).toHaveBeenCalledWith(
+      "favorites",
+      "one",
+      expect.any(AbortSignal),
+    ),
   );
 });
 
@@ -245,20 +267,22 @@ it("reports added datasets once the add succeeds", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Add to Collection" }));
 
   await waitFor(() => expect(onDatasetsAdded).toHaveBeenCalledOnce());
-  expect(fixture.add).toHaveBeenCalledWith("favorites", "one");
+  expect(fixture.add).toHaveBeenCalledWith(
+    "favorites",
+    "one",
+    expect.any(AbortSignal),
+  );
 });
 
 it("reports nothing when the add fails", async () => {
   const onDatasetsAdded = vi.fn();
-  const alert = vi.spyOn(window, "alert").mockImplementation(() => {});
   fixture.add.mockRejectedValueOnce(new Error("offline"));
   render(<ReportingModal onDatasetsAdded={onDatasetsAdded} />);
   fireEvent.click(await screen.findByText("Favorites"));
   fireEvent.click(screen.getByRole("button", { name: "Add to Collection" }));
 
-  await waitFor(() => expect(alert).toHaveBeenCalled());
+  await screen.findByRole("button", { name: "Try again" });
   expect(onDatasetsAdded).not.toHaveBeenCalled();
-  alert.mockRestore();
 });
 
 it("reports nothing when the modal is cancelled", async () => {
@@ -270,13 +294,157 @@ it("reports nothing when the modal is cancelled", async () => {
   expect(onDatasetsAdded).not.toHaveBeenCalled();
 });
 
+it("keeps a long pasted name editable and prevents an invalid create", () => {
+  render(<Modal />);
+  fireEvent.click(screen.getByRole("button", { name: "Create New" }));
+  const field = screen.getByRole("textbox");
+  const create = screen.getByRole("button", { name: "Create Collection" });
+  fireEvent.change(field, { target: { value: "Ł".repeat(251) } });
+  expect(create).toBeDisabled();
+  expect(screen.getByText(/250 characters/)).toBeVisible();
+  fireEvent.change(field, { target: { value: "Ł".repeat(250) } });
+  expect(create).toBeEnabled();
+});
+
+it("checks for an existing collection instead of offering a blind retry when the create response is lost", async () => {
+  fixture.create
+    .mockClear()
+    .mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  const close = vi.fn();
+  render(
+    <CollectionsProvider>
+      <CreateCollectionModal
+        isVisible
+        onClose={close}
+        selectedDatasets={[]}
+        datasets={[]}
+      />
+    </CollectionsProvider>,
+  );
+  await waitFor(() => expect(fixture.query).toHaveBeenCalledOnce());
+  fireEvent.change(screen.getByRole("textbox"), {
+    target: { value: "Rivers" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Create Collection" }));
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  expect(fixture.query).toHaveBeenCalledTimes(2);
+  expect(fixture.error).toHaveBeenCalledWith(
+    expect.stringContaining("Check My collections"),
+  );
+  expect(fixture.create).toHaveBeenCalledOnce();
+});
 it("reports added datasets after creating a collection with them", async () => {
   const onDatasetsAdded = vi.fn();
   fixture.create.mockResolvedValueOnce({ id: "new" });
   render(<ReportingModal onDatasetsAdded={onDatasetsAdded} />);
   fireEvent.click(screen.getByRole("button", { name: "Create New" }));
-  fireEvent.click(screen.getByRole("button", { name: "Create Collection" }));
+  const create = screen.getByRole("button", { name: "Create Collection" });
+  expect(create).toBeDisabled();
+  const field = screen.getByRole("textbox");
+  expect(field).toHaveValue("");
+  fireEvent.change(field, { target: { value: "Atlas" } });
+  fireEvent.click(create);
 
   await waitFor(() => expect(onDatasetsAdded).toHaveBeenCalledOnce());
-  expect(fixture.add).toHaveBeenCalledWith("new", "one");
+  expect(fixture.add).toHaveBeenCalledWith(
+    "new",
+    "one",
+    expect.any(AbortSignal),
+  );
+});
+it("skips existing members and retries only failed additions across destinations", async () => {
+  fixture.query.mockResolvedValue({
+    items: [
+      {
+        id: "a",
+        name: "Full",
+        permissions: ["EditCollection"],
+        datasets: [{ id: "one" }, { id: "two" }],
+      },
+      {
+        id: "b",
+        name: "Partial",
+        permissions: ["EditCollection"],
+        datasets: [{ id: "one" }],
+      },
+      { id: "c", name: "Empty", permissions: ["EditCollection"] },
+    ],
+    count: 3,
+  });
+  const done = vi.fn();
+  fixture.add.mockRejectedValueOnce(new Error("offline"));
+  render(
+    <CollectionsProvider>
+      <CreateCollectionModal
+        isVisible
+        onClose={done}
+        datasets={[]}
+        selectedDatasets={["one", "two"]}
+      />
+    </CollectionsProvider>,
+  );
+  await screen.findByText("Added");
+  expect(screen.getByText("1 already added")).toBeInTheDocument();
+  fireEvent.click(screen.getByText("Partial"));
+  fireEvent.click(screen.getByText("Empty"));
+  fireEvent.click(screen.getByRole("button", { name: "Add to Collection" }));
+  const retry = await screen.findByRole("button", { name: "Try again" });
+  expect(fixture.add.mock.calls.map((call) => call.slice(0, 2))).toEqual([
+    ["b", "two"],
+    ["c", "one"],
+    ["c", "two"],
+  ]);
+  expect(screen.getByRole("alert")).toHaveTextContent("Couldn’t add: two");
+  expect(done).not.toHaveBeenCalled();
+  fireEvent.click(retry);
+  await waitFor(() => expect(done).toHaveBeenCalledOnce());
+  expect(fixture.success).toHaveBeenLastCalledWith("2 collections updated.");
+  expect(
+    fixture.add.mock.calls.slice(3).map((call) => call.slice(0, 2)),
+  ).toEqual([["b", "two"]]);
+});
+vi.mock("@/contexts/ErrorContext", () => ({
+  useError: () => ({ showSuccess: fixture.success, showError: fixture.error }),
+}));
+it("keeps a created collection on partial failure and opens it after retry", async () => {
+  fixture.create.mockClear().mockResolvedValueOnce({ id: "created" });
+  fixture.add.mockRejectedValueOnce(new Error("offline"));
+  const done = vi.fn();
+  render(
+    <CollectionsProvider>
+      <CreateCollectionModal
+        isVisible
+        onClose={done}
+        datasets={[]}
+        selectedDatasets={["a", "b"]}
+      />
+    </CollectionsProvider>,
+  );
+  fireEvent.click(screen.getByText("Create New"));
+  fireEvent.change(screen.getByRole("textbox"), {
+    target: { value: "Research" },
+  });
+  fireEvent.click(screen.getByText("Create Collection"));
+  const retry = await screen.findByText("Try again");
+  expect(screen.getByText("1 added")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Close" })).toBeEnabled();
+  fireEvent.click(retry);
+  await waitFor(() => expect(done).toHaveBeenCalledOnce());
+  expect(fixture.create).toHaveBeenCalledOnce();
+  expect(fixture.add.mock.calls.map(([id, item]) => [id, item])).toEqual([
+    ["created", "a"],
+    ["created", "b"],
+    ["created", "a"],
+  ]);
+  expect(fixture.push).toHaveBeenCalledWith("/collections/custom/created");
+});
+it("explains lost edit access without repeating a denied destination", async () => {
+  fixture.add.mockRejectedValueOnce(gatewayErrorFromResponse(403, "{}"));
+  render(<Modal />);
+  fireEvent.click(await screen.findByText("Favorites"));
+  fireEvent.click(screen.getByText("Add to Collection"));
+  expect(
+    await screen.findByText("You can’t edit this collection."),
+  ).toBeVisible();
+  expect(screen.queryByText("Try again")).toBeNull();
 });

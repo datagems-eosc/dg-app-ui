@@ -2,27 +2,34 @@
 
 import { Button } from "@ui/Button";
 import { Checkbox } from "@ui/Checkbox";
+import { Chip } from "@ui/Chip";
 import { ErrorMessage } from "@ui/ErrorMessage";
 import { Input } from "@ui/Input";
-import { Toast } from "@ui/Toast";
-import { FileText, Loader2, Plus, X } from "lucide-react";
+import { CircleAlert, FileText, Loader2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import type React from "react";
 import { useEffect, useRef, useState } from "react";
-import { generateBrowseUrl } from "@/config/appUrls";
+import { APP_ROUTES } from "@/config/appUrls";
 import { TOAST_MESSAGES } from "@/constants/toastMessages.mjs";
 import { useCollections } from "@/contexts/CollectionsContext";
+import { useError } from "@/contexts/ErrorContext";
 import type { Dataset } from "@/data/dataset";
 import { useApi } from "@/hooks/useApi";
 import { useCollectionPicker } from "@/hooks/useCollectionPicker";
 import { useModalFocus } from "@/hooks/useModalFocus";
-import { ownCopy } from "@/lib/gatewayError";
-import { logError } from "@/lib/logger";
+import {
+  type Addition,
+  collectionNameError,
+  missingIds,
+  saveAdditions,
+  saveMessage,
+} from "@/lib/collections";
+import { GatewayError, ownCopy } from "@/lib/gatewayError";
+import { getNavigationUrl } from "@/lib/utils";
 
 interface CreateCollectionModalProps {
   isVisible: boolean;
   onClose: () => void;
-  onCreateCollection?: (name: string) => void;
   onDatasetsAdded?: () => void;
   selectedDatasets: string[];
   datasets: Dataset[];
@@ -30,56 +37,46 @@ interface CreateCollectionModalProps {
 
 type TabType = "create" | "add";
 
-export default function CreateCollectionModal({
+export default function CreateCollectionModal(
+  props: CreateCollectionModalProps,
+) {
+  const [activeTab, setActiveTab] = useState<TabType>("add");
+  return props.isVisible ? (
+    <CollectionDialog
+      {...props}
+      activeTab={props.selectedDatasets.length ? activeTab : "create"}
+      setActiveTab={setActiveTab}
+    />
+  ) : null;
+}
+function CollectionDialog({
+  activeTab,
+  setActiveTab,
   isVisible,
   onClose,
-  onCreateCollection,
   onDatasetsAdded,
   selectedDatasets,
   datasets,
-}: CreateCollectionModalProps) {
-  const [activeTab, setActiveTab] = useState<TabType>("add");
-  const [collectionName, setCollectionName] = useState("Custom Collection");
-  const [description, setDescription] = useState("");
+}: CreateCollectionModalProps & {
+  activeTab: TabType;
+  setActiveTab: (tab: TabType) => void;
+}) {
+  const [collectionName, setCollectionName] = useState("");
+  const nameError = collectionNameError(collectionName);
+  const canCreate = Boolean(collectionName.trim()) && !nameError;
   const [selectedCollectionIds, setSelectedCollectionIds] = useState<string[]>(
     [],
   );
-  const [isCreating, setIsCreating] = useState(false);
-  const [isAdding, setIsAdding] = useState(false);
-  const [showToast, setShowToast] = useState(false);
-  const [toastMessage, setToastMessage] = useState("");
-  const [toastType, setToastType] = useState<"success" | "error">("success");
-  const showToastFromConfig = (config: {
-    message: string;
-    type: "success" | "error";
-  }) => {
-    setToastType(config.type);
-    setToastMessage(config.message);
-    setShowToast(true);
-  };
-
-  const showDatasetAddedToast = (collectionNames: string[]) => {
-    if (collectionNames.length === 1) {
-      showToastFromConfig(
-        TOAST_MESSAGES.datasetAddedToNamedCollection(collectionNames[0]),
-      );
-    } else if (collectionNames.length > 1) {
-      showToastFromConfig(
-        TOAST_MESSAGES.datasetAddedToMultipleCollections(
-          collectionNames.length,
-        ),
-      );
-    } else {
-      showToastFromConfig(TOAST_MESSAGES.datasetAddedToCollection);
-    }
-  };
-
-  const { refreshExtraCollections, notifyCollectionModified } =
-    useCollections();
+  const [resultHeight, setResultHeight] = useState<number>();
+  const [results, setResults] = useState<Addition[]>([]);
+  const attempt = useRef<AbortController | null>(null);
+  const [busy, setBusy] = useState(false);
+  const { showSuccess, showError } = useError();
+  const { extraCollections, notifyCollectionModified } = useCollections();
   const api = useApi();
   const router = useRouter();
 
-  const _selectedDatasetObjects = datasets.filter((dataset) =>
+  const selectedDatasetObjects = datasets.filter((dataset) =>
     selectedDatasets.includes(dataset.id),
   );
 
@@ -92,7 +89,11 @@ export default function CreateCollectionModal({
     picker.status === "ready" &&
     selectedCollectionIds.length > 0 &&
     selectedCollectionIds.every((id) =>
-      customCollections.some((collection) => collection.id === id),
+      customCollections.some(
+        (collection) =>
+          collection.id === id &&
+          missingIds(collection, selectedDatasets).length,
+      ),
     );
   useEffect(() => {
     // Once the rows are visible, this effect could erase a user's first click.
@@ -100,105 +101,115 @@ export default function CreateCollectionModal({
   }, [picker.owner, picker.status]);
   const handleTabSwitch = (tab: TabType) => setActiveTab(tab);
 
-  const handleCreate = async () => {
-    if (!collectionName.trim()) return;
+  const selectionKey = JSON.stringify([
+    api.sessionPrincipalId,
+    selectedDatasets,
+    isVisible,
+  ]);
+  useEffect(() => {
+    setResults([]);
+    setResultHeight(undefined);
+    setBusy(false);
+    return () => {
+      attempt.current?.abort();
+      attempt.current = null;
+    };
+  }, [selectionKey]);
 
-    if (!api.hasToken) {
-      alert("Please log in to create collections");
+  const save = async () => {
+    const create = activeTab === "create";
+    if (
+      attempt.current ||
+      !api.hasToken ||
+      (!results.length && (create ? !canCreate : !canAdd))
+    )
       return;
-    }
-
-    setIsCreating(true);
+    const controller = new AbortController();
+    attempt.current = controller;
+    setBusy(true);
     try {
-      // Create collection via API
-      const response = await api.createUserCollection(collectionName.trim());
-
-      if (response.id) {
-        const newCollectionName = collectionName.trim();
-
-        // Add selected datasets to the newly created collection
-        for (const datasetId of selectedDatasets) {
-          await api.addDatasetToUserCollection(response.id, datasetId);
+      let targets = results;
+      if (!targets.length) {
+        if (create) {
+          const name = collectionName.trim();
+          const response = await api.createUserCollection(name);
+          controller.signal.throwIfAborted();
+          if (!response?.id) throw new Error("Missing collection ID");
+          targets = [
+            { id: response.id, name, ids: [...new Set(selectedDatasets)] },
+          ];
+        } else {
+          targets = customCollections
+            .filter((c) => selectedCollectionIds.includes(c.id))
+            .map((c) => ({
+              id: c.id,
+              name: c.name,
+              ids: missingIds(c, selectedDatasets),
+            }));
         }
-
-        // Refresh the sidebar to show the newly created collection
-        await refreshExtraCollections();
+      }
+      const saved = await saveAdditions(
+        targets,
+        (id, dataset) =>
+          api.addDatasetToUserCollection(id, dataset, controller.signal),
+        controller.signal,
+      );
+      if (
+        create ||
+        saved.some((r, i) => r.denied || r.ids.length < targets[i].ids.length)
+      )
         notifyCollectionModified();
-
-        if (selectedDatasets.length > 0) {
-          showDatasetAddedToast([newCollectionName]);
-          onDatasetsAdded?.();
-        }
-
-        if (onCreateCollection) {
-          onCreateCollection(newCollectionName);
-        }
-
-        setCollectionName("Custom Collection");
-        setDescription("");
-
-        onClose();
-
-        router.push(
-          generateBrowseUrl({ collection: response.id, isCustom: true }),
-        );
+      if (saved.some((r) => r.ids.length)) {
+        setResultHeight(dialogRef.current?.offsetHeight);
+        setResults(saved);
+        return;
       }
-    } catch (error) {
-      logError("Failed to create collection", error);
-      alert("Failed to create collection. Please try again.");
-    } finally {
-      setIsCreating(false);
-    }
-  };
-
-  const handleAddToCollections = async () => {
-    if (!canAdd) return;
-
-    if (!api.hasToken) {
-      alert("Please log in to add datasets to collections");
-      return;
-    }
-
-    setIsAdding(true);
-    try {
-      // Resolve target collections (id + name) before reset
-      const targetCollections = selectedCollectionIds
-        .map((id) => customCollections.find((c) => c.id === id))
-        .filter((c): c is NonNullable<typeof c> => Boolean(c))
-        .map((c) => ({ id: c.id, name: c.name }));
-
-      // Add datasets to all selected collections via API
-      for (const collectionId of selectedCollectionIds) {
-        for (const datasetId of selectedDatasets) {
-          await api.addDatasetToUserCollection(collectionId, datasetId);
-        }
-      }
-
-      // Reset selection
+      const first = saved[0];
+      showSuccess(
+        create
+          ? saveMessage("created", first, extraCollections)
+          : saved.length === 1
+            ? TOAST_MESSAGES.datasetAddedToNamedCollection(
+                first.name,
+                first.added,
+              ).message
+            : TOAST_MESSAGES.datasetAddedToMultipleCollections(saved.length)
+                .message,
+      );
+      if (selectedDatasets.length) onDatasetsAdded?.();
       setSelectedCollectionIds([]);
-
-      // Close modal first
+      setCollectionName("");
+      setResults([]);
       onClose();
-      onDatasetsAdded?.();
-
-      // Then refresh custom collections in sidebar from API
-      await refreshExtraCollections();
-      // Also notify that collections have been modified to refresh sidebar
-      notifyCollectionModified();
-      showDatasetAddedToast(targetCollections.map((c) => c.name));
+      if (create)
+        router.push(getNavigationUrl(APP_ROUTES.COLLECTIONS.CUSTOM(first.id)));
     } catch (error) {
-      logError("Failed to add datasets to collections", error);
-      alert("Failed to add datasets to collections. Please try again.");
+      if (controller.signal.aborted) return;
+      const status =
+        error instanceof GatewayError ? error.details.status : null;
+      if (
+        create &&
+        !results.length &&
+        (!status || status === 408 || status >= 500)
+      ) {
+        notifyCollectionModified();
+        onClose();
+        showError(
+          "Couldn’t confirm creation. Check My collections before trying again.",
+        );
+      } else {
+        showError("Couldn’t save the collection. Try again.");
+      }
     } finally {
-      setIsAdding(false);
+      if (!controller.signal.aborted) {
+        attempt.current = null;
+        setBusy(false);
+      }
     }
   };
 
   const handleClose = () => {
-    setCollectionName("Custom Collection");
-    setDescription("");
-    setSelectedCollectionIds([]);
-    // Don't reset the activeTab - keep user's preference
+    if (attempt.current) return;
     onClose();
   };
 
@@ -212,11 +223,7 @@ export default function CreateCollectionModal({
   const handleKeyPress = (e: React.KeyboardEvent) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      if (activeTab === "create") {
-        handleCreate();
-      } else {
-        handleAddToCollections();
-      }
+      void save();
     }
   };
 
@@ -231,11 +238,12 @@ export default function CreateCollectionModal({
   const modalContent = (
     <div
       className="fixed inset-0 bg-gray-900/60 z-50 flex items-center justify-center p-4"
-      onClick={onClose}
+      onClick={handleClose}
     >
       <div
-        className="bg-white rounded-lg w-full max-w-[95%] md:max-w-[550px] shadow-2xl max-h-[90vh] flex flex-col overflow-hidden"
+        className="bg-white rounded-lg w-full max-w-[550px] shadow-2xl max-h-[90vh] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
+        style={{ height: resultHeight }}
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
@@ -243,8 +251,10 @@ export default function CreateCollectionModal({
         tabIndex={-1}
       >
         {/* Modal Header */}
-        <div className="flex items-center justify-between px-6 py-4.25 border-b border-slate-200">
-          <h2 className="text-H6-18-semibold text-slate-850">Collections</h2>
+        <div className="flex items-center justify-between px-3 sm:px-6 py-4.25 border-b border-slate-200">
+          <h2 className="text-H6-18-semibold text-slate-850">
+            {selectedDatasets.length ? "Collections" : "New collection"}
+          </h2>
           <button
             aria-label="Close collections"
             onClick={handleClose}
@@ -254,199 +264,263 @@ export default function CreateCollectionModal({
           </button>
         </div>
 
-        {/* Tab Toggle */}
-        <div className="px-6 pt-4">
-          <div className="flex bg-slate-100 rounded-[40px] p-1">
-            <button
-              onClick={() => handleTabSwitch("create")}
-              className={`flex-1 py-2.5 px-4 rounded-[40px] text-body-16-regular transition-colors ${
-                activeTab === "create"
-                  ? "bg-white text-gray-750"
-                  : "text-gray-650 hover:text-gray-950 cursor-pointer"
-              }`}
-            >
-              Create New
-            </button>
-            <button
-              onClick={() => handleTabSwitch("add")}
-              className={`flex-1 py-2.5 px-4 rounded-[40px] text-body-16-regular transition-colors ${
-                activeTab === "add"
-                  ? "bg-white text-gray-750"
-                  : "text-gray-650 hover:text-gray-950 cursor-pointer"
-              }`}
-            >
-              Add to existing
-            </button>
-          </div>
-        </div>
-
-        {/* Modal Content */}
-        <div
-          className={`flex-1 min-h-0 px-6 pt-6 ${activeTab === "create" ? "pb-25" : "pb-3.75"}`}
-        >
-          {activeTab === "create" ? (
-            // Create New Tab
-            <>
-              {/* Collection Name Input */}
-              <div className="mb-6">
-                <Input
-                  name="collection-name"
-                  label="Collection name"
-                  size="large"
-                  value={collectionName}
-                  onChange={(e) => setCollectionName(e.target.value)}
-                  onKeyPress={handleKeyPress}
-                  autoFocus
-                />
-              </div>
-
-              {/* Description Input */}
-              <Input
-                name="collection-description"
-                label="Description (Optional)"
-                size="large"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="Enter description"
-              />
-            </>
-          ) : (
-            // Add to existing Tab
-            <>
-              {/* Collection Selection */}
-              <div className="mb-6">
-                <h3 className="text-body-14-medium text-gray-750 mb-1">
-                  Select Collections
-                </h3>
-
-                {picker.status === "loading" || picker.status === "idle" ? (
-                  <div className="text-center py-8 text-gray-500" role="status">
-                    <Loader2
-                      className="w-8 h-8 mx-auto mb-2 text-icon animate-spin"
-                      aria-hidden="true"
-                    />
-                    <p className="text-descriptions-12-regular">
-                      Loading collections...
-                    </p>
-                  </div>
-                ) : picker.status === "error" ? (
-                  <div className="text-center py-8 text-gray-500">
-                    <FileText
-                      className="w-8 h-8 mx-auto mb-2 text-icon"
-                      aria-hidden="true"
-                    />
-                    <p role="alert" className="text-descriptions-12-regular">
-                      <ErrorMessage
-                        error={ownCopy(
-                          picker.failure,
-                          "We couldn't load your collections.",
-                        )}
-                      />
-                    </p>
-                    <Button
-                      variant="outline"
-                      className="mt-3"
-                      onClick={picker.retry}
-                    >
-                      Try again
-                    </Button>
-                  </div>
-                ) : customCollections.length === 0 ? (
-                  <div className="text-center py-8 text-gray-500">
-                    <FileText className="w-8 h-8 mx-auto mb-2 text-icon" />
-                    <p className="text-descriptions-12-regular">
-                      No collections available.
-                    </p>
-                    <p className="text-descriptions-12-regular mt-1">
-                      Create a collection first to add datasets.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="p-2 border border-slate-350 rounded-lg overflow-auto max-h-[188px]">
-                    <div className="flex flex-col gap-1">
-                      {customCollections.map((collection) => {
-                        const isSelected = selectedCollectionIds.includes(
-                          collection.id,
-                        );
-                        return (
-                          <div
-                            key={collection.id}
-                            onClick={() =>
-                              handleCollectionToggle(collection.id)
-                            }
-                            className={`px-4 py-2.75 flex items-start gap-2 rounded-lg transition-all duration-200 group cursor-pointer ${
-                              isSelected ? "bg-white" : "hover:bg-slate-100"
-                            }`}
-                          >
-                            <Checkbox
-                              id={`collection-${collection.id}`}
-                              checked={isSelected}
-                              onChange={() =>
-                                handleCollectionToggle(collection.id)
-                              }
-                              className="shrink-0 pt-1"
-                            />
-                            <div className="flex flex-col items-start flex-1">
-                              <div
-                                className={`text-body-16-semibold ${isSelected ? "text-gray-750" : "text-gray-750"}`}
-                              >
-                                {collection.name}
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
+        {results.length > 0 ? (
+          <div
+            className="flex-1 min-h-0 px-3 sm:px-6 py-4 overflow-auto wrap-anywhere divide-y divide-slate-200"
+            role="alert"
+          >
+            {results.map((r) => (
+              <div key={r.id} className="py-4 text-slate-850">
+                <strong>
+                  {r.name}
+                  {activeTab === "create" ? " created" : ""}
+                </strong>
+                {r.ids.length > 0 && Boolean(r.added) && (
+                  <p className="text-sm text-gray-650">{r.added} added</p>
                 )}
+                {r.denied && (
+                  <p className="text-sm text-red-700">
+                    You can’t edit this collection.
+                  </p>
+                )}
+                <p
+                  className={
+                    r.ids.length
+                      ? "flex items-start gap-1.5 text-sm text-red-700"
+                      : "text-sm text-gray-650"
+                  }
+                >
+                  {r.ids.length > 0 && (
+                    <CircleAlert
+                      aria-hidden
+                      className="mt-0.5 size-4 shrink-0"
+                    />
+                  )}
+                  {r.ids.length
+                    ? "Couldn’t add: " +
+                      r.ids
+                        .map(
+                          (id) =>
+                            selectedDatasetObjects.find((d) => d.id === id)
+                              ?.title ?? id,
+                        )
+                        .join(", ")
+                    : "Added"}
+                </p>
               </div>
-            </>
-          )}
-        </div>
-
-        {/* Modal Footer */}
-        <div className="flex items-center justify-end gap-2 px-6 py-3.75 border-t border-slate-200">
-          <Button variant="outline" onClick={handleClose}>
-            Cancel
-          </Button>
-          {activeTab === "create" ? (
-            <Button
-              variant="primary"
-              onClick={handleCreate}
-              disabled={!collectionName.trim() || isCreating}
-            >
-              {isCreating ? (
+            ))}
+          </div>
+        ) : (
+          <>
+            {selectedDatasets.length > 0 && (
+              <div className="px-3 sm:px-6 pt-4">
+                <div className="flex bg-slate-100 rounded-[40px] p-1">
+                  <button
+                    disabled={busy}
+                    onClick={() => handleTabSwitch("create")}
+                    className={`flex-1 py-2.5 px-1 sm:px-4 rounded-full text-sm sm:text-base transition-colors ${
+                      activeTab === "create"
+                        ? "bg-white text-gray-750"
+                        : "text-gray-650 hover:text-gray-950 cursor-pointer"
+                    }`}
+                  >
+                    Create New
+                  </button>
+                  <button
+                    disabled={busy}
+                    onClick={() => handleTabSwitch("add")}
+                    className={`flex-1 py-2.5 px-1 sm:px-4 rounded-full text-sm sm:text-base transition-colors ${
+                      activeTab === "add"
+                        ? "bg-white text-gray-750"
+                        : "text-gray-650 hover:text-gray-950 cursor-pointer"
+                    }`}
+                  >
+                    Add to existing
+                  </button>
+                </div>
+              </div>
+            )}
+            {/* Modal Content */}
+            <div className="flex-1 min-h-0 px-3 sm:px-6 pt-5 pb-3 overflow-auto">
+              {activeTab === "create" ? (
+                // Create New Tab
                 <>
-                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                  Creating...
+                  {/* Collection Name Input */}
+                  <div className="mb-2">
+                    <Input
+                      name="collection-name"
+                      label="Collection name"
+                      placeholder="Enter a collection name"
+                      size="large"
+                      value={collectionName}
+                      error={nameError}
+                      aria-invalid={Boolean(nameError)}
+                      onChange={(e) => setCollectionName(e.target.value)}
+                      onKeyPress={handleKeyPress}
+                      disabled={busy}
+                      autoFocus
+                    />
+                  </div>
                 </>
               ) : (
-                "Create Collection"
+                // Add to existing Tab
+                <>
+                  {/* Collection Selection */}
+                  <div className="mb-2">
+                    <h3 className="text-body-14-medium text-gray-750 mb-1">
+                      Add {selectedDatasets.length}{" "}
+                      {selectedDatasets.length === 1 ? "dataset" : "datasets"}{" "}
+                      to
+                    </h3>
+
+                    {picker.status === "loading" || picker.status === "idle" ? (
+                      <div
+                        className="text-center py-8 text-gray-500"
+                        role="status"
+                      >
+                        <Loader2
+                          className="w-8 h-8 mx-auto mb-2 text-icon animate-spin"
+                          aria-hidden="true"
+                        />
+                        <p className="text-descriptions-12-regular">
+                          Loading collections...
+                        </p>
+                      </div>
+                    ) : picker.status === "error" ? (
+                      <div className="text-center py-8 text-gray-500">
+                        <FileText
+                          className="w-8 h-8 mx-auto mb-2 text-icon"
+                          aria-hidden="true"
+                        />
+                        <p
+                          role="alert"
+                          className="text-descriptions-12-regular"
+                        >
+                          <ErrorMessage
+                            error={ownCopy(
+                              picker.failure,
+                              "We couldn't load your collections.",
+                            )}
+                          />
+                        </p>
+                        <Button
+                          variant="outline"
+                          className="mt-3"
+                          onClick={picker.retry}
+                        >
+                          Try again
+                        </Button>
+                      </div>
+                    ) : customCollections.length === 0 ? (
+                      <div className="text-center py-8 text-gray-500">
+                        <FileText className="w-8 h-8 mx-auto mb-2 text-icon" />
+                        <p className="text-descriptions-12-regular">
+                          No collections available.
+                        </p>
+                        <p className="text-descriptions-12-regular mt-1">
+                          Create a collection first to add datasets.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="p-2 border border-slate-350 rounded-lg overflow-auto max-h-64 sm:max-h-[188px]">
+                        <div className="flex flex-col gap-1">
+                          {customCollections.map((collection) => {
+                            const remaining = missingIds(
+                              collection,
+                              selectedDatasets,
+                            ).length;
+                            const added = remaining === 0;
+                            const overlap = selectedDatasets.length - remaining;
+                            const isSelected =
+                              added ||
+                              selectedCollectionIds.includes(collection.id);
+                            return (
+                              <div
+                                key={collection.id}
+                                onClick={() =>
+                                  !busy &&
+                                  !added &&
+                                  handleCollectionToggle(collection.id)
+                                }
+                                className={`px-2 py-2 flex items-center justify-between gap-2 rounded-lg transition-colors duration-200 group ${added ? "cursor-default" : "cursor-pointer"} ${
+                                  isSelected ? "bg-white" : "hover:bg-slate-100"
+                                }`}
+                              >
+                                <div className="min-w-0">
+                                  <Checkbox
+                                    id={`collection-${collection.id}`}
+                                    checked={isSelected}
+                                    disabled={busy || added}
+                                    label={collection.name}
+                                    onChange={() =>
+                                      handleCollectionToggle(collection.id)
+                                    }
+                                    className="min-w-0 wrap-anywhere focus-within:ring-2"
+                                  />
+                                  <p className="ml-6 mt-0.5 text-xs text-gray-650">
+                                    {collection.datasets?.length ?? 0}{" "}
+                                    {collection.datasets?.length === 1
+                                      ? "dataset"
+                                      : "datasets"}
+                                  </p>
+                                </div>
+                                {overlap > 0 && (
+                                  <Chip
+                                    color="grey"
+                                    size="xs"
+                                    className="shrink-0"
+                                  >
+                                    {added
+                                      ? "Added"
+                                      : `${overlap} already added`}
+                                  </Chip>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </>
               )}
-            </Button>
-          ) : (
+            </div>
+          </>
+        )}
+        {/* Modal Footer */}
+        <div className="flex items-center justify-end gap-2 px-3 sm:px-6 py-3.75 border-t border-slate-200">
+          <Button
+            className="max-sm:px-2"
+            variant="outline"
+            disabled={busy}
+            onClick={handleClose}
+          >
+            {results.length ? "Close" : "Cancel"}
+          </Button>
+          {(!results.length ||
+            results.some((r) => r.ids.length && !r.denied)) && (
             <Button
-              variant="primary"
-              onClick={handleAddToCollections}
-              disabled={!canAdd || isAdding}
+              className="max-sm:px-2"
+              onClick={save}
+              disabled={
+                busy ||
+                !api.hasToken ||
+                (!results.length &&
+                  (activeTab === "create" ? !canCreate : !canAdd))
+              }
             >
-              {isAdding ? "Adding..." : "Add to Collection"}
+              {busy
+                ? "Saving..."
+                : results.length
+                  ? "Try again"
+                  : activeTab === "create"
+                    ? "Create Collection"
+                    : "Add to Collection"}
             </Button>
           )}
         </div>
       </div>
     </div>
   );
-
-  return (
-    <>
-      {isVisible && modalContent}
-      <Toast
-        message={toastMessage}
-        isVisible={showToast}
-        onClose={() => setShowToast(false)}
-        type={toastType}
-      />
-    </>
-  );
+  return isVisible ? modalContent : null;
 }

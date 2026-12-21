@@ -281,6 +281,8 @@ describe("Add datasets modal – Select follows what the modal adds to", () => {
       name: "Select",
     });
     expect(select).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "0 Selected" })).toBeNull();
     await userEvent.click(select);
     await userEvent.click(
       screen.getByRole("button", { name: "Add Selected (1)" }),

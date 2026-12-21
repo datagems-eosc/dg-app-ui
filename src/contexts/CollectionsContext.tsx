@@ -14,8 +14,9 @@ import {
 } from "react";
 import { useApi } from "@/hooks/useApi";
 import { ApiErrorMessage } from "@/lib/apiErrors";
+import { listCollections } from "@/lib/collections";
 import { ownCopy, type ShownError } from "@/lib/gatewayError";
-import logger, { logApiError } from "@/lib/logger";
+import { logApiError } from "@/lib/logger";
 import type { ApiCollection } from "@/types/collection";
 
 interface CollectionsContextType {
@@ -24,11 +25,8 @@ interface CollectionsContextType {
   extraCollections: ApiCollection[];
   isLoadingApiCollections: boolean;
   isLoadingExtraCollections: boolean;
-  /** Why the built-in collection list could not be loaded (not just empty). */
+  managedError: ShownError | null;
   apiCollectionsError: ShownError | null;
-  addCollection: (name: string, datasetIds: string[]) => Promise<void>;
-  updateCollection: (id: string, updates: any) => Promise<void>;
-  removeCollection: (id: string) => Promise<void>;
   refreshApiCollections: () => Promise<void>;
   refreshExtraCollections: () => Promise<void>;
   refreshAllCollections: () => Promise<void>;
@@ -39,30 +37,17 @@ const CollectionsContext = createContext<CollectionsContextType | undefined>(
   undefined,
 );
 
-const COLLECTIONS_API_PAYLOAD = {
-  project: {
-    fields: [
-      "id",
-      "code",
-      "name",
-      "datasets.id",
-      "datasets.code",
-      "datasets.name",
-      "datasetCount",
-      "permissions.browseDataset",
-    ],
-  },
-  page: {
-    Offset: 0,
-    Size: 50,
-  },
-  Order: {
-    Items: ["+name"],
-  },
-  Metadata: {
-    CountAll: true,
-  },
-};
+function emptyState(scope: { sessionPrincipalId: string | null | undefined }) {
+  return {
+    scope,
+    managed: [] as ApiCollection[],
+    platform: [] as ApiCollection[],
+    loading: Boolean(scope.sessionPrincipalId),
+    managedLoading: Boolean(scope.sessionPrincipalId),
+    error: null as ShownError | null,
+    managedError: null as ShownError | null,
+  };
+}
 
 export function CollectionsProvider({
   children,
@@ -85,171 +70,110 @@ export function CollectionsProvider({
       activeSession.current = null;
     };
   }, [api, sessionScope]);
-  const [listScope, setListScope] = useState(sessionScope);
-  const [apiCollections, setApiCollections] = useState<ApiCollection[]>([]);
-  const [extraCollections, setExtraCollections] = useState<ApiCollection[]>([]);
-  const [isLoadingApiCollections, setIsLoadingApiCollections] = useState(
-    Boolean(sessionPrincipalId),
-  );
-  const [isLoadingExtraCollections, setIsLoadingExtraCollections] = useState(
-    Boolean(sessionPrincipalId),
-  );
-  // Which list failed its last load; opening another page asks again.
-  const [failed, setFailed] = useState<{
-    api: ShownError | null;
-    extra: boolean;
-  }>({ api: null, extra: false });
+  const [state, setState] = useState(() => emptyState(sessionScope));
+  const generation = useRef(0);
   const pathname = usePathname();
+  const visible =
+    state.scope === sessionScope ? state : emptyState(sessionScope);
 
-  if (listScope !== sessionScope) {
-    setListScope(sessionScope);
-    setApiCollections([]);
-    setExtraCollections([]);
-    setIsLoadingApiCollections(Boolean(sessionPrincipalId));
-    setIsLoadingExtraCollections(Boolean(sessionPrincipalId));
-    setFailed({ api: null, extra: false });
-  }
-
-  useEffect(() => {
-    fetchApiCollections();
-    fetchExtraCollections();
-  }, [sessionScope]);
-
-  // A page change (including a tab inside a use-case workspace, whose layout
-  // stays mounted) asks again only for a list whose last load failed. Only
-  // the page decides; a failure does not trigger its own retry.
-  useEffect(() => {
-    if (failed.api) fetchApiCollections();
-    if (failed.extra) fetchExtraCollections();
-  }, [pathname]);
-
-  async function fetchApiCollections() {
-    const request = activeSession.current;
-    if (!sessionScope.sessionPrincipalId || request?.scope !== sessionScope)
-      return;
-    setIsLoadingApiCollections(true);
-    try {
-      const data = await request.api.queryCollections(COLLECTIONS_API_PAYLOAD);
-      if (activeSession.current?.scope !== sessionScope) return;
-      const items = Array.isArray(data.items) ? data.items : [];
-      setApiCollections(items);
-      setFailed((current) => ({ ...current, api: null }));
-      logger.debug(
-        { count: items.length },
-        "Successfully fetched API collections",
-      );
-    } catch (err: unknown) {
-      if (activeSession.current?.scope !== sessionScope) return;
-      logApiError("fetchApiCollections", err);
-      setFailed((current) => ({
-        ...current,
-        api: ownCopy(err, ApiErrorMessage.FETCH_COLLECTIONS_FAILED),
+  const refresh = useCallback(
+    async (existing?: ApiCollection[]) => {
+      if (
+        !sessionScope.sessionPrincipalId ||
+        activeSession.current?.scope !== sessionScope
+      )
+        return;
+      const run = ++generation.current;
+      const current = () =>
+        run === generation.current &&
+        activeSession.current?.scope === sessionScope;
+      setState((previous) => ({
+        ...(previous.scope === sessionScope
+          ? previous
+          : emptyState(sessionScope)),
+        scope: sessionScope,
+        loading: true,
+        managedLoading: !existing,
+        error: null,
+        managedError: null,
       }));
-    } finally {
-      if (activeSession.current?.scope === sessionScope)
-        setIsLoadingApiCollections(false);
-    }
-  }
-
-  async function fetchExtraCollections() {
-    const request = activeSession.current;
-    if (!sessionScope.sessionPrincipalId || request?.scope !== sessionScope)
+      let managed = existing;
+      try {
+        managed ??= await listCollections(
+          activeSession.current.api.queryUserCollections,
+          { kind: "managed" },
+          current,
+        );
+        if (!current()) return;
+        const mine = managed;
+        setState((s) => ({
+          ...s,
+          managed: mine,
+          managedLoading: false,
+          platform: [],
+        }));
+        const ids = new Set(mine.map((c) => c.id));
+        const platform = await listCollections(
+          activeSession.current.api.queryCollections,
+          { kind: "platform", excludedIds: [...ids] },
+          current,
+        );
+        if (current())
+          setState((s) => ({
+            ...s,
+            platform: platform.filter((c) => !ids.has(c.id)),
+            loading: false,
+          }));
+      } catch (error) {
+        if (!current()) return;
+        logApiError("fetchCollections", error);
+        const message = ownCopy(
+          error,
+          ApiErrorMessage.FETCH_COLLECTIONS_FAILED,
+        );
+        setState({
+          ...emptyState(sessionScope),
+          managed: managed ?? [],
+          loading: false,
+          managedLoading: false,
+          error: message,
+          managedError: managed ? null : message,
+        });
+      }
+    },
+    [sessionScope],
+  );
+  const refreshAllCollections = useCallback(() => refresh(), [refresh]);
+  useEffect(() => {
+    if (!sessionScope.sessionPrincipalId) {
+      setState(emptyState(sessionScope));
       return;
-    setIsLoadingExtraCollections(true);
-    try {
-      const extraCollectionsPayload = {
-        project: {
-          fields: [
-            "id",
-            "code",
-            "name",
-            "datasets.id",
-            "datasets.code",
-            "datasets.name",
-            "datasets.description",
-            "datasets.license",
-            "datasets.mimeType",
-            "datasets.url",
-            "datasets.version",
-            "datasets.fieldOfScience",
-            "datasets.keywords",
-            "datasets.size",
-            "datasets.datePublished",
-            "datasets.collections.id",
-            "datasets.collections.code",
-            "datasets.collections.name",
-            "datasets.collections.datasetCount",
-            "datasets.permissions",
-          ],
-        },
-        page: {
-          Offset: 0,
-          Size: 100,
-        },
-        Order: {
-          Items: ["+createdAt"],
-        },
-        Metadata: {
-          CountAll: true,
-        },
-        _timestamp: Date.now(),
-        _cacheBust: Math.random().toString(36).substring(7),
-      };
-      const data = await request.api.queryUserCollections(
-        extraCollectionsPayload,
-      );
-      if (activeSession.current?.scope !== sessionScope) return;
-      const items = Array.isArray(data.items) ? data.items : [];
-      setExtraCollections(items);
-      setFailed((current) => ({ ...current, extra: false }));
-      logger.debug(
-        { count: items.length },
-        "Successfully fetched extra collections",
-      );
-    } catch (err: unknown) {
-      if (activeSession.current?.scope !== sessionScope) return;
-      logApiError("fetchExtraCollections", err);
-      setFailed((current) => ({ ...current, extra: true }));
-    } finally {
-      if (activeSession.current?.scope === sessionScope)
-        setIsLoadingExtraCollections(false);
     }
-  }
-
-  const refreshApiCollections = useCallback(async () => {
-    await fetchApiCollections();
-  }, [sessionScope]);
-
-  const refreshExtraCollections = useCallback(async () => {
-    await fetchExtraCollections();
-  }, [sessionScope]);
-
-  const refreshAllCollections = useCallback(async () => {
-    await Promise.all([fetchApiCollections(), fetchExtraCollections()]);
-  }, [sessionScope]);
-
-  const notifyCollectionModified = useCallback(() => {
-    setTimeout(() => {
-      refreshAllCollections();
-    }, 100);
-  }, [refreshAllCollections]);
-
+    void refresh();
+  }, [refresh, sessionScope]);
+  useEffect(() => {
+    if (visible.error)
+      void refresh(visible.managedError ? undefined : visible.managed);
+  }, [pathname]);
+  const { platform: apiCollections, managed: extraCollections } = visible;
+  const collections = useMemo(
+    () => [...apiCollections, ...extraCollections],
+    [apiCollections, extraCollections],
+  );
   return (
     <CollectionsContext.Provider
       value={{
-        collections: [...apiCollections, ...extraCollections],
+        collections,
         apiCollections,
         extraCollections,
-        isLoadingApiCollections,
-        isLoadingExtraCollections,
-        apiCollectionsError: failed.api,
-        addCollection: async (_name, _datasetIds) => {},
-        updateCollection: async (_id, _updates) => {},
-        removeCollection: async (_id) => {},
-        refreshApiCollections,
-        refreshExtraCollections,
+        isLoadingApiCollections: visible.loading,
+        isLoadingExtraCollections: visible.managedLoading,
+        apiCollectionsError: visible.error,
+        managedError: visible.managedError,
+        refreshApiCollections: refreshAllCollections,
+        refreshExtraCollections: refreshAllCollections,
         refreshAllCollections,
-        notifyCollectionModified,
+        notifyCollectionModified: refreshAllCollections,
       }}
     >
       {children}

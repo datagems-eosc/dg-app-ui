@@ -21,8 +21,11 @@ export default function UseCasePageClient({
   withLayout = true,
 }: UseCasePageClientProps) {
   const chatWithDatasets = useChatWithDatasets();
-  const { apiCollections, isLoadingApiCollections, apiCollectionsError } =
-    useCollections();
+  const {
+    collections: apiCollections,
+    isLoadingApiCollections,
+    apiCollectionsError,
+  } = useCollections();
 
   // The use case lists one built-in collection, found by name among the
   // built-in ones only (a user's own collection may share the name). Nothing
@@ -67,7 +70,6 @@ export default function UseCasePageClient({
         {...view}
         title={title}
         subtitle={subtitle}
-        showSelectAll={true}
         showSearchAndFilters={true}
         selectedDatasets={selectedDatasets}
         onSelectedDatasetsChange={setSelectedDatasets}

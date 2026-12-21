@@ -33,7 +33,7 @@ vi.mock("@/hooks/useApi", () => ({ useApi: () => api }));
 
 vi.mock("@/contexts/CollectionsContext", () => ({
   useCollections: () => ({
-    apiCollections: [],
+    collections: [],
     extraCollections: [],
     refreshExtraCollections: vi.fn(),
     notifyCollectionModified: vi.fn(),

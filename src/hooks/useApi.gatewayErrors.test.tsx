@@ -507,3 +507,19 @@ describe("dataset onboarding location retry", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 });
+it("creates safe collection codes and preserves the existing code when renaming", async () => {
+  stubFetch(async () => Response.json({ id: "mine" }));
+  const { result } = renderHook(() => useApi());
+  for (const name of ["日本語", "long".repeat(25)]) {
+    await result.current.createUserCollection(name);
+    const body = JSON.parse(
+      String(vi.mocked(fetch).mock.calls.at(-1)?.[1]?.body),
+    );
+    expect(body.name).toBe(name);
+    expect(body.code).toMatch(/^[a-z0-9-]{1,50}$/);
+  }
+  await result.current.renameCollection("mine", "Nazwa", "abc");
+  expect(
+    JSON.parse(String(vi.mocked(fetch).mock.calls.at(-1)?.[1]?.body)),
+  ).toEqual({ id: "mine", name: "Nazwa", code: "abc" });
+});

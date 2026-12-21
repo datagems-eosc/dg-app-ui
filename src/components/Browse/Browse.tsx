@@ -11,6 +11,7 @@ import {
   ListChecks,
   MoreHorizontal,
   PackagePlus,
+  Pencil,
   Search as SearchIcon,
   Settings,
   Tag,
@@ -80,7 +81,13 @@ interface BrowseProps {
   datasets: DatasetWithCollections[];
   title: string;
   subtitle: string;
-  showSelectAll?: boolean;
+  collectionHeader?: {
+    heading: React.ReactNode;
+    actions: React.ReactNode;
+    chatAction?: React.ReactNode;
+    hasUnavailable?: boolean;
+    editing?: boolean;
+  };
   selectedDatasets?: string[];
   onSelectedDatasetsChange?: (selected: string[]) => void;
   showSelectedPanel?: boolean;
@@ -89,17 +96,9 @@ interface BrowseProps {
   onChatWithData?: () => void;
   isModal?: boolean;
   selectsForChat?: boolean;
-  isEditMode?: boolean;
   onRemoveDataset?: (datasetId: string) => void;
+  onEditDataset?: (id: string) => void;
   onBulkRemoveDatasets?: (datasetIds: string[]) => Promise<void> | void;
-  customActionButtons?: Array<{
-    label: string;
-    icon?: React.ComponentType<{ className?: string }>;
-    onClick: () => void;
-    variant?: "primary" | "outline";
-    disabled?: boolean;
-    className?: string;
-  }>;
   showAddButton?: boolean; // NEW PROP
   showSearchAndFilters?: boolean; // NEW PROP
   /**
@@ -207,7 +206,7 @@ export default function Browse({
   datasets,
   title,
   subtitle,
-  showSelectAll = false,
+  collectionHeader,
   selectedDatasets = [],
   onSelectedDatasetsChange,
   showSelectedPanel = false,
@@ -216,10 +215,9 @@ export default function Browse({
   onChatWithData,
   isModal = false,
   selectsForChat = true,
-  isEditMode = false,
   onRemoveDataset,
+  onEditDataset,
   onBulkRemoveDatasets,
-  customActionButtons,
   showAddButton = true, // default true for backward compatibility
   showSearchAndFilters = true, // Default to true
   searchTerm = "",
@@ -253,8 +251,7 @@ export default function Browse({
   const { permissions: globalPermissions } = useGlobalPermissions();
   const canSelect = (dataset: { permissions?: unknown }) =>
     !selectsForChat || canChatWithDataset(dataset, globalPermissions);
-  const { notifyCollectionModified, refreshExtraCollections } =
-    useCollections();
+  const { notifyCollectionModified } = useCollections();
   const router = useRouter();
   const [localSelectedDatasets, setLocalSelectedDatasets] =
     useState<string[]>(selectedDatasets);
@@ -396,8 +393,6 @@ export default function Browse({
       }
 
       await api.deleteCollection(collectionId);
-      await refreshExtraCollections();
-      window.dispatchEvent(new CustomEvent("forceCollectionsRefresh"));
       notifyCollectionModified();
 
       logger.info(
@@ -689,32 +684,6 @@ export default function Browse({
       ? selectAllNotice.text
       : undefined;
 
-  const deselectAll = () => {
-    setCurrentSelectedDatasets([]);
-  };
-
-  const _toggleSelectAll = () => {
-    const allIds = filteredDatasets.map((d) => d.id);
-    const allSelected =
-      allIds.length > 0 &&
-      allIds.every((id) => currentSelectedDatasets.includes(id));
-
-    if (allSelected) {
-      deselectAll();
-    } else {
-      selectAll();
-    }
-  };
-
-  // Check if all filtered datasets are selected
-  const _allFilteredSelected = useMemo(() => {
-    const allIds = filteredDatasets.map((d) => d.id);
-    return (
-      allIds.length > 0 &&
-      allIds.every((id) => currentSelectedDatasets.includes(id))
-    );
-  }, [filteredDatasets, currentSelectedDatasets]);
-
   const handleDatasetClick = (dataset: DatasetWithCollections) => {
     if (!isModal) {
       router.push(getNavigationUrl(`/datasets/${dataset.id}`));
@@ -787,6 +756,7 @@ export default function Browse({
     }
   };
 
+  const pickingMembers = isModal && !selectsForChat;
   const isPanelVisible = showSelectedPanel || isPanelClosing;
   const datasetSearchExamples = useDatasetSearchExamples();
   const shouldShowSmartExamples =
@@ -811,280 +781,292 @@ export default function Browse({
     (searchTerm ?? "").trim().length > 0;
 
   return (
-    <div className="flex relative min-h-screen">
+    <div
+      className={
+        pickingMembers ? "flex relative" : "flex relative min-h-screen"
+      }
+    >
       <div
-        className={`flex-1 transition-all duration-500 ease-out ${
+        className={`flex-1 min-w-0 transition-all duration-500 ease-out ${
           isPanelVisible || collectionPanel !== "closed" ? "sm:pr-[388px]" : ""
         }`}
       >
-        <div className="max-w-5xl mx-auto relative transition-all duration-500 ease-out py-4 sm:py-10">
-          {/* Header */}
-          <div className="flex items-start sm:items-center justify-between mb-4 px-4 sm:px-6">
-            <div className="flex-1">
-              {isEditingName ? (
-                // Inline editing mode
-                <div className="flex flex-col sm:flex-row sm:items-start gap-2 w-full max-w-[900px] sm:min-h-[45px]">
-                  <div className="flex-1 w-full sm:max-w-[680px]">
-                    <input
-                      type="text"
-                      value={editingName}
-                      onChange={(e) => setEditingName(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          handleSaveName();
-                        } else if (e.key === "Escape") {
-                          handleCancelEditName();
+        <div
+          className={`max-w-5xl mx-auto relative transition-all duration-500 ease-out ${pickingMembers ? "py-4" : "py-4 sm:py-10"}`}
+        >
+          {collectionHeader && (
+            <div className="px-4 sm:px-6 mb-4">{collectionHeader.heading}</div>
+          )}
+          {!pickingMembers && (
+            <div className="flex flex-wrap gap-3 items-start sm:items-center justify-between mb-4 px-4 sm:px-6">
+              <div className="flex-1">
+                {collectionHeader ? (
+                  <div className="flex gap-2 flex-wrap items-center">
+                    {collectionHeader.actions}
+                    {!isPanelVisible && collectionHeader.chatAction}
+                  </div>
+                ) : isEditingName ? (
+                  // Inline editing mode
+                  <div className="flex flex-col sm:flex-row sm:items-start gap-2 w-full max-w-[900px] sm:min-h-[45px]">
+                    <div className="flex-1 w-full sm:max-w-[680px]">
+                      <input
+                        type="text"
+                        value={editingName}
+                        onChange={(e) => setEditingName(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            handleSaveName();
+                          } else if (e.key === "Escape") {
+                            handleCancelEditName();
+                          }
+                        }}
+                        className="w-full h-[45px] px-3 text-H2-32-semibold text-gray-750 bg-slate-100 border border-transparent rounded-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 focus-visible:ring-offset-white"
+                        placeholder="Enter collection name"
+                      />
+                      <p className="text-H2-20-regular text-icon mt-1">
+                        {subtitle}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 h-[45px] sm:self-start">
+                      <Button
+                        variant="outline"
+                        size="md"
+                        onClick={handleCancelEditName}
+                        className="rounded-[40px] box-border w-[78px] whitespace-nowrap"
+                      >
+                        Cancel
+                      </Button>
+                      <Button
+                        variant="primary"
+                        size="md"
+                        onClick={handleSaveName}
+                        disabled={
+                          !editingName.trim() ||
+                          editingName.trim() ===
+                            collectionName.replace(/\s+Datasets?$/, "")
                         }
-                      }}
-                      className="w-full h-[45px] px-3 text-H2-32-semibold text-gray-750 bg-slate-100 border border-transparent rounded-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 focus-visible:ring-offset-white"
-                      placeholder="Enter collection name"
-                    />
-                    <p className="text-H2-20-regular text-icon mt-1">
-                      {subtitle}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2 h-[45px] sm:self-start">
-                    <Button
-                      variant="outline"
-                      size="md"
-                      onClick={handleCancelEditName}
-                      className="rounded-[40px] box-border w-[78px] whitespace-nowrap"
-                    >
-                      Cancel
-                    </Button>
-                    <Button
-                      variant="primary"
-                      size="md"
-                      onClick={handleSaveName}
-                      disabled={
-                        !editingName.trim() ||
-                        editingName.trim() ===
-                          collectionName.replace(/\s+Datasets?$/, "")
-                      }
-                      className="rounded-[40px] box-border w-[126px] whitespace-nowrap"
-                    >
-                      Save Changes
-                    </Button>
-                  </div>
-                </div>
-              ) : (
-                // Normal display mode
-                <>
-                  <h1 className="text-H2-32-semibold sm:text-H2-24-semibold text-gray-750">
-                    {title}
-                  </h1>
-                  <p className="text-H2-20-regular text-gray-650">{subtitle}</p>
-                </>
-              )}
-            </div>
-            {/* Right side buttons - hide when editing */}
-            {!isEditingName && (
-              <div className="flex items-center gap-3">
-                {/* Actions dropdown button - only show on custom collection pages, not on Favorites */}
-                {isCustomCollection && !isFavorites && (
-                  <div className="relative" data-title-actions-dropdown>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      aria-label="Collection actions"
-                      aria-expanded={showTitleActionsDropdown}
-                      aria-controls={
-                        showTitleActionsDropdown
-                          ? titleActionsPanelId
-                          : undefined
-                      }
-                      onClick={() =>
-                        setShowTitleActionsDropdown(!showTitleActionsDropdown)
-                      }
-                      className="p-2 min-w-0 w-10 h-10 rounded-full border border-gray-300 hover:bg-gray-50"
-                    >
-                      <MoreHorizontal className="w-4 h-4 text-icon" />
-                    </Button>
-
-                    {/* Actions dropdown menu */}
-                    {showTitleActionsDropdown && (
-                      <div
-                        id={titleActionsPanelId}
-                        data-title-actions-dropdown
-                        className="absolute right-0 top-full mt-1 z-50 bg-white rounded-lg shadow-lg border border-gray-200 py-1 min-w-[160px]"
+                        className="rounded-[40px] box-border w-[126px] whitespace-nowrap"
                       >
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            setShowTitleActionsDropdown(false);
-                            selectAll();
-                            handleOpenPanel();
-                          }}
-                          className="flex items-center gap-3 w-full px-4 py-2 text-left text-gray-700 hover:bg-gray-50 transition-colors"
-                        >
-                          <ArrowRightLeft className="w-4 h-4 text-icon" />
-                          Select All
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            setShowTitleActionsDropdown(false);
-                            handleStartEditName();
-                          }}
-                          className="flex items-center gap-3 w-full px-4 py-2 text-left text-gray-700 hover:bg-gray-50 transition-colors"
-                        >
-                          <Tag className="w-4 h-4 text-icon" />
-                          Rename
-                        </button>
-                        {collectionId && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              setShowTitleActionsDropdown(false);
-                              setShowCollectionPermissions(true);
-                            }}
-                            className="flex items-center gap-3 w-full px-4 py-2 text-left text-gray-700 hover:bg-gray-50 transition-colors"
-                          >
-                            <Settings className="w-4 h-4 text-icon" />
-                            Manage permissions
-                          </button>
-                        )}
-                        {canDeleteCollection && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              setShowTitleActionsDropdown(false);
-                              setShowDeleteModal(true);
-                            }}
-                            className="flex items-center gap-3 w-full px-4 py-2 text-left text-red-600 hover:bg-red-50 transition-colors"
-                          >
-                            <Trash2 className="w-4 h-4 text-red-600" />
-                            Delete Collection
-                          </button>
-                        )}
-                      </div>
-                    )}
+                        Save Changes
+                      </Button>
+                    </div>
                   </div>
-                )}
-                {/* Custom Action Buttons */}
-                {customActionButtons?.map((button, index) => (
-                  <Button
-                    key={index}
-                    variant={button.variant || "outline"}
-                    size="sm"
-                    onClick={button.onClick}
-                    disabled={button.disabled}
-                    className={`flex items-center gap-2 ${button.className || ""}`}
-                  >
-                    {button.icon && (
-                      <button.icon className="w-4 h-4 text-icon" />
-                    )}
-                    {button.label}
-                  </Button>
-                ))}
-                {/* Selected datasets counter - clickable when sidebar is closed */}
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    if (showSelectedPanel) handleClosePanel();
-                    else handleOpenPanel();
-                  }}
-                  className="flex items-center gap-2 transition-all duration-200"
-                >
-                  <Database className="w-4 h-4 text-icon" />
-                  {currentSelectedDatasets.length} Selected
-                </Button>
-                {collectionDatasets.length > 0 && (
-                  <Button
-                    variant="outline"
-                    onClick={() => {
-                      if (isCollectionPanelOpen) closeCollectionPanel();
-                      else openCollectionPanel();
-                    }}
-                    className="flex items-center gap-2 transition-all duration-200"
-                  >
-                    <PackagePlus className="w-4 h-4 text-icon" />
-                    {collectionDatasets.length} to add
-                  </Button>
-                )}
-                {/* Actions dropdown button */}
-                {currentSelectedDatasets.length > 0 && (
-                  <div className="relative" data-actions-dropdown>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      aria-label="Selected dataset actions"
-                      aria-expanded={showActionsDropdown}
-                      aria-controls={
-                        showActionsDropdown ? actionsPanelId : undefined
-                      }
-                      onClick={() =>
-                        setShowActionsDropdown(!showActionsDropdown)
-                      }
-                      className="p-2 min-w-0 w-10 h-10 rounded-full border border-gray-300 hover:bg-gray-50"
-                    >
-                      <MoreHorizontal className="w-4 h-4 text-icon" />
-                    </Button>
-
-                    {/* Actions dropdown menu */}
-                    {showActionsDropdown && (
-                      <div
-                        id={actionsPanelId}
-                        data-actions-dropdown
-                        className="absolute right-0 top-full mt-1 z-50 bg-white rounded-lg shadow-lg border border-gray-200 py-1 min-w-[160px]"
-                      >
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            setShowActionsDropdown(false);
-                            selectAll();
-                            handleOpenPanel();
-                          }}
-                          className="flex items-center gap-3 w-full px-4 py-2 text-left text-gray-700 hover:bg-gray-50 transition-colors"
-                        >
-                          <ArrowRightLeft className="w-4 h-4 text-icon" />
-                          Select All
-                        </button>
-                        {onBulkRemoveDatasets && (
-                          <button
-                            type="button"
-                            onClick={async (e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              setShowActionsDropdown(false);
-                              if (currentSelectedDatasets.length === 0) return;
-                              await onBulkRemoveDatasets([
-                                ...currentSelectedDatasets,
-                              ]);
-                            }}
-                            className="flex items-center gap-3 w-full px-4 py-2 text-left text-gray-700 hover:bg-gray-50 transition-colors"
-                          >
-                            <Trash2 className="w-4 h-4 text-icon" />
-                            Delete
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </div>
+                ) : (
+                  (title || subtitle) && (
+                    <>
+                      <h1 className="text-H2-32-semibold sm:text-H2-24-semibold text-gray-750">
+                        {title}
+                      </h1>
+                      <p className="text-H2-20-regular text-gray-650">
+                        {subtitle}
+                      </p>
+                    </>
+                  )
                 )}
               </div>
-            )}
-            {/* {showSelectAll && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={toggleSelectAll}
-              className="min-w-[100px]"
-            >
-              {allFilteredSelected ? "Deselect All" : "Select All"}
-            </Button>
-          )} */}
-          </div>
+              {/* Right side buttons - hide when editing */}
+              {!isEditingName &&
+                (!collectionHeader ||
+                  (!collectionHeader.editing &&
+                    currentSelectedDatasets.length > 0)) && (
+                  <div className="flex flex-wrap items-center gap-3">
+                    {/* Actions dropdown button - only show on custom collection pages, not on Favorites */}
+                    {isCustomCollection && !isFavorites && (
+                      <div className="relative" data-title-actions-dropdown>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          aria-label="Collection actions"
+                          aria-expanded={showTitleActionsDropdown}
+                          aria-controls={
+                            showTitleActionsDropdown
+                              ? titleActionsPanelId
+                              : undefined
+                          }
+                          onClick={() =>
+                            setShowTitleActionsDropdown(
+                              !showTitleActionsDropdown,
+                            )
+                          }
+                          className="p-2 min-w-0 w-10 h-10 rounded-full border border-gray-300 hover:bg-gray-50"
+                        >
+                          <MoreHorizontal className="w-4 h-4 text-icon" />
+                        </Button>
+
+                        {/* Actions dropdown menu */}
+                        {showTitleActionsDropdown && (
+                          <div
+                            id={titleActionsPanelId}
+                            data-title-actions-dropdown
+                            className="absolute right-0 top-full mt-1 z-50 bg-white rounded-lg shadow-lg border border-gray-200 py-1 min-w-60"
+                          >
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                setShowTitleActionsDropdown(false);
+                                selectAll();
+                                handleOpenPanel();
+                              }}
+                              className="flex items-center gap-3 w-full px-4 py-2 text-left text-gray-700 hover:bg-gray-50 transition-colors"
+                            >
+                              <ArrowRightLeft className="w-4 h-4 text-icon" />
+                              Select All
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                setShowTitleActionsDropdown(false);
+                                handleStartEditName();
+                              }}
+                              className="flex items-center gap-3 w-full px-4 py-2 text-left text-gray-700 hover:bg-gray-50 transition-colors"
+                            >
+                              <Tag className="w-4 h-4 text-icon" />
+                              Rename
+                            </button>
+                            {collectionId && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  setShowTitleActionsDropdown(false);
+                                  setShowCollectionPermissions(true);
+                                }}
+                                className="flex items-center gap-3 w-full px-4 py-2 text-left text-gray-700 hover:bg-gray-50 transition-colors"
+                              >
+                                <Settings className="w-4 h-4 text-icon" />
+                                Manage permissions
+                              </button>
+                            )}
+                            {canDeleteCollection && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  setShowTitleActionsDropdown(false);
+                                  setShowDeleteModal(true);
+                                }}
+                                className="flex items-center gap-3 w-full px-4 py-2 text-left text-red-600 hover:bg-red-50 transition-colors"
+                              >
+                                <Trash2 className="w-4 h-4 text-red-600" />
+                                Delete Collection
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    {/* Selected datasets counter - clickable when sidebar is closed */}
+                    <Button
+                      variant="outline"
+                      onClick={() => {
+                        if (showSelectedPanel) handleClosePanel();
+                        else handleOpenPanel();
+                      }}
+                      className="flex items-center gap-2 transition-all duration-200"
+                    >
+                      <Database className="w-4 h-4 text-icon" />
+                      {currentSelectedDatasets.length} Selected
+                    </Button>
+                    {collectionDatasets.length > 0 && (
+                      <Button
+                        variant="outline"
+                        onClick={() => {
+                          if (isCollectionPanelOpen) closeCollectionPanel();
+                          else openCollectionPanel();
+                        }}
+                        className="flex items-center gap-2 transition-all duration-200"
+                      >
+                        <PackagePlus className="w-4 h-4 text-icon" />
+                        {collectionDatasets.length} to add
+                      </Button>
+                    )}
+                    {/* Actions dropdown button */}
+                    {currentSelectedDatasets.length > 0 && (
+                      <div className="relative" data-actions-dropdown>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          aria-label="Selected dataset actions"
+                          aria-expanded={showActionsDropdown}
+                          aria-controls={
+                            showActionsDropdown ? actionsPanelId : undefined
+                          }
+                          onClick={() =>
+                            setShowActionsDropdown(!showActionsDropdown)
+                          }
+                          className="p-2 min-w-0 w-10 h-10 rounded-full border border-gray-300 hover:bg-gray-50"
+                        >
+                          <MoreHorizontal className="w-4 h-4 text-icon" />
+                        </Button>
+
+                        {/* Actions dropdown menu */}
+                        {showActionsDropdown && (
+                          <div
+                            id={actionsPanelId}
+                            data-actions-dropdown
+                            className="absolute right-0 top-full mt-1 z-50 bg-white rounded-lg shadow-lg border border-gray-200 py-1 min-w-60"
+                          >
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                setShowActionsDropdown(false);
+                                selectAll();
+                                handleOpenPanel();
+                              }}
+                              className="flex items-center gap-3 w-full px-4 py-2 text-left text-gray-700 hover:bg-gray-50 transition-colors"
+                            >
+                              <ArrowRightLeft className="w-4 h-4 text-icon" />
+                              Select All
+                            </button>
+                            {onEditDataset &&
+                              currentSelectedDatasets.length === 1 && (
+                                <button
+                                  type="button"
+                                  className="flex items-center gap-3 w-full px-4 py-2 text-left text-gray-700 hover:bg-gray-50"
+                                  onClick={() => {
+                                    setShowActionsDropdown(false);
+                                    onEditDataset(currentSelectedDatasets[0]);
+                                  }}
+                                >
+                                  <Pencil className="size-4 text-icon" /> Edit
+                                  dataset
+                                </button>
+                              )}
+                            {onBulkRemoveDatasets && (
+                              <button
+                                type="button"
+                                onClick={async (e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  setShowActionsDropdown(false);
+                                  if (currentSelectedDatasets.length === 0)
+                                    return;
+                                  await onBulkRemoveDatasets([
+                                    ...currentSelectedDatasets,
+                                  ]);
+                                }}
+                                className="flex items-center gap-3 w-full px-4 py-2 text-left text-gray-700 hover:bg-gray-50 transition-colors"
+                              >
+                                <Trash2 className="w-4 h-4 text-icon" />
+                                Remove from collection
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+            </div>
+          )}
           {/* Smart Search banner */}
           {showSearchAndFilters !== false && (
             <div className="px-4 sm:px-6">
@@ -1339,9 +1321,8 @@ export default function Browse({
                         ? undefined
                         : CHAT_SELECT_DISABLED_REASON
                     }
-                    isEditMode={isEditMode}
                     onRemove={
-                      isEditMode && onRemoveDataset
+                      onRemoveDataset
                         ? () => onRemoveDataset(dataset.id)
                         : undefined
                     }
@@ -1350,7 +1331,7 @@ export default function Browse({
                     isAddedToCollection={collectionDatasets.includes(
                       dataset.id,
                     )}
-                    showAddButton={showAddButton}
+                    showAddButton={showAddButton && !pickingMembers}
                     hasSidePanelOpen={
                       (showSelectedPanel && !isPanelClosing) ||
                       isCollectionPanelOpen
@@ -1378,53 +1359,63 @@ export default function Browse({
               </div>
             )}
             {/* Empty state */}
-            {!isLoading && !error && filteredDatasets.length === 0 && (
-              <div className="text-center py-18 space-y-2">
-                <SearchIcon className="w-10 h-10 mx-auto text-slate-350" />
-                {appliedSearchTerm && isSmartSearchEnabled ? (
-                  <>
-                    <h3 className="text-body-16-semibold text-slate-850">
-                      No datasets found for “{appliedSearchTerm}”.
-                    </h3>
-                    <p className="text-body-14-regular text-gray-650">
-                      Try describing what you need in other words.
-                    </p>
-                  </>
-                ) : appliedSearchTerm ? (
-                  <>
-                    <h3 className="text-body-16-semibold text-slate-850">
-                      No dataset names or descriptions contain “
-                      {appliedSearchTerm}”.
-                    </h3>
-                    <p className="text-body-14-regular text-gray-650">
-                      Try fewer or different words
-                      {onSmartSearchToggle
-                        ? ", or let Smart search look inside the data."
-                        : "."}
-                    </p>
-                    {onSmartSearchToggle && (
-                      <Button
-                        variant="tertiary"
-                        size="sm"
-                        className="mx-auto"
-                        onClick={() => onSmartSearchToggle(true)}
-                      >
-                        Turn on Smart search
-                      </Button>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    <h3 className="text-body-16-semibold text-slate-850">
-                      No datasets found matching your search criteria.
-                    </h3>
-                    <p className="text-body-14-regular text-gray-650">
-                      Try rephrasing your question or using different keywords.
-                    </p>
-                  </>
-                )}
-              </div>
-            )}
+            {!isLoading &&
+              !error &&
+              filteredDatasets.length === 0 &&
+              (collectionHeader ? (
+                <p className="py-10 text-gray-650 text-center" role="status">
+                  {collectionHeader.hasUnavailable
+                    ? "No visible datasets in this collection."
+                    : "This collection is empty."}
+                </p>
+              ) : (
+                <div className="text-center py-18 space-y-2">
+                  <SearchIcon className="w-10 h-10 mx-auto text-slate-350" />
+                  {appliedSearchTerm && isSmartSearchEnabled ? (
+                    <>
+                      <h3 className="text-body-16-semibold text-slate-850">
+                        No datasets found for “{appliedSearchTerm}”.
+                      </h3>
+                      <p className="text-body-14-regular text-gray-650">
+                        Try describing what you need in other words.
+                      </p>
+                    </>
+                  ) : appliedSearchTerm ? (
+                    <>
+                      <h3 className="text-body-16-semibold text-slate-850">
+                        No dataset names or descriptions contain “
+                        {appliedSearchTerm}”.
+                      </h3>
+                      <p className="text-body-14-regular text-gray-650">
+                        Try fewer or different words
+                        {onSmartSearchToggle
+                          ? ", or let Smart search look inside the data."
+                          : "."}
+                      </p>
+                      {onSmartSearchToggle && (
+                        <Button
+                          variant="tertiary"
+                          size="sm"
+                          className="mx-auto"
+                          onClick={() => onSmartSearchToggle(true)}
+                        >
+                          Turn on Smart search
+                        </Button>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <h3 className="text-body-16-semibold text-slate-850">
+                        No datasets found matching your search criteria.
+                      </h3>
+                      <p className="text-body-14-regular text-gray-650">
+                        Try rephrasing your question or using different
+                        keywords.
+                      </p>
+                    </>
+                  )}
+                </div>
+              ))}
           </div>
         </div>
       </div>
@@ -1449,17 +1440,12 @@ export default function Browse({
           setShowCreateCollectionModal(false);
           setModalDatasetIds([]);
         }}
-        onCreateCollection={(_name: string) => {
-          // This will be handled by the modal itself
-          setShowCreateCollectionModal(false);
-          setModalDatasetIds([]);
-        }}
         onDatasetsAdded={() => {
           setCollectionList([]);
           closeCollectionPanel();
         }}
         selectedDatasets={modalDatasetIds}
-        datasets={datasets}
+        datasets={collectionItems.length ? collectionItems : datasets}
       />
 
       <ConfirmationModal
@@ -1512,6 +1498,11 @@ export default function Browse({
               packageDatasets={mockDatasets}
               onRemoveDataset={(id: string) => handleDatasetSelect(id, false)}
               onChatWithData={onChatWithData}
+              chatLabel={
+                collectionHeader
+                  ? `Chat with selected (${currentSelectedDatasets.length})`
+                  : undefined
+              }
               onClose={handleClosePanel}
               onDeselectAll={
                 onDeselectAll ?? (() => setCurrentSelectedDatasets([]))
