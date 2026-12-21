@@ -214,9 +214,10 @@ test("parseConversationMessage - kind 3 (new AI format) with table data", () => 
 
   assert.equal(result.type, "ai");
   assert.equal(result.content, "");
-  assert.ok(result.tableData);
-  assert.equal(result.tableData?.columns.length, 2);
-  assert.equal(result.tableData?.rows.length, 1);
+  const [part] = result.parts ?? [];
+  assert.ok(part?.type === "table");
+  assert.equal(part.table.columns.length, 2);
+  assert.equal(part.table.rows.length, 1);
 });
 
 test("parseConversationMessage - kind 3 with entries but no table", () => {
@@ -240,7 +241,7 @@ test("parseConversationMessage - kind 3 with entries but no table", () => {
   assert.equal(result.type, "ai");
   assert.equal(
     result.content,
-    "This question can't be answered from the selected data. Try rephrasing it.",
+    "This question can't be answered from the selected data.",
   );
 });
 
@@ -349,9 +350,10 @@ test("parseSearchInDataExploreResponse - returns message with table data", () =>
   assert.ok(result);
   assert.equal(result?.type, "ai");
   assert.equal(result?.content, "");
-  assert.ok(result?.tableData);
-  assert.equal(result?.tableData?.columns.length, 2);
-  assert.equal(result?.tableData?.rows.length, 1);
+  const [part] = result?.parts ?? [];
+  assert.ok(part?.type === "table");
+  assert.equal(part.table.columns.length, 2);
+  assert.equal(part.table.rows.length, 1);
   assert.equal(result?.sources, 1);
   assert.deepEqual(result?.relatedDatasetIds, ["dataset-1"]);
 });
@@ -373,9 +375,9 @@ test("parseSearchInDataExploreResponse - an answer without table data reads as u
   assert.equal(result?.type, "ai");
   assert.equal(
     result?.content,
-    "This question can't be answered from the selected data. Try rephrasing it.",
+    "This question can't be answered from the selected data.",
   );
-  assert.equal(result?.tableData, undefined);
+  assert.equal(result?.parts, undefined);
 });
 
 test("parseSearchInDataExploreResponse - extracts coordinates from InputParams", () => {

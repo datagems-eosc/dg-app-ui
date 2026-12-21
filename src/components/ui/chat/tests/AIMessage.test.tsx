@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Message } from "@/types/chat";
+import type { Message, TableData, TablePart } from "@/types/chat";
 import { AIMessage } from "../AIMessage";
 
 const flags = vi.hoisted(() => ({
@@ -22,8 +22,10 @@ vi.mock("@ui/chat/AIMessageHeader", () => ({
 }));
 
 vi.mock("@ui/chat/TemperatureMap", () => ({
-  TemperatureMap: () => (
-    <div data-testid="temperature-map">Temperature Map</div>
+  TemperatureMap: ({ tableData }: { tableData?: TableData }) => (
+    <div data-testid="temperature-map">
+      {tableData?.columns.map(({ name }) => name).join()}
+    </div>
   ),
 }));
 
@@ -32,6 +34,16 @@ vi.mock("@ui/chat/AIMessageContent", () => ({
     <div data-testid="ai-message-content">{content}</div>
   ),
 }));
+
+const cityTable: TablePart = {
+  type: "table",
+  table: {
+    columns: [{ columnNumber: 1, name: "city" }],
+    rows: [{ rowNumber: 1, cells: [{ column: "city", value: "Athens" }] }],
+  },
+};
+const SQL_WITH_LOCATION =
+  "SELECT 1 FROM t WHERE (ROUND(CAST(t.latitude AS DECIMAL), 1), ROUND(CAST(t.longitude AS DECIMAL), 1)) IN ((38.0, 23.7))";
 
 describe("AIMessage", () => {
   const defaultMessage: Message = {
@@ -71,21 +83,26 @@ describe("AIMessage", () => {
   it("shows a returned table in the answer data panel, not in the text", () => {
     const messageWithTable: Message = {
       ...defaultMessage,
-      tableData: {
-        columns: [
-          { columnNumber: 1, name: "city" },
-          { columnNumber: 2, name: "population" },
-        ],
-        rows: [
-          {
-            rowNumber: 1,
-            cells: [
-              { column: "city", value: "Athens" },
-              { column: "population", value: 643452 },
+      parts: [
+        {
+          type: "table",
+          table: {
+            columns: [
+              { columnNumber: 1, name: "city" },
+              { columnNumber: 2, name: "population" },
+            ],
+            rows: [
+              {
+                rowNumber: 1,
+                cells: [
+                  { column: "city", value: "Athens" },
+                  { column: "population", value: 643452 },
+                ],
+              },
             ],
           },
-        ],
-      },
+        },
+      ],
     };
 
     render(<AIMessage message={messageWithTable} />);
@@ -104,12 +121,7 @@ describe("AIMessage", () => {
         message={{
           ...defaultMessage,
           content: "",
-          tableData: {
-            columns: [{ columnNumber: 1, name: "city" }],
-            rows: [
-              { rowNumber: 1, cells: [{ column: "city", value: "Athens" }] },
-            ],
-          },
+          parts: [cityTable],
         }}
       />,
     );
@@ -125,13 +137,53 @@ describe("AIMessage", () => {
       <AIMessage
         message={{
           ...defaultMessage,
-          sqlQuery:
-            "SELECT 1 FROM t WHERE (ROUND(CAST(t.latitude AS DECIMAL), 1), ROUND(CAST(t.longitude AS DECIMAL), 1)) IN ((38.0, 23.7))",
+          parts: [cityTable, { ...cityTable, sqlQuery: SQL_WITH_LOCATION }],
         }}
       />,
     );
     expect(screen.queryByTestId("temperature-map")).toBeNull();
     expect(screen.getByText("Query location")).toBeInTheDocument();
+  });
+
+  it("gives the heat map the first of the answer's tables", () => {
+    render(
+      <AIMessage
+        message={{
+          ...defaultMessage,
+          parts: [
+            { type: "markdown", markdown: "Two tables" },
+            cityTable,
+            {
+              type: "table",
+              table: {
+                columns: [{ columnNumber: 1, name: "station" }],
+                rows: [],
+              },
+            },
+          ],
+        }}
+      />,
+    );
+
+    expect(screen.getByTestId("temperature-map")).toHaveTextContent(/^city$/);
+  });
+
+  it("notes a missing part of the answer", () => {
+    render(
+      <AIMessage
+        message={{
+          ...defaultMessage,
+          content: "",
+          parts: [{ type: "markdown", markdown: "What worked" }],
+          hasMissingPart: true,
+        }}
+      />,
+    );
+
+    expect(screen.getByText("What worked")).toBeVisible();
+    expect(
+      screen.getByText("Part of this answer couldn't be loaded."),
+    ).toBeVisible();
   });
 
   it("shows Sources in a row under the answer", () => {

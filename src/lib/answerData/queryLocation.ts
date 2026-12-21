@@ -3,7 +3,7 @@
  * it reads the temporary SQL adapter only; a structured location from the
  * service replaces it here without changing the map.
  */
-import type { Message } from "@/types/chat";
+import type { TablePart } from "@/types/chat";
 import { extractQueryLocationFromSql } from "./sqlQueryLocation";
 
 export interface QueryLocation {
@@ -14,9 +14,7 @@ export interface QueryLocation {
 }
 
 export function resolveQueryLocation(
-  message: Pick<Message, "sqlQuery" | "latitude" | "longitude">,
+  part: Pick<TablePart, "sqlQuery">,
 ): QueryLocation | null {
-  // InputParams coordinates (message.latitude/longitude) are deliberately not
-  // used: they have never been present in a answer.
-  return extractQueryLocationFromSql(message.sqlQuery);
+  return extractQueryLocationFromSql(part.sqlQuery);
 }

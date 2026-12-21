@@ -15,7 +15,7 @@ import {
 import { formatDateRange, formatValue } from "@/lib/answerData/format";
 import type { AnswerData } from "@/lib/answerData/interpret";
 import { AnswerChart, sharedUnit } from "./AnswerChart";
-import { AnswerTable } from "./AnswerTable";
+import { AnswerTable, type WrittenCells } from "./AnswerTable";
 import { SeriesPicker } from "./SeriesPicker";
 import { assignColors, MAX_SERIES } from "./seriesColors";
 
@@ -38,6 +38,7 @@ interface AnswerDataPanelProps {
   rowsLabel?: string;
   /** Extra header detail after the row count, e.g. the run time. */
   detail?: string;
+  writtenCells?: WrittenCells;
   onDownloadCsv: () => void;
   onDownloadChart: (chart: ChartDownload) => void;
 }
@@ -77,6 +78,7 @@ export function AnswerDataPanel({
   title,
   rowsLabel,
   detail,
+  writtenCells,
   onDownloadCsv,
   onDownloadChart,
 }: AnswerDataPanelProps) {
@@ -245,13 +247,16 @@ export function AnswerDataPanel({
       >
         {active === "value" && data?.single && (
           <p className="py-1 text-H2-24-semibold text-slate-850 tabular-nums">
-            {formatValue(data.single.column, data.single.value) || "—"}{" "}
+            {writtenCells?.[0][0] ??
+              (formatValue(data.single.column, data.single.value) || "—")}{" "}
             <span className="text-body-14-regular text-gray-650">
               {data.single.column.label}
             </span>
           </p>
         )}
-        {active === "table" && data && <AnswerTable data={data} />}
+        {active === "table" && data && (
+          <AnswerTable data={data} writtenCells={writtenCells} />
+        )}
         {active === "chart" && data && (
           <div className="flex flex-col gap-2">
             <SeriesPicker

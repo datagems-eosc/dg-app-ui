@@ -19,13 +19,7 @@ import {
   parseNotificationSettingsValue,
   saveNotificationSettings as persistNotificationSettings,
 } from "@/services/notificationSettingsService";
-
-interface UserData {
-  id?: string;
-  eTag?: string;
-  name: string;
-  surname: string;
-}
+import { ResearchProfile } from "./ResearchProfile";
 
 interface NotificationSettings extends NotificationSettingsValue {
   id?: string;
@@ -70,11 +64,6 @@ export default function UserProfile() {
   const [isLoading, setIsLoading] = useState(true);
   const [showToast, setShowToast] = useState(false);
   const [toastMessage, setToastMessage] = useState("");
-  const [personalSettings, setPersonalSettings] = useState<UserData>({
-    name: userData.name,
-    surname: userData.surname,
-  });
-
   const [notifications, setNotifications] = useState<NotificationSettings>({
     ...DEFAULT_NOTIFICATION_SETTINGS,
   });
@@ -82,10 +71,6 @@ export default function UserProfile() {
     useState<NotificationSettings>({
       ...DEFAULT_NOTIFICATION_SETTINGS,
     });
-
-  useEffect(() => {
-    setPersonalSettings({ name: userData.name, surname: userData.surname });
-  }, [userData.name, userData.surname, userData]);
 
   useEffect(() => {
     if (!api.hasToken) {
@@ -257,12 +242,16 @@ export default function UserProfile() {
         </div>
 
         <div className="mt-8 px-4 sm:px-6">
-          {activeTab === "personal" && (
-            <PersonalSettingsSection
-              formData={personalSettings}
-              userData={userData}
-            />
-          )}
+          <div hidden={activeTab !== "personal"}>
+            <PersonalSettingsSection userData={userData} />
+            {api.sessionPrincipalId && (
+              <ResearchProfile
+                key={api.sessionPrincipalId}
+                api={api.profileApi}
+                notify={showToastMessage}
+              />
+            )}
+          </div>
 
           {activeTab === "notifications" && notificationEnabled && (
             <PreferencesSection

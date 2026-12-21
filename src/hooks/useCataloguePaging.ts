@@ -1,5 +1,6 @@
 import { type MutableRefObject, useCallback, useRef, useState } from "react";
 import { ApiErrorMessage } from "@/lib/apiErrors";
+import { ownCopy, type ShownError } from "@/lib/gatewayError";
 
 export const CATALOGUE_PAGE_SIZE = 25;
 
@@ -30,7 +31,7 @@ export function useCataloguePaging({
   const [loaded, setLoaded] = useState(0);
   const [total, setTotal] = useState(0);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
-  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
+  const [loadMoreError, setLoadMoreError] = useState<ShownError | null>(null);
 
   const reset = useCallback(() => {
     base.current = null;
@@ -75,10 +76,10 @@ export function useCataloguePaging({
       setTotal(
         items.length > 0 && typeof data.count === "number" ? data.count : next,
       );
-    } catch {
+    } catch (err) {
       if (request !== listRequest.current) return;
       // The list already shown stays; the message sits beside the button.
-      setLoadMoreError(ApiErrorMessage.LOAD_MORE_DATASETS_FAILED);
+      setLoadMoreError(ownCopy(err, ApiErrorMessage.LOAD_MORE_DATASETS_FAILED));
     } finally {
       if (request === listRequest.current) setIsLoadingMore(false);
     }

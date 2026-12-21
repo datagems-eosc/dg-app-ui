@@ -133,7 +133,7 @@ export function InlineNotice({
 
 interface NoticeProps {
   tone: NoticeTone;
-  title: string;
+  title: ReactNode;
   /**
    * Text or markup (paragraphs, a list) under the title. Absent when the
    * title already says everything useful.
@@ -141,6 +141,7 @@ interface NoticeProps {
   body?: ReactNode;
   /** Spinner instead of the tone icon. */
   active?: boolean;
+  icon?: boolean;
   /** Larger title, for the one primary outcome of a view. */
   emphasis?: boolean;
   /** Actions under the text, such as a button. */
@@ -164,6 +165,7 @@ export function Notice({
   title,
   body,
   active = false,
+  icon = true,
   emphasis = false,
   actions,
   wrap = "anywhere",
@@ -174,7 +176,7 @@ export function Notice({
       data-testid="notice"
     >
       <div className="flex items-start gap-3">
-        <NoticeIcon tone={tone} active={active} className="h-5 w-5" />
+        {icon && <NoticeIcon tone={tone} active={active} className="h-5 w-5" />}
         <div className="min-w-0 flex-1">
           <p
             className={clsx(

@@ -1,6 +1,7 @@
 "use client";
 
 import { Button } from "@ui/Button";
+import { ErrorMessage } from "@ui/ErrorMessage";
 import { FoldedChipList } from "@ui/FoldedChipList";
 import { FoldedText } from "@ui/FoldedText";
 import { foldToggleClass } from "@ui/folding";
@@ -268,7 +269,7 @@ export default function ContentCard({
             </Button>
           }
         >
-          {preview.message}
+          <ErrorMessage error={preview.error} />
         </StateMessage>
       );
     if (preview.data.type === "pdf")
@@ -339,9 +340,9 @@ export default function ContentCard({
               )}
             </div>
           )}
-          {original.status === "error" && (
+          {original.error && (
             <p role="alert" className="mt-1 text-sm text-red-550">
-              Download failed. Try again.
+              <ErrorMessage error={original.error} />
             </p>
           )}
         </div>
@@ -412,6 +413,7 @@ export default function ContentCard({
             onTabChange={onTabChange}
             onDownload={startDownload}
             downloadStatus={original.status}
+            downloadError={original.error}
             onSaveColumns={setColumns}
           />
         </>

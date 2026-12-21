@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { fn } from "storybook/test";
+import { expect, fn } from "storybook/test";
 import { ChatRecommendations } from "./ChatRecommendations";
 
 const meta: Meta<typeof ChatRecommendations> = {
@@ -76,5 +76,34 @@ export const NoRecommendations: Story = {
   args: {
     recommendations: undefined,
     isLoading: false,
+  },
+};
+
+export const PhoneWidth: Story = {
+  args: {
+    recommendations: [
+      "Average rainfall in Bern",
+      "18th century French encyclopedia technology descriptions",
+      "Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaft",
+    ],
+  },
+  decorators: [
+    (Story) => (
+      <div style={{ width: 324 }}>
+        <Story />
+      </div>
+    ),
+  ],
+  play: async ({ canvas }) => {
+    for (const button of canvas.getAllByRole("button")) {
+      const text = document.createRange();
+      text.selectNodeContents(button);
+      const textBox = text.getBoundingClientRect();
+      const buttonBox = button.getBoundingClientRect();
+      await expect(textBox.top).toBeGreaterThanOrEqual(buttonBox.top);
+      await expect(textBox.bottom).toBeLessThanOrEqual(buttonBox.bottom);
+      await expect(textBox.left).toBeGreaterThanOrEqual(buttonBox.left);
+      await expect(textBox.right).toBeLessThanOrEqual(buttonBox.right);
+    }
   },
 };

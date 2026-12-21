@@ -1,6 +1,7 @@
 "use client";
 
 import { Button } from "@ui/Button";
+import { ErrorMessage } from "@ui/ErrorMessage";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import DashboardLayout from "@/components/DashboardLayout";
@@ -23,6 +24,7 @@ import {
   type FieldOfScienceCategory,
   fieldOfScienceLabels,
 } from "@/lib/fieldsOfScience";
+import { GatewayError, ownCopy, type ShownError } from "@/lib/gatewayError";
 import { logApiError, logError } from "@/lib/logger";
 import { getNavigationUrl } from "@/lib/utils";
 import { loadFieldsOfScience } from "@/lib/vocabularyService";
@@ -50,7 +52,12 @@ type DatasetReadState =
       canEditMetadata: boolean;
       refreshFailed?: boolean;
     }
-  | { owner: string; status: "error"; kind: DatasetErrorKind };
+  | {
+      owner: string;
+      status: "error";
+      kind: DatasetErrorKind;
+      failure?: ShownError;
+    };
 
 export default function DatasetDetailsPage() {
   const [request, setRequest] = useState<{
@@ -211,8 +218,16 @@ export default function DatasetDetailsPage() {
         if (isCancelled) return;
         logApiError("fetchDataset", err, { datasetId });
         const status =
-          typeof err === "object" && err !== null && "status" in err
-            ? err.status
+          err instanceof GatewayError ? err.details.status : undefined;
+        const kind =
+          status === 404
+            ? "not-found"
+            : status === 403
+              ? "no-access"
+              : "request-failed";
+        const failure =
+          kind === "request-failed"
+            ? ownCopy(err, DATASET_ERROR_MESSAGES["request-failed"])
             : undefined;
         setRead((previous) => {
           if (
@@ -225,16 +240,7 @@ export default function DatasetDetailsPage() {
           ) {
             return { ...previous, refreshFailed: true };
           }
-          return {
-            owner,
-            status: "error",
-            kind:
-              status === 404
-                ? "not-found"
-                : status === 403
-                  ? "no-access"
-                  : "request-failed",
-          };
+          return { owner, status: "error", kind, failure };
         });
       }
     };
@@ -255,6 +261,8 @@ export default function DatasetDetailsPage() {
         ? read.kind
         : null;
   const error = errorKind ? DATASET_ERROR_MESSAGES[errorKind] : null;
+  const readFailure =
+    read.owner === owner && read.status === "error" ? read.failure : undefined;
   const readDataset =
     read.owner === owner && read.status === "success" ? read.dataset : null;
   const dataset = useMemo(
@@ -292,7 +300,11 @@ export default function DatasetDetailsPage() {
         <div className="flex items-center justify-center h-96 p-6">
           <div className="text-center">
             <h1 className="text-H2-24-semibold text-gray-900 mb-2">
-              {error || "Dataset Not Found"}
+              {error ? (
+                <ErrorMessage error={readFailure ?? { text: error }} />
+              ) : (
+                "Dataset Not Found"
+              )}
             </h1>
             {errorKind === "request-failed" && (
               <Button

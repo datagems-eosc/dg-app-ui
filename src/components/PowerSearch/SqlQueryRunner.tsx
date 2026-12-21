@@ -5,13 +5,14 @@ import { downloadChartImage } from "@ui/chat/answer/downloads";
 import { Download } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
+import { ErrorMessage } from "@/components/ui/ErrorMessage";
 import { InlineNotice, Notice } from "@/components/ui/Notice";
 import { SqlEditor } from "@/components/ui/SqlEditor";
 import { WorkingStatus } from "@/components/ui/WorkingStatus";
 import { uniqueColumnNames } from "@/lib/answerData/csv";
 import { interpretAnswerData } from "@/lib/answerData/interpret";
 import { saveOriginalFile } from "@/lib/fileDownload";
-import { withReference } from "@/lib/gatewayError";
+import type { ErrorChainEntry, ShownError } from "@/lib/gatewayError";
 import type { CsvTable } from "@/lib/powerSearch/csv";
 import type { PowerSearchGateway } from "@/lib/powerSearch/gateway";
 import {
@@ -85,6 +86,7 @@ type Run =
       signature: string;
       reason: string | null;
       reference: string | null;
+      chain?: readonly ErrorChainEntry[];
     }
   | {
       status: "ran";
@@ -120,6 +122,18 @@ const toTableData = (table: CsvTable): TableData => {
       })),
     })),
   };
+};
+
+const failureMessage = (
+  run: Extract<Run, { status: "failed" }>,
+  warnings: readonly LimitWarning[],
+): ShownError => {
+  if (run.reason !== null) return { text: run.reason, chain: run.chain };
+  const text =
+    warnings.length > 0
+      ? FAILURE_TEXT[warnings[0]]
+      : "Check that the SQL is correct.";
+  return run.reference === null ? { text } : { text, reference: run.reference };
 };
 
 const rowsLabel = (count: number) => `${count} ${count === 1 ? "row" : "rows"}`;
@@ -214,13 +228,7 @@ function RunResult({
         <Notice
           tone="problem"
           title="The query didn't run"
-          body={withReference(
-            run.reason ??
-              (warnings.length > 0
-                ? FAILURE_TEXT[warnings[0]]
-                : "The service didn't say why. Check the SQL and the limits above, then try again."),
-            run.reference,
-          )}
+          body={<ErrorMessage error={failureMessage(run, warnings)} />}
         />
       );
       break;

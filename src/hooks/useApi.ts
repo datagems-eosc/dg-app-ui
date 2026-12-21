@@ -8,7 +8,12 @@ import type {
   ConversationDatasetLinks,
   ConversationDatasetPatchItem,
 } from "@/lib/chatSelection/conversationSelection";
-import { type DatasetFeatures, featuresFromBody } from "@/lib/datasetFeatures";
+import {
+  type DatasetFeatures,
+  type FeaturesUnread,
+  featuresFromBody,
+  featuresUnread,
+} from "@/lib/datasetFeatures";
 import { createDatasetMetadataGateway } from "@/lib/datasetMetadata/gateway";
 import {
   createDatasetAccessReader,
@@ -38,6 +43,7 @@ import {
   gatewayErrorFromNetworkFailure,
   gatewayErrorFromResponse,
   isNetworkFailure,
+  namesDataLocations,
   readGatewayError,
   reportGatewayError,
 } from "@/lib/gatewayError";
@@ -54,6 +60,7 @@ import {
   type PowerSearchGateway,
 } from "@/lib/powerSearch/gateway";
 import { readablePrincipalId } from "@/lib/sessionPrincipal";
+import { createProfileApi } from "@/lib/userProfile";
 import {
   type AuthRetryPolicy,
   fetchWithAuth,
@@ -158,6 +165,18 @@ const failedRequest = async (
 ): Promise<GatewayError> =>
   reportGatewayError(operation, await readGatewayError(response), context);
 
+const warnQueryRecommendationsUnavailable: typeof reportGatewayError = (
+  _operation,
+  error,
+  context,
+) => {
+  logWarn("Query recommendations unavailable", {
+    status: error.details.status,
+    ...context,
+  });
+  return error;
+};
+
 export function useApi() {
   const { data: session, status: sessionStatus } = useSession();
   const token = session?.accessToken;
@@ -206,6 +225,7 @@ export function useApi() {
        * and keep the transport's default refresh/retry behaviour.
        */
       policy?: AuthRetryPolicy,
+      reportNetworkFailure: typeof reportGatewayError = reportGatewayError,
     ): Promise<Response> => {
       const { token, principalId: currentPrincipalId } = credentialsRef.current;
       if (!hasToken || !token || principalId !== currentPrincipalId) {
@@ -245,7 +265,7 @@ export function useApi() {
         // TypeError for a request it refused to send, and the endpoint tells
         // which one.
         if (isFetchRejection(error) && isNetworkFailure(error)) {
-          throw reportGatewayError(
+          throw reportNetworkFailure(
             "request",
             gatewayErrorFromNetworkFailure(error),
             { endpoint, cause: error.name },
@@ -393,6 +413,22 @@ export function useApi() {
     [datasetPermissionScope, credentialVersion],
   );
 
+  const profileApi = useMemo(
+    () =>
+      createProfileApi(async (path, init) => {
+        if (!principalId || authAvailability !== "available")
+          throw new Error(ApiErrorMessage.NO_AUTH_TOKEN);
+        return makeRequest(
+          path,
+          init,
+          init.method === "GET"
+            ? { expectedPrincipalId: principalId, signOutOnFailure: false }
+            : { retryOn401: false },
+          (_, failure) => reportGatewayError("userProfile", failure),
+        );
+      }),
+    [makeRequest, principalId, authAvailability],
+  );
   const powerSearchGateway = useMemo<PowerSearchGateway>(
     () =>
       // A run refused with 401 has not started: the Gateway checks and
@@ -1338,13 +1374,10 @@ export function useApi() {
       );
 
       if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        if (errorData && Object.keys(errorData).length > 0) {
-          logApiError("getDatasetById", errorData, { id });
-        }
-        throw Object.assign(
-          new Error(ApiErrorMessage.FETCH_DATASET_DETAILS_FAILED),
-          { status: response.status },
+        throw reportGatewayError(
+          "getDatasetById",
+          await readGatewayError(response),
+          { id },
         );
       }
 
@@ -1376,16 +1409,11 @@ export function useApi() {
       );
 
       if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        if (errorData && Object.keys(errorData).length > 0) {
-          logApiError("downloadDatasetFile", errorData, {
-            datasetId,
-            fileObjectNodeId,
-          });
-        }
-        throw Object.assign(new Error(ApiErrorMessage.DOWNLOAD_FILE_FAILED), {
-          status: response.status,
-        });
+        throw reportGatewayError(
+          "downloadDatasetFile",
+          await readGatewayError(response),
+          { datasetId, fileObjectNodeId },
+        );
       }
 
       logApiResponse("downloadDatasetFile", { datasetId, fileObjectNodeId });
@@ -1427,12 +1455,15 @@ export function useApi() {
         );
 
         if (!response.ok) {
-          logApiError(
+          const error = reportGatewayError(
             "getDatasetRecommendations",
-            { status: response.status },
+            await readGatewayError(response),
             { datasetId },
           );
-          return recommendationsFromStatus(response.status);
+          const result = recommendationsFromStatus(response.status);
+          return result.status === "failed"
+            ? { ...result, failure: error }
+            : result;
         }
 
         const result = recommendationsFromBody(await response.json());
@@ -1462,8 +1493,8 @@ export function useApi() {
     async (
       datasetId: string,
       { signal }: { signal?: AbortSignal } = {},
-    ): Promise<DatasetFeatures | null> => {
-      if (!credentialsRef.current.token) return null;
+    ): Promise<DatasetFeatures | FeaturesUnread> => {
+      if (!credentialsRef.current.token) return featuresUnread();
       try {
         const endpoint = `/dataset/${encodeURIComponent(
           datasetId,
@@ -1480,21 +1511,21 @@ export function useApi() {
           { retryOn401: false },
         );
         if (!response.ok) {
-          logApiError(
+          const error = reportGatewayError(
             "getDatasetFeatures",
-            { status: response.status },
+            await readGatewayError(response),
             { datasetId },
           );
-          return null;
+          return featuresUnread(error);
         }
         const features = featuresFromBody(await response.json());
         logApiResponse("getDatasetFeatures", { datasetId, features });
-        return features;
+        return features ?? featuresUnread();
       } catch (error) {
         if (!signal?.aborted) {
           logApiError("getDatasetFeatures", error, { datasetId });
         }
-        return null;
+        return featuresUnread();
       }
     },
     [makeRequest],
@@ -1684,50 +1715,31 @@ export function useApi() {
   const getRecommendNextQueries = useCallback(
     async (
       query: string,
-      conversationId?: string,
+      { signal }: { signal?: AbortSignal } = {},
     ): Promise<{
       result?: Array<{ query?: string | null }> | null;
-      conversationId?: string | null;
       next_queries?: string[];
     }> => {
       logApiRequest("getRecommendNextQueries", {
         endpoint: "/search/recommend",
       });
 
-      const requestPayload: {
-        query: string;
-        conversationOptions?: {
-          conversationId?: string;
-          autoCreateConversation?: boolean;
-        };
-        project?: {
-          fields: string[];
-        };
-      } = {
-        query: query,
-        project: {
-          fields: ["query"],
+      const response = await makeRequest(
+        "/search/recommend",
+        {
+          method: "POST",
+          body: JSON.stringify({ query, project: { fields: ["query"] } }),
+          signal,
         },
-      };
-
-      if (conversationId) {
-        requestPayload.conversationOptions = {
-          conversationId,
-          autoCreateConversation: false,
-        };
-      }
-
-      const response = await makeRequest("/search/recommend", {
-        method: "POST",
-        body: JSON.stringify(requestPayload),
-      });
+        undefined,
+        warnQueryRecommendationsUnavailable,
+      );
 
       if (!response.ok) {
-        // Recommendations are optional: Chat falls back to its own suggestions.
-        logWarn("Query recommendations unavailable", {
-          status: response.status,
-        });
-        throw await readGatewayError(response);
+        throw warnQueryRecommendationsUnavailable(
+          "getRecommendNextQueries",
+          await readGatewayError(response),
+        );
       }
 
       const result = await response.json();
@@ -1922,13 +1934,7 @@ export function useApi() {
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
 
-        const locationValidationError =
-          Array.isArray((errorData as { message?: unknown }).message) &&
-          (errorData as { message: Array<{ Key?: string }> }).message.some(
-            (entry) => entry?.Key?.includes("DataLocations"),
-          );
-
-        if (locationValidationError) {
+        if (namesDataLocations(errorData)) {
           const candidates = [
             dataLocationsMapped.map((d) => ({
               ...d,
@@ -2034,6 +2040,7 @@ export function useApi() {
     hasToken,
     token,
     authAvailability,
+    profileApi,
     sessionPrincipalId: authAvailability === "available" ? principalId : null,
     datasetOnboarding,
     datasetPermissions,

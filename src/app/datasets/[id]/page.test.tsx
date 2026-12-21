@@ -350,6 +350,14 @@ vi.mock(
   () => ({ default: () => null }),
 );
 
+import { gatewayErrorFromResponse } from "@/lib/gatewayError";
+import {
+  CORRELATION_ID,
+  commonErrorBody,
+  GATEWAY_UPSTREAM_FAILED,
+  systemErrorBody,
+  upstreamErrorCause,
+} from "@/lib/gatewayError.fixtures";
 import DatasetDetailsPage from "./page";
 
 const datasetPayload = (permissions: unknown) => ({
@@ -935,7 +943,7 @@ it.each([
   [500, "We couldn't load this dataset."],
 ])("distinguishes page HTTP %s once", async (status, message) => {
   mockGetDatasetById.mockRejectedValueOnce(
-    Object.assign(new Error("private error body"), { status }),
+    gatewayErrorFromResponse(status, { message: "private error body" }),
   );
   render(<DatasetDetailsPage />);
   expect(
@@ -943,6 +951,51 @@ it.each([
   ).toBeInTheDocument();
   expect(screen.getAllByText(String(message))).toHaveLength(1);
   expect(screen.queryByText("private error body")).not.toBeInTheDocument();
+});
+it("shows the Gateway's message for users when a dataset read fails", async () => {
+  mockGetDatasetById.mockRejectedValueOnce(
+    gatewayErrorFromResponse(
+      424,
+      commonErrorBody({ causes: [upstreamErrorCause(500)] }),
+    ),
+  );
+  render(<DatasetDetailsPage />);
+  expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(
+    GATEWAY_UPSTREAM_FAILED,
+  );
+  await userEvent.click(
+    screen.getByRole("button", { name: "Show error details" }),
+  );
+  expect(
+    screen.getByRole("dialog", { name: "Error details" }),
+  ).toHaveTextContent(`Reference: ${CORRELATION_ID}`);
+});
+it("keeps the Gateway's reference of a failed dataset read", async () => {
+  mockGetDatasetById.mockRejectedValueOnce(
+    gatewayErrorFromResponse(500, systemErrorBody()),
+  );
+  render(<DatasetDetailsPage />);
+  expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(
+    "We couldn't load this dataset.",
+  );
+  await userEvent.click(
+    screen.getByRole("button", { name: "Show error details" }),
+  );
+  expect(
+    screen.getByRole("dialog", { name: "Error details" }),
+  ).toHaveTextContent(`Reference: ${CORRELATION_ID}`);
+});
+it.each([
+  [404, "Dataset not found."],
+  [403, "You don't have access to this dataset."],
+])("keeps its own words for a Gateway HTTP %s", async (status, message) => {
+  mockGetDatasetById.mockRejectedValueOnce(
+    gatewayErrorFromResponse(status, commonErrorBody({ code: 113 })),
+  );
+  render(<DatasetDetailsPage />);
+  expect(
+    await screen.findByRole("heading", { name: message }),
+  ).toBeInTheDocument();
 });
 it("offers retry only for a failed request and recovers the dataset", async () => {
   mockGetCurrentUserContextGrants.mockResolvedValue([]);
