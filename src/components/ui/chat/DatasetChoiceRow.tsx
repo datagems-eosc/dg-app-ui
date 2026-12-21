@@ -31,7 +31,7 @@ export default function DatasetChoiceRow({
       htmlFor={checkboxId}
       title={headline}
       className={cn(
-        "flex items-start gap-3 rounded-xl border px-4 py-3 transition-colors",
+        "flex items-start gap-3 rounded-xl border px-4 py-3 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-blue-850 has-[:focus-visible]:ring-offset-1",
         checked
           ? "border-blue-300 bg-blue-50"
           : "border-slate-200 bg-white hover:border-slate-350",

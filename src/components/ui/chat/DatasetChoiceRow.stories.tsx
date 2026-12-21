@@ -75,5 +75,5 @@ export const Disabled: Story = {
 
 export const NarrowScreen: Story = {
   args: LongHeadline.args,
-  parameters: { viewport: { defaultViewport: "mobile1" } },
+  globals: { viewport: { value: "mobile1", isRotated: false } },
 };
