@@ -100,6 +100,37 @@ test("parseConversationMessage - kind 1 (old AI format) with single dataset", ()
   assert.equal(result.sources, 1);
 });
 
+test("parseConversationMessage - kind 1 keeps a stored proposal's headlines", () => {
+  const msg = createMockConversationMessage({
+    kind: 1,
+    data: {
+      kind: 1,
+      payload: [
+        {
+          dataset: {
+            id: "dataset-1",
+            name: "Weather Data",
+            headline: "Hourly weather observations for Basel",
+          },
+        },
+        { dataset: { id: "dataset-2", name: "Temperature Data" } },
+      ],
+      version: "1.0",
+    },
+  });
+
+  const result = parseConversationMessage(msg, 0);
+
+  assert.deepEqual(result.datasetProposal, [
+    {
+      id: "dataset-1",
+      title: "Weather Data",
+      headline: "Hourly weather observations for Basel",
+    },
+    { id: "dataset-2", title: "Temperature Data" },
+  ]);
+});
+
 test("parseConversationMessage - kind 1 with multiple datasets", () => {
   const msg = createMockConversationMessage({
     kind: 1,

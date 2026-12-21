@@ -35,8 +35,9 @@ import {
   parseConversationMessage,
   parseSearchInDataExploreResponse,
 } from "@/lib/messageUtils";
+import { toProposedDataset } from "@/lib/proposedDataset";
 import { getNavigationUrl } from "@/lib/utils";
-import type { Message } from "@/types/chat";
+import type { Message, ProposedDataset } from "@/types/chat";
 import type { ApiCollection, Collection } from "@/types/collection";
 import AddDatasetsModal from "../AddDatasetsModal";
 import { PowerSearchProvider } from "../PowerSearch/PowerSearchContext";
@@ -70,6 +71,7 @@ interface CrossDatasetSearchResult {
     id: string;
     code?: string;
     name: string;
+    headline?: string;
     permissions?: string[];
   };
 }
@@ -619,6 +621,7 @@ export default function Chat({
               "dataset.id",
               "dataset.code",
               "dataset.name",
+              "dataset.headline",
               "dataset.permissions.searchDataset",
               "sourceId",
               "chunkId",
@@ -672,15 +675,9 @@ export default function Chat({
           setSelectedDatasetNamesMap(namesMap);
           onSelectedDatasetsChange(newSelectedDatasets);
 
-          const datasetProposal: Array<{ id: string; title: string }> = results
-            .map((item) => ({
-              id: item.dataset?.id,
-              title: item.dataset?.name,
-            }))
-            .filter(
-              (entry): entry is { id: string; title: string } =>
-                typeof entry.id === "string" && typeof entry.title === "string",
-            );
+          const datasetProposal = results
+            .map((item) => toProposedDataset(item.dataset))
+            .filter((entry): entry is ProposedDataset => entry !== null);
 
           const proposalMessage: Message = {
             id: `proposal-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -1033,19 +1030,6 @@ export default function Chat({
     }
   };
 
-  const handleDatasetProposalReselect = (proposalMessageId: string) => {
-    const proposal = messages.find(
-      (m) => m.id === proposalMessageId,
-    )?.datasetProposal;
-    if (!proposal || proposal.length === 0) return;
-    setSelectedCollection(null);
-    setSelectedDatasetNamesMap(
-      Object.fromEntries(proposal.map((d) => [d.id, d.title])),
-    );
-    changeSelection(proposal.map((d) => d.id));
-    openSelectionPanel();
-  };
-
   const handleRemoveSelectedDataset = (id: string) => {
     const newSelectedDatasets = selectedDatasets.filter(
       (datasetId) => datasetId !== id,
@@ -1146,7 +1130,6 @@ export default function Chat({
                     onSourcesClick={handleSourcesClick}
                     onRecommendationClick={handleRecommendationClick}
                     onDatasetProposalConfirm={handleDatasetProposalConfirm}
-                    onDatasetProposalReselect={handleDatasetProposalReselect}
                     onDatasetProposalToggle={handleDatasetProposalToggle}
                     selectedDatasetIds={selectedDatasets}
                     isRequestPending={isInputDisabled}

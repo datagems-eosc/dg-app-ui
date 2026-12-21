@@ -56,6 +56,7 @@ export interface ConversationMessage {
             id?: string;
             code?: string;
             name?: string;
+            headline?: string;
           };
         }>;
     version: string;

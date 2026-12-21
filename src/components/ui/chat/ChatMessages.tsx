@@ -21,7 +21,6 @@ interface ChatMessagesProps {
   onSourcesClick?: (messageId: string) => void;
   onRecommendationClick?: (recommendation: string) => void;
   onDatasetProposalConfirm?: (messageId: string) => void;
-  onDatasetProposalReselect?: (messageId: string) => void;
   onDatasetProposalToggle?: (id: string, title: string) => void;
   selectedDatasetIds?: string[];
   isRequestPending?: boolean;
@@ -36,7 +35,6 @@ export default function ChatMessages({
   onSourcesClick,
   onRecommendationClick,
   onDatasetProposalConfirm,
-  onDatasetProposalReselect,
   onDatasetProposalToggle,
   selectedDatasetIds,
   isRequestPending,
@@ -97,7 +95,6 @@ export default function ChatMessages({
           onSourcesClick={onSourcesClick}
           onRecommendationClick={onRecommendationClick}
           onDatasetProposalConfirm={onDatasetProposalConfirm}
-          onDatasetProposalReselect={onDatasetProposalReselect}
           onDatasetProposalToggle={onDatasetProposalToggle}
           selectedDatasetIds={selectedDatasetIds}
           isRequestPending={isRequestPending}

@@ -7,7 +7,8 @@ import {
 } from "@/lib/answerParts/readAnswer";
 import { ApiErrorMessage } from "@/lib/apiErrors";
 import { logWarn } from "@/lib/logger";
-import type { Message } from "@/types/chat";
+import { toProposedDataset } from "@/lib/proposedDataset";
+import type { Message, ProposedDataset } from "@/types/chat";
 
 /** A failed answer shows only the cannot-answer copy: no SQL, table or map. */
 const failedAnswerMessage = (
@@ -113,7 +114,7 @@ function getMessageId(msg: unknown, idx: number): string {
 }
 
 interface DatasetPayloadItem {
-  dataset?: { id?: string; code?: string; name?: string };
+  dataset?: { id?: string; code?: string; name?: string; headline?: string };
 }
 
 type MessageType = "user" | "ai";
@@ -140,7 +141,7 @@ export function parseConversationMessage(
   } else if (msg.kind === 1) {
     // AI message (old format) - extract dataset names from payload array
     let relatedDatasetIds: string[] = [];
-    let datasetProposal: Array<{ id: string; title: string }> = [];
+    let datasetProposal: ProposedDataset[] = [];
     if (Array.isArray(msg.data?.payload)) {
       const names = (msg.data.payload as DatasetPayloadItem[])
         .map((item) => item.dataset?.name)
@@ -151,14 +152,8 @@ export function parseConversationMessage(
         .filter((id: string | undefined) => typeof id === "string") as string[];
 
       datasetProposal = (msg.data.payload as DatasetPayloadItem[])
-        .map((item) => ({
-          id: item.dataset?.id,
-          title: item.dataset?.name,
-        }))
-        .filter(
-          (entry): entry is { id: string; title: string } =>
-            typeof entry.id === "string" && typeof entry.title === "string",
-        );
+        .map((item) => toProposedDataset(item.dataset))
+        .filter((entry): entry is ProposedDataset => entry !== null);
 
       if (names.length > 0) {
         if (names.length === 1) {

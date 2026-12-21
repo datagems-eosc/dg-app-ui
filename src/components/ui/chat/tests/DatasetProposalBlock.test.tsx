@@ -1,8 +1,8 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import DatasetProposalBlock, {
-  datasetProposalAction,
+  datasetProposalButtonLabel,
 } from "../DatasetProposalBlock";
 
 const push = vi.hoisted(() => vi.fn());
@@ -16,22 +16,16 @@ const datasets = (n: number) =>
 const selectedIds = (n: number) =>
   Array.from({ length: n }, (_, i) => `selected-${i}`);
 
-describe("datasetProposalAction", () => {
-  it.each([
-    [1, 3, "Answer from the selected dataset"],
-    [2, 1, "Answer from selected datasets"],
-    [0, 1, "Select this dataset"],
-    [0, 4, "Select these datasets"],
-  ])(
-    "with %i selected and %i proposed reads %s",
-    (selected, proposed, label) => {
-      expect(datasetProposalAction(selected, proposed).label).toBe(label);
-    },
-  );
+const answerButton = () => screen.getByRole("button", { name: /^Answer from/ });
 
-  it("answers while something is selected and reselects when nothing is", () => {
-    expect(datasetProposalAction(1, 2).kind).toBe("answer");
-    expect(datasetProposalAction(0, 2).kind).toBe("reselect");
+describe("datasetProposalButtonLabel", () => {
+  it.each([
+    [0, "Answer from 0 selected datasets"],
+    [1, "Answer from 1 selected dataset"],
+    [2, "Answer from 2 selected datasets"],
+    [3, "Answer from 3 selected datasets"],
+  ])("with %i selected reads %s", (selected, label) => {
+    expect(datasetProposalButtonLabel(selected)).toBe(label);
   });
 });
 
@@ -68,114 +62,109 @@ describe("DatasetProposalBlock", () => {
     ).toBeInTheDocument();
   });
 
-  it("answers from the current selection while something is selected", async () => {
-    const onConfirm = vi.fn();
-    const onReselect = vi.fn();
+  it("draws one row per dataset in the order given, with its headline", () => {
     render(
       <DatasetProposalBlock
-        datasets={datasets(1)}
-        selectedDatasetIds={selectedIds(2)}
-        onConfirm={onConfirm}
-        onReselect={onReselect}
-      />,
-    );
-
-    await userEvent.click(
-      screen.getByRole("button", { name: "Answer from selected datasets" }),
-    );
-
-    expect(onConfirm).toHaveBeenCalledOnce();
-    expect(onReselect).not.toHaveBeenCalled();
-  });
-
-  it("puts the proposed datasets back when nothing is selected, without answering", async () => {
-    const onConfirm = vi.fn();
-    const onReselect = vi.fn();
-    render(
-      <DatasetProposalBlock
-        datasets={datasets(2)}
-        selectedDatasetIds={selectedIds(0)}
-        onConfirm={onConfirm}
-        onReselect={onReselect}
-      />,
-    );
-
-    await userEvent.click(
-      screen.getByRole("button", { name: "Select these datasets" }),
-    );
-
-    expect(onReselect).toHaveBeenCalledOnce();
-    expect(onConfirm).not.toHaveBeenCalled();
-  });
-
-  it("switches its label as the selection empties and fills again", () => {
-    const props = {
-      datasets: datasets(1),
-      onConfirm: vi.fn(),
-      onReselect: vi.fn(),
-    };
-    const { rerender } = render(
-      <DatasetProposalBlock {...props} selectedDatasetIds={selectedIds(1)} />,
-    );
-    expect(
-      screen.getByRole("button", { name: "Answer from the selected dataset" }),
-    ).toBeEnabled();
-
-    rerender(
-      <DatasetProposalBlock {...props} selectedDatasetIds={selectedIds(0)} />,
-    );
-    expect(
-      screen.getByRole("button", { name: "Select this dataset" }),
-    ).toBeEnabled();
-
-    rerender(
-      <DatasetProposalBlock {...props} selectedDatasetIds={selectedIds(1)} />,
-    );
-    expect(
-      screen.getByRole("button", { name: "Answer from the selected dataset" }),
-    ).toBeEnabled();
-  });
-
-  it("greys the proposed datasets left out of the selection", () => {
-    render(
-      <DatasetProposalBlock
-        datasets={datasets(2)}
-        selectedDatasetIds={["d0", "other"]}
+        datasets={[
+          { id: "b", title: "Basel weather", headline: "Hourly observations" },
+          { id: "a", title: "Airbnb prices" },
+        ]}
+        selectedDatasetIds={["a", "b"]}
         onConfirm={vi.fn()}
       />,
     );
 
-    expect(
-      screen.getByRole("button", { name: "Dataset 0", pressed: true }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Dataset 1", pressed: false }),
-    ).toBeInTheDocument();
+    const rows = screen.getAllByRole("checkbox");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveAccessibleName("Basel weather");
+    expect(rows[0]).toHaveAccessibleDescription("Hourly observations");
+    expect(rows[1]).toHaveAccessibleName("Airbnb prices");
+    expect(rows[1]).not.toHaveAttribute("aria-describedby");
   });
 
-  it("restores the chips when the proposed datasets are selected again", () => {
-    const props = {
-      datasets: datasets(2),
-      onConfirm: vi.fn(),
-      onReselect: vi.fn(),
-    };
-    const { rerender } = render(
-      <DatasetProposalBlock {...props} selectedDatasetIds={[]} />,
+  it("answers from the current selection, counting it in the label", async () => {
+    const onConfirm = vi.fn();
+    render(
+      <DatasetProposalBlock
+        datasets={datasets(1)}
+        selectedDatasetIds={selectedIds(3)}
+        onConfirm={onConfirm}
+      />,
     );
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Answer from 3 selected datasets" }),
+    );
+
+    expect(onConfirm).toHaveBeenCalledOnce();
+  });
+
+  it("is disabled with nothing selected and sends nothing", async () => {
+    const onConfirm = vi.fn();
+    render(
+      <DatasetProposalBlock
+        datasets={datasets(2)}
+        selectedDatasetIds={[]}
+        onConfirm={onConfirm}
+      />,
+    );
+
+    const button = screen.getByRole("button", {
+      name: "Answer from 0 selected datasets",
+    });
+    expect(button).toBeDisabled();
+    await userEvent.click(button);
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it("follows the selection as it empties and fills again", () => {
+    const props = { datasets: datasets(3), onConfirm: vi.fn() };
+    const { rerender } = render(
+      <DatasetProposalBlock
+        {...props}
+        selectedDatasetIds={["d0", "d1", "d2"]}
+      />,
+    );
+    expect(answerButton()).toHaveAccessibleName(
+      "Answer from 3 selected datasets",
+    );
+
+    rerender(
+      <DatasetProposalBlock {...props} selectedDatasetIds={["d0", "d2"]} />,
+    );
+    expect(answerButton()).toHaveAccessibleName(
+      "Answer from 2 selected datasets",
+    );
+
+    rerender(<DatasetProposalBlock {...props} selectedDatasetIds={[]} />);
+    expect(answerButton()).toBeDisabled();
+
+    rerender(<DatasetProposalBlock {...props} selectedDatasetIds={["d1"]} />);
+    expect(answerButton()).toHaveAccessibleName(
+      "Answer from 1 selected dataset",
+    );
+    expect(answerButton()).toBeEnabled();
+  });
+
+  it("unticks the proposed datasets left out of the selection", () => {
+    const props = { datasets: datasets(2), onConfirm: vi.fn() };
+    const { rerender } = render(
+      <DatasetProposalBlock {...props} selectedDatasetIds={["d0", "other"]} />,
+    );
+
+    expect(screen.getByRole("checkbox", { name: "Dataset 0" })).toBeChecked();
     expect(
-      screen.getAllByRole("button", { name: /^Dataset/, pressed: false }),
-    ).toHaveLength(2);
+      screen.getByRole("checkbox", { name: "Dataset 1" }),
+    ).not.toBeChecked();
 
     rerender(
       <DatasetProposalBlock {...props} selectedDatasetIds={["d0", "d1"]} />,
     );
 
-    expect(
-      screen.queryAllByRole("button", { name: /^Dataset/, pressed: false }),
-    ).toHaveLength(0);
+    expect(screen.getByRole("checkbox", { name: "Dataset 1" })).toBeChecked();
   });
 
-  it("toggles a dataset from its chip instead of opening it", async () => {
+  it("toggles a dataset from its row instead of opening it", async () => {
     const onToggleDataset = vi.fn();
     render(
       <DatasetProposalBlock
@@ -186,8 +175,8 @@ describe("DatasetProposalBlock", () => {
       />,
     );
 
-    await userEvent.click(screen.getByRole("button", { name: "Dataset 0" }));
-    await userEvent.click(screen.getByRole("button", { name: "Dataset 1" }));
+    await userEvent.click(screen.getByText("Dataset 0"));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Dataset 1" }));
 
     expect(onToggleDataset.mock.calls).toEqual([
       ["d0", "Dataset 0"],
@@ -196,7 +185,7 @@ describe("DatasetProposalBlock", () => {
     expect(push).not.toHaveBeenCalled();
   });
 
-  it("disables the chips while a request is pending", async () => {
+  it("disables the rows while a request is pending", async () => {
     const onToggleDataset = vi.fn();
     render(
       <DatasetProposalBlock
@@ -208,13 +197,14 @@ describe("DatasetProposalBlock", () => {
       />,
     );
 
-    const chip = screen.getByRole("button", { name: "Dataset 0" });
-    expect(chip).toBeDisabled();
-    await userEvent.click(chip);
+    const row = screen.getByRole("checkbox", { name: "Dataset 0" });
+    expect(row).toBeDisabled();
+    await userEvent.click(screen.getByText("Dataset 0"));
     expect(onToggleDataset).not.toHaveBeenCalled();
+    expect(answerButton()).toBeDisabled();
   });
 
-  it("keeps the chips usable on an answered proposal", () => {
+  it("keeps the rows usable on an answered proposal", () => {
     render(
       <DatasetProposalBlock
         datasets={datasets(1)}
@@ -225,24 +215,23 @@ describe("DatasetProposalBlock", () => {
       />,
     );
 
-    expect(screen.getByRole("button", { name: "Dataset 0" })).toBeEnabled();
+    expect(screen.getByRole("checkbox", { name: "Dataset 0" })).toBeEnabled();
   });
 
-  it("hides its button when it is not the latest proposal, keeping the chips", () => {
-    render(
+  it("hides its button when it is not the latest proposal, keeping the rows", () => {
+    const { container } = render(
       <DatasetProposalBlock
         datasets={datasets(2)}
         selectedDatasetIds={["d0"]}
         onConfirm={vi.fn()}
-        onReselect={vi.fn()}
         showAction={false}
       />,
     );
 
     expect(
-      screen.queryByRole("button", { name: /^(Answer|Select)/ }),
+      screen.queryByRole("button", { name: /^Answer from/ }),
     ).not.toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: /^Dataset/ })).toHaveLength(2);
+    expect(within(container).getAllByRole("checkbox")).toHaveLength(2);
   });
 
   it.each([0, 2])(
@@ -253,14 +242,11 @@ describe("DatasetProposalBlock", () => {
           datasets={datasets(2)}
           selectedDatasetIds={selectedIds(selectedCount)}
           onConfirm={vi.fn()}
-          onReselect={vi.fn()}
           isResolved
         />,
       );
 
-      expect(
-        screen.getByRole("button", { name: /^(Answer|Select)/ }),
-      ).toBeDisabled();
+      expect(answerButton()).toBeDisabled();
     },
   );
 });
