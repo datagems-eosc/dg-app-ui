@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
+import EditDatasetForm from "@/components/AddDatasetForm/EditDatasetForm";
 import { createDatasetMetadataGateway } from "@/lib/datasetMetadata/gateway";
 import { decodeProcessSnapshot } from "@/lib/datasetOnboarding/decode";
 import { readGatewayError } from "@/lib/gatewayError";
@@ -48,7 +49,7 @@ let workflowStatus = 0;
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/contexts/CollectionsContext", () => ({
   useCollections: () => ({
-    apiCollections: [],
+    collections: [],
     isLoadingApiCollections: false,
   }),
 }));
@@ -61,15 +62,18 @@ const workflowGateway = {
   getProcess,
   getConfig: async () => ({ ok: true, value: { items: [] } }),
 };
-const getFieldsOfScience = async () => ({
+const getFieldsOfScience = vi.fn(async () => ({
   hierarchy: [
     {
       code: "1",
       name: "Science",
-      children: [{ code: "1.1", name: "Earth sciences" }],
+      children: [
+        { code: "1.1", name: "Earth sciences" },
+        { code: "1.2", name: "Astronomy" },
+      ],
     },
   ],
-});
+}));
 const getLicenses = async () => [{ code: "cc-by-4.0", name: "CC BY 4.0" }];
 
 vi.mock("@/hooks/useApi", () => ({
@@ -105,6 +109,7 @@ beforeEach(() => {
     decodeProcessSnapshot({
       id,
       status: workflowStatus,
+      processId: "40bafc09-ffdd-4b21-a11d-adc2f886fcf7",
       dataset: { id: datasetId },
     }),
   );
@@ -369,4 +374,44 @@ it("preserves the draft on a same-account session refresh until discard is confi
   expect(metadata.startUpdate).not.toHaveBeenCalled();
   await open();
   expect(await titleInput()).toHaveValue(dataset.name);
+});
+
+it("refreshes Details after reopening a completed update and verifying the saved values", async () => {
+  workflowStatus = 2;
+  metadata.findActiveUpdate.mockResolvedValue("metadata-run");
+  render(section());
+  fireEvent.click(await screen.findByRole("button", { name: "View progress" }));
+  expect(await screen.findByText("Dataset metadata refreshed")).toBeVisible();
+  expect(onRefresh).toHaveBeenCalledTimes(2);
+});
+
+it("recovers a failed science edit after the vocabulary becomes available without a reload", async () => {
+  getFieldsOfScience
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockRejectedValueOnce(new Error("offline"));
+  render(
+    <EditDatasetForm
+      datasetId={datasetId}
+      failedSubmission={{
+        baseline: dataset,
+        update: { ...dataset, name: "My draft", fieldOfScience: ["Astronomy"] },
+      }}
+    />,
+  );
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "Retry loading fields of science",
+    }),
+  );
+  expect(await screen.findByDisplayValue("My draft")).toBeVisible();
+  fireEvent.click(button("Save changes"));
+  await waitFor(() =>
+    expect(metadata.startUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "My draft",
+        fieldOfScience: ["Astronomy"],
+      }),
+      expect.any(AbortSignal),
+    ),
+  );
 });

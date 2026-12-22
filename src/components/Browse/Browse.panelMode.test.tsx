@@ -4,8 +4,10 @@ import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import Browse from "./Browse";
 
+const account = vi.hoisted(() => ({ id: "alice" }));
 vi.mock("@/hooks/useApi", () => ({
   useApi: () => ({
+    sessionPrincipalId: account.id,
     hasToken: false,
     getCollectionGrants: vi.fn(),
     getFieldsOfScience: vi.fn(),
@@ -220,6 +222,22 @@ describe("Browse – chat selection and collection list", () => {
     expect(
       cardOf("Rainfall").getByRole("button", { name: "Add" }),
     ).toBeInTheDocument();
+  });
+
+  it("discards the open collection dialog and queued datasets when the account changes", async () => {
+    account.id = "alice";
+    const { rerender } = render(<Harness />);
+    await userEvent.click(
+      cardOf("Rainfall").getByRole("button", { name: "Add" }),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Add to collection" }),
+    );
+    expect(screen.getByTestId("modal-ids")).toHaveTextContent(/^a$/);
+    account.id = "bob";
+    rerender(<Harness />);
+    expect(screen.queryByTestId("modal-ids")).toBeNull();
+    expect(screen.queryByRole("button", { name: "1 to add" })).toBeNull();
   });
 
   it("the panel's Add to collection opens the modal for the collection list only", async () => {

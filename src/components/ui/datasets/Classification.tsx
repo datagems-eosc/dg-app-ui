@@ -116,7 +116,8 @@ export function Classification({
   existingLicense,
 }: ClassificationProps) {
   const { hasToken, getFieldsOfScience, getLicenses } = useApi();
-  const { apiCollections, isLoadingApiCollections } = useCollections();
+  const { collections: apiCollections, isLoadingApiCollections } =
+    useCollections();
   const [fieldsOfScienceCategories, setFieldsOfScienceCategories] = useState<
     FieldOfScienceCategory[]
   >([]);

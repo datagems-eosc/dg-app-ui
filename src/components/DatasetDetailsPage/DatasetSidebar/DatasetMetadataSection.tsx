@@ -15,6 +15,7 @@ import {
 } from "@/hooks/useDatasetOnboardingRoute";
 import { useMetadataWorkflowJob } from "@/hooks/useMetadataWorkflowJob";
 import { useModalFocus } from "@/hooks/useModalFocus";
+import { isMetadataUpdate } from "@/lib/datasetMetadata/gateway";
 import DatasetSidebarSection from "./DatasetSidebarSection";
 
 const workflowLabels = {
@@ -29,9 +30,8 @@ function workflowStatusOf(
   workflow: DatasetOnboardingRouteController,
   datasetId: string,
 ): keyof typeof workflowLabels {
-  const reportedDataset = workflow.snapshot?.datasetId?.toLowerCase();
   if (
-    (reportedDataset && reportedDataset !== datasetId.toLowerCase()) ||
+    (workflow.snapshot && !isMetadataUpdate(workflow.snapshot, datasetId)) ||
     workflow.stopReason === "access-denied" ||
     workflow.stopReason === "reference-unavailable"
   ) {
@@ -83,7 +83,8 @@ export default function DatasetMetadataSection({
 
   const completedJobId =
     (workflowStatus === "succeeded" || workflowStatus === "failed") &&
-    workflow.snapshot?.datasetId?.toLowerCase() === datasetId.toLowerCase()
+    workflow.snapshot &&
+    isMetadataUpdate(workflow.snapshot, datasetId)
       ? job?.id
       : undefined;
 
@@ -194,6 +195,7 @@ export default function DatasetMetadataSection({
                       job={job}
                       datasetId={datasetId}
                       workflow={workflow}
+                      onVerified={onRefresh}
                       onEditAfterFailure={() => setEditingAfterFailure(true)}
                       onDone={() => {
                         close();

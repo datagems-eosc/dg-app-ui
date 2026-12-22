@@ -65,7 +65,7 @@ beforeEach(() => {
     getLicenses: vi.fn().mockResolvedValue([]),
   });
   mockUseCollections.mockReturnValue({
-    apiCollections: [{ id: "collection-1", name: "Weather", code: "weather" }],
+    collections: [{ id: "collection-1", name: "Weather", code: "weather" }],
     isLoadingApiCollections: false,
   });
 });

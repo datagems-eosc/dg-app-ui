@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import {
+  canRecoverFields,
   editDraft,
   matchesMetadataUpdate,
   prepareMetadataUpdate,
@@ -84,23 +85,29 @@ it.each<{
     },
   },
   {
-    scenario: "blocks clearing stored values while dev rejects empty metadata",
+    scenario: "sends explicit empty values for cleared optional fields",
     edit: (draft) => {
       draft.classification.languages = [];
       draft.additionalInfo = { sourceLink: "", referenceString: "" };
     },
     expected: {
-      errors: expect.objectContaining({
-        classification: {
-          languages: expect.stringContaining("can’t be cleared"),
-        },
-        additionalInfo: {
-          sourceLink: expect.stringContaining("can’t be cleared"),
-          referenceString: expect.stringContaining("can’t be cleared"),
-        },
-      }),
-      update: undefined,
+      update: expect.objectContaining({ language: [], url: "", citeAs: "" }),
     },
+  },
+  {
+    scenario: "clears a whitespace-only citation",
+    edit: (draft) => {
+      draft.additionalInfo.referenceString = "  ";
+    },
+    expected: { update: expect.objectContaining({ citeAs: "" }) },
+  },
+  {
+    scenario: "keeps an unchanged long citation when editing the title",
+    source: { citeAs: "X".repeat(3001) },
+    edit: (draft) => {
+      draft.basicInfo.title = "Edited";
+    },
+    expected: { update: expect.objectContaining({ citeAs: "X".repeat(3001) }) },
   },
   {
     scenario: "preserves an unchanged legacy headline",
@@ -137,3 +144,10 @@ it.each<{
     }
   },
 );
+
+it("blocks recovery only when an unsaved science field change cannot be restored", () => {
+  const update = { ...stored, fieldOfScience: ["Astronomy"] };
+  expect(canRecoverFields(stored, update, stored, [])).toBe(false);
+  expect(canRecoverFields(stored, update, update, [])).toBe(true);
+  expect(canRecoverFields(stored, stored, stored, [])).toBe(true);
+});

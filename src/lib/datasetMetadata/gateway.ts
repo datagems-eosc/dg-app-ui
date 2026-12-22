@@ -7,6 +7,16 @@ import type { AuthRetryPolicy } from "@/lib/utils";
 
 const METADATA_PROCESS_ID = "40bafc09-ffdd-4b21-a11d-adc2f886fcf7";
 
+export function isMetadataUpdate(
+  snapshot: { processDefinitionId?: string; datasetId?: string },
+  datasetId: string,
+) {
+  return (
+    snapshot.processDefinitionId?.toLowerCase() === METADATA_PROCESS_ID &&
+    snapshot.datasetId?.toLowerCase() === datasetId.toLowerCase()
+  );
+}
+
 const metadataFields = [
   "id",
   "name",
@@ -174,8 +184,7 @@ export function createDatasetMetadataGateway(
         if (!decoded.ok) continue;
         const run = decoded.value;
         if (
-          run.datasetId?.toLowerCase() === id.toLowerCase() &&
-          run.processDefinitionId?.toLowerCase() === METADATA_PROCESS_ID &&
+          isMetadataUpdate(run, id) &&
           run.status.kind === "known" &&
           run.status.code === 0
         )

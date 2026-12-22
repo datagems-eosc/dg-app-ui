@@ -2,17 +2,22 @@
 
 import {
   Calculator,
+  Check,
   CloudSun,
+  Folder,
   GraduationCap,
   Languages,
   PackagePlus,
-  Star,
 } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { APP_ROUTES } from "@/config/appUrls";
+import type { ShownError } from "@/lib/gatewayError";
 import { cn } from "@/lib/utils";
 import type { ApiCollection, Collection } from "@/types/collection";
 import { Button } from "./Button";
+import { ErrorMessage } from "./ErrorMessage";
 
 interface CollectionsDropdownProps {
   collections: {
@@ -20,6 +25,11 @@ interface CollectionsDropdownProps {
     collections: Collection[];
     extraCollections: ApiCollection[];
     isLoading: boolean;
+    failure?: {
+      error: ShownError;
+      scope: "platform" | "all";
+      retry: () => void;
+    };
   };
   selectedCollection: Collection | null;
   onSelectCollection: (collection: Collection | null) => void;
@@ -29,17 +39,15 @@ interface CollectionsDropdownProps {
 interface CollectionItemProps {
   collection: Collection | ApiCollection | null;
   isSelected: boolean;
+  managed?: boolean;
   onClick: () => void;
-  isCustom?: boolean;
 }
 
 const getCollectionIcon = (code?: string, className?: string) => {
   const baseClasses = "w-4 h-4 text-icon";
   const finalClasses = className ? `${baseClasses} ${className}` : baseClasses;
 
-  if (!code) return <Star strokeWidth={1.25} className={finalClasses} />;
-
-  switch (code.toLowerCase()) {
+  switch (code?.toLowerCase()) {
     case "weather":
     case "meteo":
       return <CloudSun strokeWidth={1.25} className={finalClasses} />;
@@ -53,45 +61,43 @@ const getCollectionIcon = (code?: string, className?: string) => {
     case "languages":
       return <Languages strokeWidth={1.25} className={finalClasses} />;
     default:
-      return <Star strokeWidth={1.25} className={finalClasses} />;
+      return <Folder strokeWidth={1.5} className={finalClasses} />;
   }
 };
 
 const CollectionItem = ({
   collection,
   isSelected,
+  managed,
   onClick,
-  isCustom = false,
 }: CollectionItemProps) => {
-  const getDatasetCount = (collection: Collection | ApiCollection) => {
-    if (isCustom && "datasets" in collection && collection.datasets?.length) {
-      return collection.datasets.length;
-    }
-    return collection.datasetCount || collection.datasetIds?.length || 0;
-  };
-
   return (
-    <div
+    <button
+      type="button"
+      aria-pressed={isSelected}
       onClick={onClick}
       className={cn(
-        "flex items-center px-3 py-1 rounded-md cursor-pointer transition-colors group mb-1",
+        "flex w-full text-left items-center px-3 py-1 rounded-md cursor-pointer transition-colors group mb-1",
         isSelected ? "bg-slate-200" : "hover:bg-slate-100",
       )}
     >
-      {!!collection && getCollectionIcon(collection.code, "mr-3")}
-      <span className="flex-1 truncate text-body-14-regular text-slate-950">
-        {!collection
-          ? "No collection"
-          : isCustom
-            ? collection.name
-            : collection.name.replace(/ Collection$/i, "")}
+      {!!collection &&
+        getCollectionIcon(managed ? undefined : collection.code, "mr-3")}
+      <span
+        title={collection?.name}
+        className="flex-1 truncate text-body-14-regular text-slate-950"
+      >
+        {collection?.name ?? "No collection"}
       </span>
+      {isSelected && (
+        <Check aria-hidden className="ml-1 size-4 shrink-0 text-blue-800" />
+      )}
       {!!collection && (
         <span className="inline-flex items-center justify-center w-4 h-4 text-descriptions-12-medium text-blue-800 bg-blue-75 group-hover:bg-white tracking-1p rounded-full ml-2 py-3 px-4 transition-colors">
-          {getDatasetCount(collection)}
+          {collection.datasets?.length}
         </span>
       )}
-    </div>
+    </button>
   );
 };
 
@@ -101,6 +107,17 @@ export function CollectionsDropdown({
   onSelectCollection,
   disabled = false,
 }: CollectionsDropdownProps) {
+  const groups = [
+    { label: "Platform", items: collections.apiCollections },
+    {
+      label: "My collections",
+      items: collections.extraCollections,
+      managed: true,
+    },
+  ].map((group) => ({
+    ...group,
+    items: group.items.filter((c) => c.datasets?.length),
+  }));
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLDivElement>(null);
@@ -125,6 +142,24 @@ export function CollectionsDropdown({
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
+  const visible = isOpen && portalPosition !== null;
+  useEffect(() => {
+    if (!visible) return;
+    const trigger = triggerRef.current?.querySelector("button");
+    const popup = portalRef.current;
+    const current = popup?.querySelector<HTMLButtonElement>(
+      '[aria-pressed="true"]',
+    );
+    (current ?? popup?.querySelector("button"))?.focus();
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      setIsOpen(false);
+      trigger?.focus({ preventScroll: true });
+    }
+    document.addEventListener("keydown", closeOnEscape);
+    return () => document.removeEventListener("keydown", closeOnEscape);
+  }, [visible]);
+
   // Recalculate dropdown position when opened and on resize/scroll
   useEffect(() => {
     const updatePosition = () => {
@@ -132,21 +167,25 @@ export function CollectionsDropdown({
       if (!trigger) return;
       const rect = trigger.getBoundingClientRect();
       const viewportWidth = window.innerWidth;
-      const width = 256; // w-64
       const horizontalPadding = 8;
+      const width = Math.min(256, viewportWidth - 2 * horizontalPadding);
       const verticalGap = 8;
 
-      // Right-align to trigger; clamp within viewport
-      let left = rect.right - width;
-      left = Math.max(
+      const left = Math.max(
         horizontalPadding,
-        Math.min(left, viewportWidth - width - horizontalPadding),
+        Math.min(rect.left, viewportWidth - width - horizontalPadding),
       );
 
       // Always render above the button with a fixed gap; translateY(-100%) handles height
       const top = rect.top - verticalGap;
 
-      setPortalPosition({ top, left, width });
+      setPortalPosition((previous) =>
+        previous?.top === top &&
+        previous.left === left &&
+        previous.width === width
+          ? previous
+          : { top, left, width },
+      );
     };
 
     if (isOpen) {
@@ -154,10 +193,12 @@ export function CollectionsDropdown({
       const id = requestAnimationFrame(updatePosition);
       window.addEventListener("resize", updatePosition);
       window.addEventListener("scroll", updatePosition, true);
+      window.addEventListener("transitionend", updatePosition);
       return () => {
         cancelAnimationFrame(id);
         window.removeEventListener("resize", updatePosition);
         window.removeEventListener("scroll", updatePosition, true);
+        window.removeEventListener("transitionend", updatePosition);
       };
     }
   }, [isOpen]);
@@ -167,6 +208,7 @@ export function CollectionsDropdown({
       selectedCollection &&
       collection &&
       selectedCollection.id === collection.id;
+    triggerRef.current?.querySelector("button")?.focus({ preventScroll: true });
     onSelectCollection(isSameSelection ? null : collection);
     setIsOpen(false);
   };
@@ -176,19 +218,24 @@ export function CollectionsDropdown({
       <div ref={triggerRef} className="inline-block">
         <Button
           variant="outline"
+          aria-expanded={isOpen}
           onClick={() => !disabled && setIsOpen(!isOpen)}
           disabled={disabled}
           className="flex items-center gap-2"
         >
           {selectedCollection ? (
-            getCollectionIcon(selectedCollection.code)
+            getCollectionIcon(
+              collections.extraCollections.some(
+                (c) => c.id === selectedCollection.id,
+              )
+                ? undefined
+                : selectedCollection.code,
+            )
           ) : (
             <PackagePlus strokeWidth={1.25} className="w-4 h-4 text-icon" />
           )}
-          <span className="truncate max-w-32">
-            {selectedCollection
-              ? selectedCollection.name.replace(/ Collection$/i, "")
-              : "Collections"}
+          <span title={selectedCollection?.name} className="truncate max-w-32">
+            {selectedCollection ? selectedCollection.name : "Collections"}
           </span>
         </Button>
       </div>
@@ -198,11 +245,12 @@ export function CollectionsDropdown({
         createPortal(
           <div
             ref={portalRef}
-            className="fixed bg-white rounded-lg shadow-lg border border-slate-200 z-[1000] max-h-96 overflow-y-auto will-change-transform"
+            className="fixed bg-white rounded-lg shadow-lg border border-slate-200 z-[1000] max-h-96 overflow-y-auto scroll-pb-12 will-change-transform"
             style={{
               top: portalPosition.top,
               left: portalPosition.left,
               width: portalPosition.width,
+              maxHeight: Math.min(384, portalPosition.top - 8),
               transform: "translateY(-100%)",
             }}
           >
@@ -215,71 +263,63 @@ export function CollectionsDropdown({
               />
             </div>
 
-            {/* Default Collections */}
-            {!collections.isLoading &&
-              collections.apiCollections.length > 0 && (
-                <div className="px-1">
-                  <div className="text-descriptions-12-medium text-slate-450 uppercase !tracking-wider m-2">
-                    Default
-                  </div>
-                  {collections.apiCollections.map((collection) => (
-                    <CollectionItem
-                      key={collection.id}
-                      collection={collection}
-                      isSelected={selectedCollection?.id === collection.id}
-                      onClick={() => handleSelect(collection)}
-                    />
-                  ))}
+            {collections.failure && (
+              <div className="space-y-2 p-3 text-sm">
+                <div role="alert" className="text-red-700">
+                  <ErrorMessage
+                    error={{
+                      ...collections.failure.error,
+                      text:
+                        collections.failure.scope === "platform"
+                          ? "Couldn’t load platform collections."
+                          : "Couldn’t load collections.",
+                    }}
+                  />
                 </div>
-              )}
-
-            {/* Extra Collections (User Collections from API) */}
-            {collections.extraCollections.filter(
-              (collection) => (collection.datasets?.length ?? 0) > 0,
-            ).length > 0 && (
-              <div className="px-1 pt-2">
-                <div className="text-descriptions-12-medium text-slate-450 uppercase !tracking-wider mb-2 ml-2">
-                  Custom
-                </div>
-                {collections.extraCollections
-                  .filter(
-                    (collection) => (collection.datasets?.length ?? 0) > 0,
-                  )
-                  .map((collection) => (
-                    <CollectionItem
-                      key={collection.id}
-                      collection={collection}
-                      isSelected={selectedCollection?.id === collection.id}
-                      onClick={() => handleSelect(collection)}
-                      isCustom={true}
-                    />
-                  ))}
+                <Button
+                  variant="outline"
+                  size="smPlus"
+                  onClick={collections.failure.retry}
+                >
+                  Try again
+                </Button>
               </div>
             )}
-
-            {/* Loading State */}
-            {collections.isLoading && (
-              <div className="px-3 py-2">
-                <div className="flex items-center px-3 py-2 text-gray-500">
-                  <div className="w-4 h-4 mr-3 animate-spin rounded-full border-2 border-gray-300 border-t-blue-600"></div>
-                  Loading collections...
-                </div>
-              </div>
+            {collections.isLoading ? (
+              <p role="status" className="p-3 text-sm text-gray-650">
+                Loading collections…
+              </p>
+            ) : !collections.failure && groups.every((g) => !g.items.length) ? (
+              <p className="p-3 text-sm text-gray-650">
+                No collections available
+              </p>
+            ) : (
+              groups.map(
+                ({ label, items, managed }) =>
+                  items.length > 0 && (
+                    <div key={label} className="px-1">
+                      <div className="text-descriptions-12-medium text-slate-450 uppercase tracking-wider m-2">
+                        {label}
+                      </div>
+                      {items.map((collection) => (
+                        <CollectionItem
+                          key={collection.id}
+                          collection={collection}
+                          managed={managed}
+                          isSelected={selectedCollection?.id === collection.id}
+                          onClick={() => handleSelect(collection)}
+                        />
+                      ))}
+                    </div>
+                  ),
+              )
             )}
-
-            {/* Empty State */}
-            {!collections.isLoading &&
-              collections.apiCollections.length === 0 &&
-              collections.collections.length === 0 &&
-              collections.extraCollections.filter(
-                (collection) => (collection.datasets?.length ?? 0) > 0,
-              ).length === 0 && (
-                <div className="px-3 py-2">
-                  <div className="text-center text-gray-400 text-sm py-4">
-                    No collections available
-                  </div>
-                </div>
-              )}
+            <Link
+              href={APP_ROUTES.COLLECTIONS.ROOT}
+              className="sticky bottom-0 block bg-white border-t border-slate-200 text-sm font-medium p-3 text-blue-850 hover:underline"
+            >
+              Manage my collections
+            </Link>
           </div>,
           document.body,
         )}

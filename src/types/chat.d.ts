@@ -12,9 +12,15 @@ export interface Message {
   longitude?: number;
   recommendations?: string[];
   recommendationsLoading?: boolean;
-  datasetProposal?: Array<{ id: string; title: string }>;
+  datasetProposal?: ProposedDataset[];
   datasetProposalSubmitting?: boolean;
   datasetProposalResolved?: boolean;
+}
+
+export interface ProposedDataset {
+  id: string;
+  title: string;
+  headline?: string;
 }
 
 export interface TableData {

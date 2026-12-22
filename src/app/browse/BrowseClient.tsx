@@ -68,25 +68,20 @@ function BrowseDatasets({
   const [selectedDatasets, setSelectedDatasets] = useState<string[]>([]);
   const [selectedPackageIds, setSelectedPackageIds] = useState<string[]>([]);
   const [showSelectedPanel, setShowSelectedPanel] = useState(false);
-  const { apiCollections, extraCollections } = useCollections();
+  const { collections, extraCollections } = useCollections();
 
   const collectionDisplayName = React.useMemo(() => {
     if (!selectedCollection) return null;
     const list: ApiCollection[] = isCustomCollection
       ? extraCollections
-      : apiCollections;
+      : collections;
     const found = list.find(
       (c: ApiCollection) => String(c.id) === String(selectedCollection),
     );
     return found && typeof found.name === "string"
       ? String(found.name).replace(/ Collection$/i, "")
       : null;
-  }, [
-    selectedCollection,
-    isCustomCollection,
-    apiCollections,
-    extraCollections,
-  ]);
+  }, [selectedCollection, isCustomCollection, collections, extraCollections]);
 
   const collectionTitle = React.useMemo(() => {
     if (!selectedCollection) return null;
@@ -138,7 +133,6 @@ function BrowseDatasets({
               : `Filtered by collection`
             : "List of all datasets"
         }
-        showSelectAll={true}
         showAddButton={true}
         showSearchAndFilters={!selectedCollection}
         selectedDatasets={selectedDatasets}

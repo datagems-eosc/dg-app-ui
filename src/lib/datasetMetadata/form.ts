@@ -75,6 +75,22 @@ export function metadataWorkflowFormErrors(
 const sameList = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((value, index) => value === b[index]);
 
+export function canRecoverFields(
+  baseline: DatasetMetadata,
+  update: DatasetMetadataUpdate,
+  current: DatasetMetadata,
+  vocabulary: readonly FieldOfScienceCategory[],
+) {
+  const before = baseline.fieldOfScience;
+  const after = update.fieldOfScience;
+  if (sameList(after, current.fieldOfScience)) return true;
+  return [...before, ...after].every(
+    (value) =>
+      before.includes(value) === after.includes(value) ||
+      fieldOfScienceCodes([value], vocabulary).length > 0,
+  );
+}
+
 function sameValue(
   actual: string | string[] | undefined,
   expected: string | string[] | undefined,
@@ -123,6 +139,7 @@ export function prepareMetadataUpdate(
   const keywordsChanged = !sameList(basicInfo.keywords, source.keywords);
   const licenseChanged = classification.license !== source.license;
   const countryChanged = !sameList(classification.countries, source.country);
+  const citationChanged = additionalInfo.referenceString !== source.citeAs;
   const update: DatasetMetadataUpdate = {
     id: current.id,
     name:
@@ -142,10 +159,9 @@ export function prepareMetadataUpdate(
       additionalInfo.sourceLink === source.url
         ? current.url
         : additionalInfo.sourceLink.trim(),
-    citeAs:
-      additionalInfo.referenceString === source.citeAs
-        ? current.citeAs
-        : additionalInfo.referenceString,
+    citeAs: citationChanged
+      ? additionalInfo.referenceString.trim()
+      : current.citeAs,
   };
 
   if (!update.name.trim()) errors.basicInfo.title = "Title is required";
@@ -187,19 +203,10 @@ export function prepareMetadataUpdate(
   if (update.country.length !== 1 || !update.country[0]?.trim()) {
     errors.classification.countries = "Enter one country";
   }
-  if (!update.language.length && current.language.length) {
-    errors.classification.languages = "Language can’t be cleared yet";
-  }
-  if (!update.url && current.url) {
-    errors.additionalInfo.sourceLink = "Source link can’t be cleared yet";
-  }
-  if (!update.citeAs.trim() && current.citeAs.trim()) {
-    errors.additionalInfo.referenceString = "Citation can’t be cleared yet";
-  }
   if (update.url && !isWebUrl(update.url)) {
     errors.additionalInfo.sourceLink = "Enter a valid HTTP or HTTPS URL";
   }
-  if (update.citeAs.length > DATASET_TEXT_LIMITS.citation) {
+  if (citationChanged && update.citeAs.length > DATASET_TEXT_LIMITS.citation) {
     errors.additionalInfo.referenceString = `Enter a citation of up to ${DATASET_TEXT_LIMITS.citation} characters`;
   }
   if (

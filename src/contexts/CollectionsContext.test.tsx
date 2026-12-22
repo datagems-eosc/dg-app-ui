@@ -1,12 +1,14 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { useCollectionByName } from "@/app/use-case/useCollectionByName";
 import { gatewayErrorFromResponse } from "@/lib/gatewayError";
 import { CORRELATION_ID, systemErrorBody } from "@/lib/gatewayError.fixtures";
 import { CollectionsProvider, useCollections } from "./CollectionsContext";
 
 const api = {
   hasToken: true,
+  authAvailability: "available",
   sessionPrincipalId: "user-a" as string | null,
   queryCollections: vi.fn(),
   queryUserCollections: vi.fn(),
@@ -39,19 +41,77 @@ describe("CollectionsProvider", () => {
     currentApi = api;
     api.hasToken = true;
     api.sessionPrincipalId = "user-a";
-    api.queryCollections.mockResolvedValue({ items: [{ id: "lang" }] });
-    api.queryUserCollections.mockResolvedValue({ items: [{ id: "mine" }] });
+    api.queryCollections.mockResolvedValue({
+      count: 1,
+      items: [{ id: "lang", name: "lang" }],
+    });
+    api.queryUserCollections.mockResolvedValue({
+      count: 1,
+      items: [{ id: "mine", name: "mine" }],
+    });
+  });
+
+  it("keeps the catalogue pending until the session resolves", async () => {
+    currentApi = {
+      ...api,
+      authAvailability: "loading",
+      hasToken: false,
+      sessionPrincipalId: null,
+    };
+    const { result, rerender } = renderCollections();
+    expect(result.current.isLoadingApiCollections).toBe(true);
+    expect(result.current.isLoadingExtraCollections).toBe(true);
+    expect(api.queryUserCollections).not.toHaveBeenCalled();
+
+    currentApi = api;
+    rerender();
+    await waitFor(() => expect(settled(result.current)).toBe(true));
+    expect(result.current.collections).toHaveLength(2);
   });
 
   it("loads both collection lists once", async () => {
     const { result } = renderCollections();
     await waitFor(() => expect(settled(result.current)).toBe(true));
 
-    expect(result.current.apiCollections).toEqual([{ id: "lang" }]);
-    expect(result.current.extraCollections).toEqual([{ id: "mine" }]);
+    expect(result.current.apiCollections).toEqual([
+      { id: "lang", name: "lang" },
+    ]);
+    expect(result.current.extraCollections).toEqual([
+      { id: "mine", name: "mine" },
+    ]);
     expect(result.current.apiCollectionsError).toBeNull();
     expect(api.queryCollections).toHaveBeenCalledTimes(1);
     expect(api.queryUserCollections).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the verified Math target when a personal list refresh fails", async () => {
+    api.queryCollections.mockResolvedValueOnce({
+      count: 1,
+      items: [{ id: "platform", name: "Math" }],
+    });
+    api.queryUserCollections.mockResolvedValueOnce({
+      count: 1,
+      items: [{ id: "mine", name: "Math" }],
+    });
+    const { result, rerender } = renderHook(
+      () => ({ ...useCollections(), ...useCollectionByName("Math") }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.collectionId).toBe("platform"));
+    api.queryUserCollections.mockRejectedValueOnce(
+      gatewayErrorFromResponse(500, "{}"),
+    );
+    await act(result.current.refreshAllCollections);
+    expect(result.current.managedError).toBeTruthy();
+    expect(result.current.extraCollections).toEqual([]);
+    expect(result.current.collectionId).toBe("platform");
+    expect(api.queryCollections).toHaveBeenCalledOnce();
+
+    currentApi = { ...api, sessionPrincipalId: "user-b" };
+    rerender();
+    expect(result.current.collectionId).toBeNull();
+    await waitFor(() => expect(settled(result.current)).toBe(true));
+    expect(result.current.collectionId).toBeNull();
   });
 
   it("uses the current API when a retained refresh action runs", async () => {
@@ -60,24 +120,31 @@ describe("CollectionsProvider", () => {
     const refresh = result.current.refreshAllCollections;
 
     currentApi = {
-      hasToken: true,
-      sessionPrincipalId: "user-a",
-      queryCollections: vi
-        .fn()
-        .mockResolvedValue({ items: [{ id: "updated" }] }),
-      queryUserCollections: vi
-        .fn()
-        .mockResolvedValue({ items: [{ id: "updated-mine" }] }),
+      ...api,
+      queryCollections: vi.fn().mockResolvedValue({
+        count: 1,
+        items: [{ id: "updated", name: "updated" }],
+      }),
+      queryUserCollections: vi.fn().mockResolvedValue({
+        count: 1,
+        items: [{ id: "updated-mine", name: "updated-mine" }],
+      }),
     };
     rerender();
     expect(settled(result.current)).toBe(true);
-    expect(result.current.apiCollections).toEqual([{ id: "lang" }]);
+    expect(result.current.apiCollections).toEqual([
+      { id: "lang", name: "lang" },
+    ]);
     expect(currentApi.queryCollections).not.toHaveBeenCalled();
     expect(currentApi.queryUserCollections).not.toHaveBeenCalled();
 
     await act(refresh);
-    expect(result.current.apiCollections).toEqual([{ id: "updated" }]);
-    expect(result.current.extraCollections).toEqual([{ id: "updated-mine" }]);
+    expect(result.current.apiCollections).toEqual([
+      { id: "updated", name: "updated" },
+    ]);
+    expect(result.current.extraCollections).toEqual([
+      { id: "updated-mine", name: "updated-mine" },
+    ]);
   });
 
   it("clears old collection metadata and ignores a late refresh after an account switch", async () => {
@@ -97,11 +164,12 @@ describe("CollectionsProvider", () => {
 
     let resolveNewRead: (value: unknown) => void = () => {};
     currentApi = {
-      hasToken: true,
+      ...api,
       sessionPrincipalId: "user-b",
-      queryCollections: vi
-        .fn()
-        .mockResolvedValue({ items: [{ id: "new-built-in" }] }),
+      queryCollections: vi.fn().mockResolvedValue({
+        count: 1,
+        items: [{ id: "new-built-in", name: "new-built-in" }],
+      }),
       queryUserCollections: vi.fn(
         () =>
           new Promise((resolve) => {
@@ -113,14 +181,22 @@ describe("CollectionsProvider", () => {
     expect(result.current.extraCollections).toEqual([]);
     expect(result.current.isLoadingExtraCollections).toBe(true);
 
-    await act(async () => resolveNewRead({ items: [{ id: "new-private" }] }));
+    await act(async () =>
+      resolveNewRead({
+        count: 1,
+        items: [{ id: "new-private", name: "new-private" }],
+      }),
+    );
     await act(async () => {
-      resolveOldRefresh({ items: [{ id: "old-private" }] });
+      resolveOldRefresh({
+        count: 1,
+        items: [{ id: "old-private", name: "old-private" }],
+      });
       await oldRefresh;
     });
     expect(result.current.collections).toEqual([
-      { id: "new-built-in" },
-      { id: "new-private" },
+      { id: "new-built-in", name: "new-built-in" },
+      { id: "new-private", name: "new-private" },
     ]);
   });
 
@@ -134,7 +210,9 @@ describe("CollectionsProvider", () => {
       text: "Failed to fetch collections",
     });
     expect(result.current.apiCollections).toEqual([]);
-    expect(result.current.extraCollections).toEqual([{ id: "mine" }]);
+    expect(result.current.extraCollections).toEqual([
+      { id: "mine", name: "mine" },
+    ]);
   });
 
   it("asks again for the built-in list that failed when the page changes", async () => {
@@ -146,7 +224,9 @@ describe("CollectionsProvider", () => {
     rerender();
 
     await waitFor(() =>
-      expect(result.current.apiCollections).toEqual([{ id: "lang" }]),
+      expect(result.current.apiCollections).toEqual([
+        { id: "lang", name: "lang" },
+      ]),
     );
     expect(result.current.apiCollectionsError).toBeNull();
     expect(api.queryCollections).toHaveBeenCalledTimes(2);
@@ -162,7 +242,9 @@ describe("CollectionsProvider", () => {
     rerender();
 
     await waitFor(() =>
-      expect(result.current.extraCollections).toEqual([{ id: "mine" }]),
+      expect(result.current.extraCollections).toEqual([
+        { id: "mine", name: "mine" },
+      ]),
     );
     expect(api.queryUserCollections).toHaveBeenCalledTimes(2);
     expect(api.queryCollections).toHaveBeenCalledTimes(1);
@@ -208,4 +290,28 @@ describe("CollectionsProvider", () => {
       reference: CORRELATION_ID,
     });
   });
+});
+
+it("loads managed collections first, excludes their IDs from Platform and keeps the combined catalogue", async () => {
+  currentApi = api;
+  api.queryUserCollections.mockResolvedValue({
+    items: [{ id: "mine", name: "Mine" }],
+    count: 1,
+  });
+  api.queryCollections.mockResolvedValue({
+    items: [{ id: "other", name: "Other" }],
+    count: 1,
+  });
+  const { result } = renderCollections();
+  await waitFor(() => expect(settled(result.current)).toBe(true));
+  expect(api.queryUserCollections).toHaveBeenCalledWith(
+    expect.objectContaining({ contextRoles: ["dg_col-manage"] }),
+  );
+  expect(api.queryCollections).toHaveBeenCalledWith(
+    expect.objectContaining({ excludedIds: ["mine"] }),
+  );
+  expect(result.current.collections.map((c) => c.id)).toEqual([
+    "other",
+    "mine",
+  ]);
 });

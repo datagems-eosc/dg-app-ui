@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 interface NoDataProps {
   icon: LucideIcon;
   title: ReactNode;
-  description?: string;
+  description?: ReactNode;
   className?: string;
 }
 

@@ -9,6 +9,7 @@ import { useApi } from "@/hooks/useApi";
 import type { DatasetOnboardingRouteController } from "@/hooks/useDatasetOnboardingRoute";
 import type { MetadataWorkflowJob } from "@/hooks/useMetadataWorkflowJob";
 import { matchesMetadataUpdate } from "@/lib/datasetMetadata/form";
+import { isMetadataUpdate } from "@/lib/datasetMetadata/gateway";
 import type { ProcessingState, StageView } from "@/lib/datasetOnboarding/types";
 
 const metadataSteps = new Map([
@@ -103,11 +104,13 @@ export function MetadataWorkflowProgress({
   workflow,
   onDone,
   onEditAfterFailure,
+  onVerified,
 }: {
   job: MetadataWorkflowJob;
   datasetId: string;
   workflow: DatasetOnboardingRouteController;
   onDone?: () => void;
+  onVerified?: () => void;
   onEditAfterFailure: () => void;
 }) {
   const readMetadata = useApi().datasetMetadata.read;
@@ -118,9 +121,8 @@ export function MetadataWorkflowProgress({
   const [verificationAttempt, setVerificationAttempt] = useState(0);
   const progress = useRef<HTMLElement>(null);
   const completed = workflow.view.processing === "succeeded";
-  const reportedDataset = workflow.snapshot?.datasetId;
   const matchingDataset =
-    reportedDataset?.toLowerCase() === datasetId.toLowerCase();
+    !!workflow.snapshot && isMetadataUpdate(workflow.snapshot, datasetId);
   const processing = workflow.view.processing;
 
   useEffect(() => {
@@ -138,11 +140,10 @@ export function MetadataWorkflowProgress({
     void readMetadata(datasetId, controller.signal).then(
       (metadata) => {
         if (controller.signal.aborted) return;
-        setVerification(
-          metadata && (!expected || matchesMetadataUpdate(metadata, expected))
-            ? "verified"
-            : "unconfirmed",
-        );
+        const verified =
+          metadata && (!expected || matchesMetadataUpdate(metadata, expected));
+        setVerification(verified ? "verified" : "unconfirmed");
+        if (verified) onVerified?.();
       },
       () => {
         if (!controller.signal.aborted) setVerification("unconfirmed");
@@ -156,9 +157,10 @@ export function MetadataWorkflowProgress({
     matchingDataset,
     readMetadata,
     verificationAttempt,
+    onVerified,
   ]);
 
-  if (reportedDataset && !matchingDataset) {
+  if (workflow.snapshot && !matchingDataset) {
     return (
       <>
         <Notice

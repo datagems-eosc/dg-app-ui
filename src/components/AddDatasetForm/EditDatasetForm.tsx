@@ -25,6 +25,7 @@ import {
   useMetadataWorkflowJob,
 } from "@/hooks/useMetadataWorkflowJob";
 import {
+  canRecoverFields,
   editDraft,
   emptyFormErrors,
   matchesMetadataUpdate,
@@ -265,15 +266,36 @@ function ScopedEditDataset({
     );
   }
   if (state.kind === "ready") {
+    const failed =
+      failedSubmission ?? (editingAfterFailure ? job?.submission : undefined);
+    if (
+      failed &&
+      !canRecoverFields(
+        failed.baseline,
+        failed.update,
+        state.dataset,
+        state.vocabulary,
+      )
+    ) {
+      return (
+        <div className="space-y-4">
+          <Notice
+            tone="caution"
+            title="We couldn't restore the selected fields of science"
+            body="Your draft is still here. Reload the list to continue editing."
+          />
+          <Button type="button" onClick={() => setState({ kind: "loading" })}>
+            Retry loading fields of science
+          </Button>
+        </div>
+      );
+    }
     return (
       <EditableMetadataForm
         dataset={state.dataset}
         vocabulary={state.vocabulary}
         startUpdate={datasetMetadata.startUpdate}
-        failedSubmission={
-          failedSubmission ??
-          (editingAfterFailure ? job?.submission : undefined)
-        }
+        failedSubmission={failed}
         retryFromCurrent={
           retryFromCurrent || (editingAfterFailure && !job?.submission)
         }
@@ -375,7 +397,7 @@ const SAVE_NOTICES = {
   rejected: {
     tone: "problem",
     title: "The changes couldn't be saved",
-    body: "Review the metadata and try again.",
+    body: "Check the highlighted fields and try again.",
     locks: false,
   },
   unconfirmed: {
@@ -558,7 +580,7 @@ function EditableMetadataForm({
       );
       setErrors(result.errors);
       if (!result.update) {
-        setSaveState(result.conflict ? "conflict" : "idle");
+        setSaveState(result.conflict ? "conflict" : "rejected");
         return;
       }
       if (retry && !matchesMetadataUpdate(source, result.update)) {

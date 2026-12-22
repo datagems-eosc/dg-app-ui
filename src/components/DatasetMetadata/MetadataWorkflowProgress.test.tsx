@@ -8,6 +8,7 @@ import {
 import type { DatasetOnboardingRouteController } from "@/hooks/useDatasetOnboardingRoute";
 import {
   asDatasetId,
+  asProcessDefinitionId,
   asProcessInstanceId,
   asStepDefinitionId,
   type OnboardingView,
@@ -62,6 +63,9 @@ const workflow = (): DatasetOnboardingRouteController => ({
     processInstanceId,
     status: { kind: "known", code: 2, name: "Succeeded" },
     datasetId: reportedDataset,
+    processDefinitionId: asProcessDefinitionId(
+      "40bafc09-ffdd-4b21-a11d-adc2f886fcf7",
+    ),
   },
   config: null,
   configurationUnavailable: false,
@@ -161,6 +165,7 @@ it("offers a status refresh until the process reports a terminal failure", async
 });
 
 it("rechecks saved metadata after a failed read without losing completed progress", async () => {
+  const refreshed = vi.fn();
   readMetadata.mockRejectedValueOnce(new Error("Temporary read failure"));
   readMetadata.mockResolvedValueOnce(expected);
 
@@ -170,6 +175,7 @@ it("rechecks saved metadata after a failed read without losing completed progres
       workflow={workflow()}
       onEditAfterFailure={vi.fn()}
       job={{ id: asProcessInstanceId("prototype-process"), submission }}
+      onVerified={refreshed}
       onDone={vi.fn()}
     />,
   );
@@ -185,6 +191,7 @@ it("rechecks saved metadata after a failed read without losing completed progres
   expect(
     await screen.findByText("Dataset metadata verified"),
   ).toBeInTheDocument();
+  expect(refreshed).toHaveBeenCalledOnce();
   expect(readMetadata).toHaveBeenCalledTimes(2);
   expect(readMetadata.mock.calls[1]?.[0]).toBe(expected.id);
 });
@@ -287,4 +294,29 @@ it.each([
   );
   expect(screen.getByText(message)).toBeVisible();
   expect(screen.queryByText(/Your metadata was saved/)).toBeNull();
+});
+
+it("rejects a failed onboarding reference for the same dataset", () => {
+  processView = { ...processView, processing: "failed" };
+  const other = workflow();
+  if (!other.snapshot) throw new Error("Missing snapshot");
+  render(
+    <MetadataWorkflowProgress
+      datasetId={expected.id}
+      job={{ id: processInstanceId }}
+      workflow={{
+        ...other,
+        snapshot: {
+          ...other.snapshot,
+          processDefinitionId: asProcessDefinitionId("another-process"),
+        },
+      }}
+      onEditAfterFailure={vi.fn()}
+      onDone={vi.fn()}
+    />,
+  );
+  expect(screen.queryByRole("button", { name: "Edit metadata" })).toBeNull();
+  expect(
+    screen.getByText("We couldn't verify the update reference"),
+  ).toBeVisible();
 });

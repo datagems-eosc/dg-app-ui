@@ -103,6 +103,7 @@ beforeEach(() => {
   mockGetWorkflow.mockReset().mockImplementation(async (id) =>
     decodeProcessSnapshot({
       id,
+      processId: "40bafc09-ffdd-4b21-a11d-adc2f886fcf7",
       dataset: { id: mockDatasetId },
       status: mockWorkflowStatus,
     }),
@@ -185,7 +186,7 @@ vi.mock("@/contexts/FeatureFlagsContext", () => ({
 
 vi.mock("@/contexts/CollectionsContext", () => ({
   useCollections: () => ({
-    apiCollections: [],
+    collections: [],
     isLoadingApiCollections: false,
   }),
 }));

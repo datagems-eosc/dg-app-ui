@@ -3,7 +3,6 @@ export type DeploymentEnv = "playground" | "staging" | "production";
 export type FeatureFlagId =
   | "datasetRecommendation"
   | "questionRecommendation"
-  | "customCollection"
   | "expertMode"
   | "datasetPackage"
   | "useCaseWeather"
@@ -48,11 +47,6 @@ export const FEATURE_FLAGS: readonly FeatureFlagDefinition[] = [
     id: "questionRecommendation",
     label: "Question recommendation",
     defaults: enabledEverywhere(),
-  },
-  {
-    id: "customCollection",
-    label: "Custom collection",
-    defaults: disabledEverywhere(),
   },
   {
     id: "expertMode",

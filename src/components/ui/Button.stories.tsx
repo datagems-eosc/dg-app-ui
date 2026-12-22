@@ -35,6 +35,10 @@ export const Primary: Story = {
   },
 };
 
+export const Navigation: Story = {
+  args: { href: "/collections", children: "Open" },
+};
+
 export const Outline: Story = {
   args: {
     variant: "outline",

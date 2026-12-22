@@ -152,6 +152,7 @@ describe("/datasets/add metadata editor", () => {
           : Response.json({
               id: OTHER_PRINCIPAL,
               status: 1,
+              processId: "40bafc09-ffdd-4b21-a11d-adc2f886fcf7",
               dataset: { id: PRINCIPAL },
             }),
     });
@@ -194,6 +195,7 @@ describe("/datasets/add metadata editor", () => {
             : Response.json({
                 id: OTHER_PRINCIPAL,
                 status: 1,
+                processId: "40bafc09-ffdd-4b21-a11d-adc2f886fcf7",
                 dataset: { id: PRINCIPAL },
               }),
       });
@@ -268,10 +270,14 @@ describe("/datasets/add metadata editor", () => {
       ],
       workflow: (path) =>
         path.endsWith("/config")
-          ? Response.json({ items: [{ id: "metadata", kind: 6, steps }] })
+          ? Response.json({
+              items: [
+                { id: "40bafc09-ffdd-4b21-a11d-adc2f886fcf7", kind: 6, steps },
+              ],
+            })
           : Response.json({
               id: OTHER_PRINCIPAL,
-              processId: "metadata",
+              processId: "40bafc09-ffdd-4b21-a11d-adc2f886fcf7",
               status: 2,
               dataset: { id: PRINCIPAL },
               steps: steps.map(({ id }) => ({
@@ -318,6 +324,7 @@ describe("/datasets/add metadata editor", () => {
           : Response.json({
               id: OTHER_PRINCIPAL,
               status: 1,
+              processId: "40bafc09-ffdd-4b21-a11d-adc2f886fcf7",
               dataset: { id: PRINCIPAL },
             }),
     });
@@ -363,6 +370,7 @@ describe("/datasets/add metadata editor", () => {
             : Response.json({
                 id: OTHER_PRINCIPAL,
                 status: 1,
+                processId: "40bafc09-ffdd-4b21-a11d-adc2f886fcf7",
                 dataset: { id: PRINCIPAL },
               }),
       });

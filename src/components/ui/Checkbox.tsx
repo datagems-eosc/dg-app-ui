@@ -7,6 +7,8 @@ interface CheckboxProps {
   checked: boolean;
   onChange: (checked: boolean) => void;
   label?: string;
+  labelledBy?: string;
+  describedBy?: string;
   disabled?: boolean;
   className?: string;
 }
@@ -16,6 +18,8 @@ export function Checkbox({
   checked,
   onChange,
   label,
+  labelledBy,
+  describedBy,
   disabled = false,
   className,
 }: CheckboxProps) {
@@ -42,6 +46,8 @@ export function Checkbox({
           checked={checked}
           onChange={(e) => onChange(e.target.checked)}
           disabled={disabled}
+          aria-labelledby={labelledBy}
+          aria-describedby={describedBy}
           className="sr-only"
           onClick={(e) => e.stopPropagation()}
         />

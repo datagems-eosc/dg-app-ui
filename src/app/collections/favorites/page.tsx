@@ -36,7 +36,6 @@ export default function FavoritesPage() {
           title="Favorite Datasets"
           subtitle="List of all datasets"
           isLoading={isFavoritesLoading}
-          showSelectAll={true}
           selectedDatasets={availableSelection}
           onSelectedDatasetsChange={setSelectedDatasets}
           showSelectedPanel={showSelectedPanel}

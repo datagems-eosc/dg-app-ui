@@ -16,7 +16,6 @@ interface AIMessageProps {
   onSourcesClick?: () => void;
   onRecommendationClick?: (recommendation: string) => void;
   onDatasetProposalConfirm?: () => void;
-  onDatasetProposalReselect?: () => void;
   onDatasetProposalToggle?: (id: string, title: string) => void;
   selectedDatasetIds?: string[];
   isRequestPending?: boolean;
@@ -29,7 +28,6 @@ export function AIMessage({
   onSourcesClick,
   onRecommendationClick,
   onDatasetProposalConfirm,
-  onDatasetProposalReselect,
   onDatasetProposalToggle,
   selectedDatasetIds,
   isRequestPending = false,
@@ -62,7 +60,6 @@ export function AIMessage({
           datasets={message.datasetProposal}
           selectedDatasetIds={selectedDatasetIds}
           onConfirm={onDatasetProposalConfirm ?? (() => {})}
-          onReselect={onDatasetProposalReselect}
           onToggleDataset={onDatasetProposalToggle}
           showAction={isLatestProposal}
           isSubmitting={message.datasetProposalSubmitting || isRequestPending}

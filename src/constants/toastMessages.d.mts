@@ -9,6 +9,7 @@ export const TOAST_MESSAGES: {
   readonly datasetAddedToCollection: ToastConfig;
   readonly datasetAddedToNamedCollection: (
     collectionName: string,
+    count?: number,
   ) => ToastConfig;
   readonly datasetAddedToMultipleCollections: (count: number) => ToastConfig;
   readonly datasetRemovedFromCollection: (

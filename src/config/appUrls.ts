@@ -32,6 +32,7 @@ export const APP_ROUTES = {
 
   // Collections
   COLLECTIONS: {
+    ROOT: "/collections",
     CUSTOM: (id: string) => `/collections/custom/${id}`,
     FAVORITES: "/collections/favorites",
   },

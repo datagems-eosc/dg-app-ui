@@ -63,7 +63,9 @@ describe("ChatInput", () => {
         showCollectionsButton={false}
       />,
     );
-    await userEvent.click(screen.getByRole("button", { name: "Climate" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Climate Collection" }),
+    );
     await userEvent.click(screen.getByText("No collection"));
     expect(onSelectCollection).toHaveBeenCalledWith(null);
     expect(defaultProps.onAddDatasets).not.toHaveBeenCalled();

@@ -3,7 +3,7 @@
 import { Button } from "@ui/Button";
 import { ErrorMessage } from "@ui/ErrorMessage";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import DashboardLayout from "@/components/DashboardLayout";
 import DatasetDetailsPageContent from "@/components/DatasetDetailsPage/DatasetDetailsPageContent";
 import { APP_ROUTES } from "@/config/appUrls";
@@ -121,6 +121,15 @@ export default function DatasetDetailsPage() {
 
   const owner =
     datasetId && principalId ? JSON.stringify([datasetId, principalId]) : null;
+
+  const refreshMetadata = useCallback(() => {
+    if (owner) {
+      setRequest(({ attempt }) => ({
+        attempt: attempt + 1,
+        refreshOwner: owner,
+      }));
+    }
+  }, [owner]);
 
   useEffect(() => {
     if (!datasetId || !api.hasToken || !principalId || !owner) {
@@ -327,14 +336,6 @@ export default function DatasetDetailsPage() {
   }
 
   const returnTo = searchParams.get("returnTo");
-  const refreshMetadata = () => {
-    if (owner) {
-      setRequest(({ attempt }) => ({
-        attempt: attempt + 1,
-        refreshOwner: owner,
-      }));
-    }
-  };
 
   return (
     <DashboardLayout>
