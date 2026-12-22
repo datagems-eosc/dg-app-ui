@@ -3,6 +3,7 @@ import {
   Bot,
   Calculator,
   CloudSun,
+  Folder,
   FolderSearch,
   GraduationCap,
   Languages,
@@ -59,6 +60,12 @@ const menuItems = [
     label: "Favourites",
     href: APP_ROUTES.COLLECTIONS.FAVORITES,
     icon: Star,
+  },
+  {
+    id: "collections",
+    label: "My collections",
+    href: APP_ROUTES.COLLECTIONS.ROOT,
+    icon: Folder,
   },
 ];
 
@@ -138,7 +145,7 @@ export function SidebarContent({
     menuItems[0],
     menuItems[1],
     askAQuestionItem,
-    menuItems[2],
+    ...menuItems.slice(2),
   ];
 
   return (

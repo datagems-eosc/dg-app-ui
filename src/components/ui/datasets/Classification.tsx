@@ -111,7 +111,8 @@ export function Classification({
   singleCountry = false,
 }: ClassificationProps) {
   const api = useApi();
-  const { apiCollections, isLoadingApiCollections } = useCollections();
+  const { collections: apiCollections, isLoadingApiCollections } =
+    useCollections();
   const [fieldsOfScienceCategories, setFieldsOfScienceCategories] = useState<
     FieldOfScienceCategory[]
   >([]);

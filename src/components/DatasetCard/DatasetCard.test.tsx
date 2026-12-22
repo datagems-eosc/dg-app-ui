@@ -110,6 +110,27 @@ describe("DatasetCard", () => {
       expect(onSelect).not.toHaveBeenCalled();
     });
 
+    it("allows removing a browse-only member without selecting it or opening details", async () => {
+      const onRemove = vi.fn();
+      const onClick = vi.fn();
+      render(
+        <DatasetCard
+          {...defaultProps}
+          onClick={onClick}
+          showSelectButton
+          onSelect={vi.fn()}
+          selectDisabledReason={reason}
+          onRemove={onRemove}
+        />,
+      );
+      expect(screen.getByRole("button", { name: "Select" })).toBeDisabled();
+      await userEvent.click(
+        screen.getByRole("button", { name: /remove .* from collection/i }),
+      );
+      expect(onRemove).toHaveBeenCalledOnce();
+      expect(onClick).not.toHaveBeenCalled();
+    });
+
     it("shows the reason as a tooltip on hover", async () => {
       const user = userEvent.setup();
       render(

@@ -2,18 +2,15 @@
 
 import { Suspense } from "react";
 import { ChatPageContent } from "@/app/chat/ChatPageContent";
-import { useCollections } from "@/contexts/CollectionsContext";
+import { useCollectionByName } from "../../useCollectionByName";
 
 function MathChatInner() {
-  const { collections } = useCollections();
-  const mathCollection = collections.find(
-    (c) => c.name?.toLowerCase().trim() === "math",
-  );
+  const { collectionId } = useCollectionByName("Math");
 
   return (
     <ChatPageContent
       withLayout={false}
-      forcedCollectionId={mathCollection?.id ?? null}
+      forcedCollectionId={collectionId}
       showConversationName={false}
       hideCollectionActions={true}
     />

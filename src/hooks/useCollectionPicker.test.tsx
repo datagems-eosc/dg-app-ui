@@ -30,11 +30,12 @@ it("loads every collection page only while enabled", async () => {
       items: Array.from({ length: 100 }, (_, index) => ({
         id: String(index),
         name: `Collection ${index}`,
+        permissions: ["EditCollection"],
       })),
       count: 101,
     })
     .mockResolvedValueOnce({
-      items: [{ id: "last", name: "Last" }],
+      items: [{ id: "last", name: "Last", permissions: ["EditCollection"] }],
       count: 101,
     });
   const { result, rerender } = renderHook(
@@ -50,7 +51,12 @@ it("loads every collection page only while enabled", async () => {
     fixture.query.mock.calls.map(([payload]) => payload.page.Offset),
   ).toEqual([0, 100]);
   expect(fixture.query).toHaveBeenCalledTimes(2);
-  expect(fixture.query.mock.calls[0][0].project.fields).toEqual(["id", "name"]);
+  expect(fixture.query.mock.calls[0][0].project.fields).toEqual([
+    "id",
+    "name",
+    "datasets.id",
+    "permissions.editCollection",
+  ]);
   expect(fixture.query.mock.calls[0][0].Order.Items).toEqual(["+name", "+id"]);
 });
 it.each([
@@ -105,9 +111,10 @@ it("uses current credentials on retry without reloading for callback identity", 
     useCollectionPicker({ enabled: true, scopeKey: "one" }),
   );
   await waitFor(() => expect(result.current.status).toBe("ready"));
-  const next = vi
-    .fn()
-    .mockResolvedValue({ items: [{ id: "new", name: "New" }], count: 1 });
+  const next = vi.fn().mockResolvedValue({
+    items: [{ id: "new", name: "New", permissions: ["EditCollection"] }],
+    count: 1,
+  });
   fixture.query = next;
   rerender();
   expect(next).not.toHaveBeenCalled();
@@ -151,4 +158,27 @@ it("does not load picker data without authentication", async () => {
   fixture.hasToken = true;
   rerender();
   await waitFor(() => expect(result.current.status).toBe("ready"));
+});
+it("limits destinations to managed collections with edit access", async () => {
+  fixture.query.mockResolvedValueOnce({
+    count: 3,
+    items: [
+      {
+        id: "a",
+        name: "Mine",
+        permissions: ["editcollection"],
+        datasets: [{ id: "one" }],
+      },
+      { id: "b", name: "Shared", permissions: ["BrowseCollection"] },
+      { id: "c", name: "Unknown" },
+    ],
+  });
+  const { result } = renderHook(() =>
+    useCollectionPicker({ enabled: true, scopeKey: "one" }),
+  );
+  await waitFor(() => expect(result.current.status).toBe("ready"));
+  expect(result.current.items.map((c) => c.id)).toEqual(["a"]);
+  expect(fixture.query.mock.calls[0][0].contextRoles).toEqual([
+    "dg_col-manage",
+  ]);
 });

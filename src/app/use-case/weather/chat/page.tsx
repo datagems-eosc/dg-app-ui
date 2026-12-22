@@ -2,16 +2,12 @@
 
 import { Suspense } from "react";
 import { ChatPageContent } from "@/app/chat/ChatPageContent";
-import { useCollections } from "@/contexts/CollectionsContext";
 import { useFeatureFlags } from "@/contexts/FeatureFlagsContext";
+import { useCollectionByName } from "../../useCollectionByName";
 
 function WeatherChatInner() {
-  const { collections } = useCollections();
+  const { collectionId } = useCollectionByName("Meteo");
   const { flags, datasetIds } = useFeatureFlags();
-
-  const weatherCollection = collections.find(
-    (c) => c.name?.toLowerCase().trim() === "meteo",
-  );
 
   const pinnedDatasetId =
     flags.pinnedDatasetWeather && datasetIds.pinnedDatasetWeather
@@ -21,9 +17,7 @@ function WeatherChatInner() {
   return (
     <ChatPageContent
       withLayout={false}
-      forcedCollectionId={
-        pinnedDatasetId ? null : (weatherCollection?.id ?? null)
-      }
+      forcedCollectionId={pinnedDatasetId ? null : collectionId}
       forcedDatasetIds={pinnedDatasetId ? [pinnedDatasetId] : undefined}
       showConversationName={false}
       hideCollectionActions={true}

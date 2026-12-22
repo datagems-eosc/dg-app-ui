@@ -509,37 +509,47 @@ export function useApi() {
     [makeRequest],
   );
 
-  const createUserCollection = useCallback(
-    async (name: string): Promise<any> => {
-      const code = name
-        .toLowerCase()
-        .replace(/\s+/g, "-")
-        .replace(/[^a-z0-9-]/g, "");
-
-      logApiRequest("createUserCollection", {
-        endpoint: "/collection/persist",
-      });
-
+  const persistCollection = useCallback(
+    async (name: string, existing?: { id: string; code: string }) => {
+      const code =
+        existing?.code ??
+        (name
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .slice(0, 50)
+          .replace(/^-|-$/g, "") ||
+          crypto.randomUUID());
+      const action = existing ? "renameCollection" : "createUserCollection";
+      logApiRequest(action, { endpoint: "/collection/persist" });
       const response = await makeRequest(
-        "/collection/persist?f=id&f=name&f=code&f=datasets.id&f=datasets.name",
+        "/collection/persist?f=id&f=name&f=code",
         {
           method: "POST",
-          body: JSON.stringify({ name, code }),
+          body: JSON.stringify({ id: existing?.id, name, code }),
           headers: {
-            "X-Request-Type": "createCollection",
+            "X-Request-Type": existing
+              ? "renameCollection"
+              : "createCollection",
           },
         },
       );
-
-      if (!response.ok) {
-        throw await failedRequest("createUserCollection", response);
-      }
-
+      if (!response.ok) throw await failedRequest(action, response);
       const result = await response.json();
-      logApiResponse("createUserCollection", { collectionId: result.id });
+      if (!result?.id || (existing && result.id !== existing.id))
+        throw new Error("Invalid saved collection");
+      logApiResponse(action, { collectionId: result.id });
       return result;
     },
     [makeRequest],
+  );
+  const createUserCollection = useCallback(
+    (name: string) => persistCollection(name),
+    [persistCollection],
+  );
+  const renameCollection = useCallback(
+    (id: string, name: string, code: string) =>
+      persistCollection(name, { id, code }),
+    [persistCollection],
   );
 
   const addDatasetToUserCollection = useCallback(
@@ -548,6 +558,7 @@ export function useApi() {
       datasetId: string,
       signal?: AbortSignal,
     ): Promise<any> => {
+      signal?.throwIfAborted();
       logApiRequest("addDatasetToCollection", {
         endpoint: `/collection/${collectionId}/dataset/${datasetId}`,
         collectionId,
@@ -558,7 +569,6 @@ export function useApi() {
         `/collection/${collectionId}/dataset/${datasetId}?f=id&f=name&f=datasets.id&f=datasets.name`,
         {
           method: "POST",
-          signal,
           headers: {
             "X-Request-Type": "addDatasetToCollection",
           },
@@ -2008,6 +2018,7 @@ export function useApi() {
     queryCollections,
     queryUserCollections,
     createUserCollection,
+    renameCollection,
     addDatasetToUserCollection,
     removeDatasetFromUserCollection,
     getDatasetById,

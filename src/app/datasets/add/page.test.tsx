@@ -26,7 +26,7 @@ vi.mock("@/components/DashboardLayout", () => ({
 
 vi.mock("@/contexts/CollectionsContext", () => ({
   useCollections: () => ({
-    apiCollections: [],
+    collections: [],
     isLoadingApiCollections: false,
     extraCollections: [],
     refreshExtraCollections: vi.fn(),

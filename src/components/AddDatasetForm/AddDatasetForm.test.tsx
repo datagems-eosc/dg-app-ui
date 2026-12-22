@@ -27,7 +27,7 @@ vi.mock("next/navigation", () => ({
 // only application boundary replaced here.
 vi.mock("@/contexts/CollectionsContext", () => ({
   useCollections: () => ({
-    apiCollections: [{ id: "collection-1", name: "Weather", code: "weather" }],
+    collections: [{ id: "collection-1", name: "Weather", code: "weather" }],
     isLoadingApiCollections: false,
     extraCollections: [],
     refreshExtraCollections: vi.fn(),
