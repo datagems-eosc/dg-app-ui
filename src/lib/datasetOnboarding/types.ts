@@ -53,7 +53,6 @@ export const PROCESS_STATUS_NAMES = {
   1: "Failed",
   2: "Succeeded",
   3: "Pending",
-  4: "Skipped",
 } as const;
 
 export type ProcessStatusCode = keyof typeof PROCESS_STATUS_NAMES;
@@ -406,7 +405,6 @@ export type StageState =
   | "running"
   | "failed"
   | "succeeded"
-  | "skipped"
   | "unknown"
   /** Configured, but no matching step arrived. Not success. */
   | "not-reported"

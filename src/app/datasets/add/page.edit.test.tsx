@@ -233,7 +233,7 @@ describe("/datasets/add metadata editor", () => {
     },
   );
 
-  it("shows four skipped steps when Gateway reports only the metadata save for a license change", async () => {
+  it("shows all five completed steps after a license-only change", async () => {
     const steps = [
       { id: "dmm", kind: 6, order: 0, taskId: "DatasetDmmMetadataUpdate" },
       { id: "cdd", kind: 7, order: 1, taskId: "DatasetCddMetadataUpdate" },
@@ -274,10 +274,10 @@ describe("/datasets/add metadata editor", () => {
               processId: "metadata",
               status: 2,
               dataset: { id: PRINCIPAL },
-              steps: steps.map(({ id, order }) => ({
+              steps: steps.map(({ id }) => ({
                 id: `run-${id}`,
                 stepId: id,
-                status: order === 0 ? 2 : 4,
+                status: 2,
               })),
             }),
     });
@@ -292,7 +292,7 @@ describe("/datasets/add metadata editor", () => {
     expect(screen.getByText("Update dataset packaging")).toBeVisible();
     expect(screen.getByText("Update recommendations")).toBeVisible();
     expect(screen.getByText("Update dataset linking")).toBeVisible();
-    expect(screen.getAllByText("Skipped", { exact: true })).toHaveLength(4);
+    expect(screen.getAllByText("Completed", { exact: true })).toHaveLength(5);
   });
 
   it.each([
