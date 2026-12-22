@@ -188,11 +188,15 @@ test("the custom collection displays members returned for its ID", async () => {
       contextRoles: ["dg_col-manage"],
       Order: { Items: ["+id"] },
       project: {
-        fields: expect.arrayContaining([
+        fields: [
+          "id",
+          "code",
+          "name",
+          "datasets.id",
           "datasetCount",
           "permissions.editCollection",
           "permissions.deleteCollection",
-        ]),
+        ],
       },
     }),
   );

@@ -6,17 +6,11 @@ export function collectionNameError(name: string) {
 }
 
 export const managedScope = { contextRoles: ["dg_col-manage"] };
-const fields = [
-  "id",
-  "code",
-  "name",
-  "datasets.id",
-  "datasets.code",
-  "datasets.name",
+const listFields = ["id", "code", "name", "datasets.id"];
+const managedListFields = [...listFields, "datasets.name"];
+export const managedDetailFields = [
+  ...listFields,
   "datasetCount",
-];
-export const managedFields = [
-  ...fields,
   "permissions.editCollection",
   "permissions.deleteCollection",
 ];
@@ -48,10 +42,10 @@ export async function listCollections(
       ...(options.kind === "picker" && options.ids ? { ids: options.ids } : {}),
       project: {
         fields: platform
-          ? fields
+          ? listFields
           : options.kind === "picker"
             ? ["id", "name", "datasets.id", "permissions.editCollection"]
-            : managedFields,
+            : managedListFields,
       },
       page: { Offset: items.length, Size: 100 },
       Order: { Items: ["+name", "+id"] },

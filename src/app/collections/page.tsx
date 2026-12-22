@@ -30,7 +30,8 @@ function CollectionList() {
   const [search, setSearch] = useState("");
   const [creating, setCreating] = useState(false);
   const term = search.trim().toLowerCase();
-  const matches = (name: string) => name?.toLowerCase().includes(term);
+  const matches = (name?: string) =>
+    name?.toLowerCase().includes(term) ?? false;
   const items = managed.filter(
     (c) => matches(c.name) || c.datasets?.some((d) => matches(d.name)),
   );
@@ -98,12 +99,15 @@ function CollectionList() {
             <div className="grid gap-3 mt-5">
               {items.map((collection) => {
                 const members = collection.datasets ?? [];
+                const named = members.flatMap(({ id, name }) =>
+                  name ? [{ id, label: name }] : [],
+                );
                 const preview = term
-                  ? [...members].sort(
+                  ? named.sort(
                       (a, b) =>
-                        Number(matches(b.name)) - Number(matches(a.name)),
+                        Number(matches(b.label)) - Number(matches(a.label)),
                     )
-                  : members;
+                  : named;
                 return (
                   <article
                     key={collection.id}
@@ -122,12 +126,9 @@ function CollectionList() {
                             {members.length}{" "}
                             {members.length === 1 ? "dataset" : "datasets"}
                           </span>
-                          {members.length > 0 && (
+                          {preview.length > 0 && (
                             <FoldedChipList
-                              keyedItems={preview.map(({ id, name }) => ({
-                                id,
-                                label: name,
-                              }))}
+                              keyedItems={preview}
                               label={`Datasets in ${collection.name}`}
                               about={`datasets in ${collection.name}`}
                               visibleItems={2}

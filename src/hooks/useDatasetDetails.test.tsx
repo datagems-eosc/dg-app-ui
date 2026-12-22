@@ -30,11 +30,21 @@ describe("useDatasetDetails", () => {
     const { result } = renderHook(() => useDatasetDetails(["a", "b"]));
 
     await waitFor(() => expect(ids(result.current)).toEqual(["a", "b"]));
-    expect(api.queryDatasets).toHaveBeenCalledTimes(1);
-    expect(requestedIds(0)).toEqual(["a", "b"]);
-    // The Gateway rejects a dataset query without an order (400).
-    expect(api.queryDatasets.mock.calls[0][0].Order).toEqual({
-      Items: ["+code"],
+    expect(api.queryDatasets).toHaveBeenCalledExactlyOnceWith({
+      ids: ["a", "b"],
+      project: {
+        fields: [
+          "id",
+          "name",
+          "description",
+          "size",
+          "datePublished",
+          "collections.id",
+          "collections.name",
+        ],
+      },
+      page: { Offset: 0, Size: 2 },
+      Order: { Items: ["+code"] },
     });
   });
 

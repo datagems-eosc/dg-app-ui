@@ -115,6 +115,23 @@ describe("useDatasetVocabularies", () => {
     expect(api.getLicenses).toHaveBeenCalledTimes(1);
   });
 
+  it.each([[], { items: [] }].map((response) => [response]))(
+    "retries an empty licence response when filters open (%j)",
+    async (response) => {
+      api.getLicenses.mockResolvedValueOnce(response);
+      const { result } = renderHook(() => useDatasetVocabularies());
+      await waitFor(() => expect(isSettled(result.current)).toBe(true));
+      expect(result.current.licenses).toEqual([]);
+
+      act(() => result.current.retryFailed());
+
+      await waitFor(() =>
+        expect(result.current.licenses.map((l) => l.value)).toEqual(LICENSES),
+      );
+      expect(api.getFieldsOfScience).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it("keeps the loaded vocabulary listed while a failed one is retried", async () => {
     api.getLicenses.mockRejectedValueOnce(new Error("down"));
     const { result } = renderHook(() => useDatasetVocabularies());
@@ -129,17 +146,16 @@ describe("useDatasetVocabularies", () => {
 
   it("asks once per failed vocabulary after a StrictMode double mount", async () => {
     api.getLicenses.mockRejectedValueOnce(new Error("down"));
-    api.getLicenses.mockRejectedValueOnce(new Error("down"));
     const { result } = renderHook(() => useDatasetVocabularies(), {
       wrapper: StrictMode,
     });
-    await waitFor(() => expect(api.getLicenses).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(isSettled(result.current)).toBe(true));
 
+    expect(api.getLicenses).toHaveBeenCalledTimes(1);
     act(() => result.current.retryFailed());
 
     await waitFor(() => expect(result.current.licenses.length).toBe(2));
-    expect(api.getLicenses).toHaveBeenCalledTimes(3);
+    expect(api.getLicenses).toHaveBeenCalledTimes(2);
   });
 
   it("asks for nothing again when every vocabulary loaded", async () => {

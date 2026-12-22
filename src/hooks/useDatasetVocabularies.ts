@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { processLicenses } from "@/config/filterOptions";
 import { useApi } from "@/hooks/useApi";
 import type { FieldOfScienceCategory } from "@/lib/fieldsOfScience";
 import { logError } from "@/lib/logger";
-import { loadFieldsOfScience } from "@/lib/vocabularyService";
+import { loadFieldsOfScience, loadLicenses } from "@/lib/vocabularyService";
 
 type LicenseOption = { value: string; label: string };
 type Vocabulary = "fieldsOfScience" | "licenses";
@@ -38,18 +37,19 @@ export function useDatasetVocabularies() {
       const request =
         vocabulary === "fieldsOfScience"
           ? loadFieldsOfScience(() => calls.current.getFieldsOfScience()).then(
-              setFieldsOfScienceCategories,
+              (categories) => {
+                setFieldsOfScienceCategories(categories);
+                return "loaded" as const;
+              },
             )
-          : calls.current
-              .getLicenses()
-              .then((data) => setLicenses(processLicenses(data)));
-      request.then(
-        () => settle("loaded"),
-        (reason: unknown) => {
-          logError(`Failed to fetch ${vocabulary}`, reason);
-          settle("failed");
-        },
-      );
+          : loadLicenses(() => calls.current.getLicenses()).then((options) => {
+              setLicenses(options);
+              return options.length ? ("loaded" as const) : ("failed" as const);
+            });
+      request.then(settle, (reason: unknown) => {
+        logError(`Failed to fetch ${vocabulary}`, reason);
+        settle("failed");
+      });
     }
   }, []);
 

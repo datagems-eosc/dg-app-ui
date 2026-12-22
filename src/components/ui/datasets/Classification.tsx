@@ -9,12 +9,11 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { processLicenses } from "@/config/filterOptions";
 import { useCollections } from "@/contexts/CollectionsContext";
 import { useApi } from "@/hooks/useApi";
 import type { FieldOfScienceCategory } from "@/lib/fieldsOfScience";
 import { logError } from "@/lib/logger";
-import { loadFieldsOfScience } from "@/lib/vocabularyService";
+import { loadFieldsOfScience, loadLicenses } from "@/lib/vocabularyService";
 import HierarchicalDropdown from "../HierarchicalDropdown";
 import { Input } from "../Input";
 import { Select } from "../Select";
@@ -142,10 +141,8 @@ export function Classification({
 
     // Fetch licenses
     setIsLoadingLicenses(true);
-    api
-      .getLicenses()
-      .then((data) => {
-        const licenseOptions = processLicenses(data);
+    loadLicenses(api.getLicenses)
+      .then((licenseOptions) => {
         setLicenses([
           ...licenseOptions,
           { value: "custom", label: "Add Custom License" },
