@@ -50,7 +50,7 @@ test("collection actions and Chat picker stay visible", async (t) => {
   const collection = {
     id: "7b3e1d2c-5a4f-4c6b-9e8d-1f2a3b4c5d6f",
     name: "Ocean research",
-    permissions: ["EditCollection"],
+    permissions: ["EditCollection", "DeleteCollection"],
     datasets: [DATASET],
     datasetCount: 1,
   };
@@ -61,8 +61,22 @@ test("collection actions and Chat picker stay visible", async (t) => {
     `${GATEWAY}/gw/api/vocabulary/{fields-of-science,license}*`,
     (route) => route.fulfill({ json: [] }),
   );
-  await page.goto(`${baseUrl}/collections/custom/${collection.id}`);
   const button = (name) => page.getByRole("button", { name, exact: true });
+  await t.test(
+    "legacy bookmarks open the managed page without sharing controls",
+    async () => {
+      await page.goto(
+        `${baseUrl}/browse?collection=${collection.id}&isCustom=true`,
+      );
+      await page.waitForURL(`${baseUrl}/collections/custom/${collection.id}`);
+      await button("Delete collection").click();
+      await button("Cancel").click();
+      await button("Delete collection").waitFor();
+      assert.equal(await button("Collection actions").count(), 0);
+      assert.equal(await button("Manage permissions").count(), 0);
+    },
+  );
+  await page.goto(`${baseUrl}/collections/custom/${collection.id}`);
   await button("Select").click({ timeout: 15000 });
   await button("Close panel").click();
   const chat = button("Chat with this collection");

@@ -36,7 +36,7 @@ export const DEFAULT_SORT = "name-asc";
 export type DatasetSearchScope =
   | { kind: "all" }
   | { kind: "collection"; id: string }
-  | { kind: "custom" | "managed"; id: string };
+  | { kind: "managed"; id: string };
 
 /** A Home handoff's hold on the first search (`useBrowseHandoff`). */
 export interface DatasetSearchHandoff {
@@ -248,15 +248,14 @@ async function loadSmart(
 }
 
 /** One of the user's collections: its dataset ids, then their details. */
-async function loadCustom(
+async function loadManagedCollection(
   api: SearchApi,
   collectionId: string,
-  managed: boolean,
 ): Promise<ListResult> {
   const data = await api.queryUserCollections({
-    ...(managed ? managedScope : {}),
+    ...managedScope,
     project: {
-      fields: managed ? managedFields : ["id", "name", "datasets.id"],
+      fields: managedFields,
     },
     page: { Offset: 0, Size: 1 },
     Order: { Items: ["+id"] },
@@ -267,16 +266,15 @@ async function loadCustom(
     (item: unknown) => asRecord(item)?.id === collectionId,
   );
   if (
-    managed &&
-    (!collection ||
-      !collection.name ||
-      (collection.datasets != null && !Array.isArray(collection.datasets)))
+    !collection ||
+    !collection.name ||
+    (collection.datasets != null && !Array.isArray(collection.datasets))
   )
     throw new ListFailure({
       text: "This collection is unavailable.",
       collectionMissing: Array.isArray(data.items) && !collection,
     });
-  const datasetIds = [...new Set(idsOf(collection?.datasets))].filter(Boolean);
+  const datasetIds = [...new Set(idsOf(collection.datasets))].filter(Boolean);
   const datasets: DatasetPlus[] = [];
   // The Gateway limits a dataset response to 100 records per request.
   const batchSize = 100;
@@ -446,8 +444,8 @@ export function useDatasetSearch({
       builtInCollectionId,
     );
     const path =
-      (scopeKind === "custom" || scopeKind === "managed") && scopeId
-        ? "custom"
+      scopeKind === "managed" && scopeId
+        ? "managed"
         : isSmartSearchEnabled && smartQuery.trim().length >= 3
           ? "smart"
           : "catalogue";
@@ -483,8 +481,8 @@ export function useDatasetSearch({
         const result =
           path === "smart"
             ? await loadSmart(api, smartQuery, builtInCollectionId)
-            : path === "custom" && scopeId
-              ? await loadCustom(api, scopeId, scopeKind === "managed")
+            : path === "managed" && scopeId
+              ? await loadManagedCollection(api, scopeId)
               : await loadCatalogue(api, payload, listSort);
         if (!isLatest()) return;
         setCollection(result.collection);

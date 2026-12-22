@@ -9,6 +9,7 @@ import type React from "react";
 import { StrictMode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+const redirect = vi.hoisted(() => vi.fn(() => null));
 const replace = vi.fn();
 const push = vi.fn();
 const router = { push, replace };
@@ -24,6 +25,7 @@ const api = {
 };
 
 vi.mock("next/navigation", () => ({
+  redirect,
   useRouter: () => router,
   usePathname: () => "/browse",
   useSearchParams: () => params,
@@ -223,6 +225,20 @@ describe("BrowseClient – Home handoff", () => {
     api.persistConversation.mockResolvedValue({ id: "conv-1" });
     api.searchCrossDataset.mockResolvedValue({ result: [] });
     api.queryDatasets.mockResolvedValue({ items: [] });
+  });
+
+  it("opens a legacy bookmark on the managed page before starting a search", () => {
+    params = new URLSearchParams({ collection: RETURNED, isCustom: "true" });
+    render(<BrowseClient />);
+    expect(redirect).toHaveBeenCalledWith(`/collections/custom/${RETURNED}`);
+    expect(api.queryUserCollections).not.toHaveBeenCalled();
+    expect(api.queryDatasets).not.toHaveBeenCalled();
+  });
+
+  it("keeps a malformed bookmark inside My collections", () => {
+    params = new URLSearchParams({ collection: "../other", isCustom: "true" });
+    render(<BrowseClient />);
+    expect(redirect).toHaveBeenCalledWith("/collections");
   });
 
   it("opens the catalogue without Smart Search on direct entry", async () => {
@@ -558,13 +574,8 @@ describe("BrowseClient – Home handoff", () => {
     expect(last.Order).toEqual({ Items: ["+name"] });
   });
 
-  it("ignores a late reply for the custom collection opened before", async () => {
+  it("ignores a late reply for the platform collection opened before", async () => {
     let answerA: (value: unknown) => void = () => {};
-    api.queryUserCollections
-      .mockResolvedValueOnce({ items: [{ id: "A", datasets: [{ id: "a1" }] }] })
-      .mockResolvedValueOnce({
-        items: [{ id: "B", datasets: [{ id: "b1" }, { id: "b2" }] }],
-      });
     api.queryDatasets
       .mockReturnValueOnce(
         new Promise((resolve) => {
@@ -572,11 +583,11 @@ describe("BrowseClient – Home handoff", () => {
         }),
       )
       .mockResolvedValueOnce({ items: [{ id: "b1" }, { id: "b2" }] });
-    params = new URLSearchParams({ collection: "A", isCustom: "true" });
+    params = new URLSearchParams({ collection: "A" });
     const { rerender } = render(<BrowseClient />);
     await waitFor(() => expect(api.queryDatasets).toHaveBeenCalledTimes(1));
 
-    params = new URLSearchParams({ collection: "B", isCustom: "true" });
+    params = new URLSearchParams({ collection: "B" });
     rerender(<BrowseClient />);
     await waitFor(() =>
       expect(screen.getByTestId("shown")).toHaveTextContent("2"),
@@ -590,14 +601,7 @@ describe("BrowseClient – Home handoff", () => {
 
   it("loads the current account's collection and ignores the previous account's pending reply", async () => {
     let answerPreviousAccount: (value: unknown) => void = () => {};
-    params = new URLSearchParams({ collection: "shared", isCustom: "true" });
-    api.queryUserCollections
-      .mockResolvedValueOnce({
-        items: [{ id: "shared", datasets: [{ id: "old" }] }],
-      })
-      .mockResolvedValueOnce({
-        items: [{ id: "shared", datasets: [{ id: "new-a" }, { id: "new-b" }] }],
-      });
+    params = new URLSearchParams({ collection: "shared" });
     api.queryDatasets
       .mockReturnValueOnce(
         new Promise((resolve) => {
@@ -621,19 +625,7 @@ describe("BrowseClient – Home handoff", () => {
   it.each(["account", "collection"])(
     "keeps the previous %s selection out of the chat action",
     async (changedScope) => {
-      params = new URLSearchParams({ collection: "shared", isCustom: "true" });
-      api.queryUserCollections
-        .mockResolvedValueOnce({
-          items: [{ id: "shared", datasets: [{ id: RETURNED }] }],
-        })
-        .mockResolvedValueOnce({
-          items: [
-            {
-              id: changedScope === "collection" ? "next" : "shared",
-              datasets: [{ id: NEXT_RETURNED }],
-            },
-          ],
-        });
+      params = new URLSearchParams({ collection: "shared" });
       api.queryDatasets
         .mockResolvedValueOnce({ items: [{ id: RETURNED }] })
         .mockResolvedValueOnce({ items: [{ id: NEXT_RETURNED }] });
@@ -647,12 +639,13 @@ describe("BrowseClient – Home handoff", () => {
       expect(screen.getByTestId("selected").textContent).toBe(RETURNED);
 
       if (changedScope === "account") api.sessionPrincipalId = "user-b";
-      else
-        params = new URLSearchParams({ collection: "next", isCustom: "true" });
+      else params = new URLSearchParams({ collection: "next" });
       rerender(<BrowseClient />);
       await waitFor(() =>
         expect(api.queryDatasets).toHaveBeenLastCalledWith(
-          expect.objectContaining({ ids: [NEXT_RETURNED] }),
+          expect.objectContaining({
+            collectionIds: [changedScope === "collection" ? "next" : "shared"],
+          }),
         ),
       );
       expect(screen.getByTestId("selected").textContent).toBe("");
@@ -681,17 +674,14 @@ describe("BrowseClient – Home handoff", () => {
     expect(screen.getByTestId("access")).toHaveTextContent("none");
   });
 
-  it("takes a custom collection's access from the dataset, not Open Access for all", async () => {
-    api.queryUserCollections.mockResolvedValue({
-      items: [{ id: "A", datasets: [{ id: "a1" }, { id: "a2" }] }],
-    });
+  it("takes a platform collection's access from the dataset, not Open Access for all", async () => {
     api.queryDatasets.mockResolvedValue({
       items: [
         { id: "a1", name: "One", permissions: ["browsedataset"] },
         { id: "a2", name: "Two" },
       ],
     });
-    params = new URLSearchParams({ collection: "A", isCustom: "true" });
+    params = new URLSearchParams({ collection: "A" });
     render(<BrowseClient />);
 
     await waitFor(() =>

@@ -59,7 +59,6 @@ describe("Browse - Access filter without publication evidence", () => {
     });
     mockUseApi.mockReturnValue({
       hasToken: true,
-      getCollectionGrants: vi.fn().mockResolvedValue([]),
       getFieldsOfScience: vi.fn().mockResolvedValue([]),
       getLicenses: vi.fn().mockResolvedValue([]),
     });

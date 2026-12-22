@@ -625,50 +625,6 @@ export function useApi() {
     [makeRequest],
   );
 
-  const getCollectionGrants = useCallback(
-    async (collectionId: string): Promise<string[]> => {
-      logApiRequest("getCollectionGrants", {
-        endpoint: `/principal/me/context-grants/collection?id=${collectionId}`,
-        collectionId,
-      });
-
-      try {
-        const response = await makeRequest(
-          `/principal/me/context-grants/collection?id=${collectionId}`,
-          {
-            method: "GET",
-          },
-        );
-
-        if (!response.ok) {
-          const errorData = await response.json().catch(() => ({}));
-          logApiError("getCollectionGrants", errorData, { collectionId });
-          return [];
-        }
-
-        const data: Record<string, unknown> | null = await response.json();
-        const value =
-          data && typeof data === "object" && !Array.isArray(data)
-            ? data[collectionId]
-            : undefined;
-        const grants =
-          Array.isArray(value) &&
-          value.every((role) => typeof role === "string")
-            ? value
-            : [];
-        logApiResponse("getCollectionGrants", {
-          collectionId,
-          grants,
-        });
-        return grants;
-      } catch (error) {
-        logApiError("getCollectionGrants", error, { collectionId });
-        return [];
-      }
-    },
-    [makeRequest],
-  );
-
   const getUserDatasetGrants = useCallback(
     async (
       userId: string,
@@ -706,50 +662,6 @@ export function useApi() {
 
       if (!response.ok) {
         throw await failedRequest("getGroupDatasetGrants", response);
-      }
-
-      return response.json();
-    },
-    [makeRequest],
-  );
-
-  const getUserCollectionGrants = useCallback(
-    async (
-      userId: string,
-      collectionIds: string[],
-    ): Promise<Record<string, string[]>> => {
-      const params = collectionIds
-        .map((id) => `id=${encodeURIComponent(id)}`)
-        .join("&");
-      const response = await makeRequest(
-        `/principal/user/${userId}/context-grants/collection?${params}`,
-        { method: "GET" },
-      );
-
-      if (!response.ok) {
-        throw await failedRequest("getUserCollectionGrants", response);
-      }
-
-      return response.json();
-    },
-    [makeRequest],
-  );
-
-  const getGroupCollectionGrants = useCallback(
-    async (
-      groupId: string,
-      collectionIds: string[],
-    ): Promise<Record<string, string[]>> => {
-      const params = collectionIds
-        .map((id) => `id=${encodeURIComponent(id)}`)
-        .join("&");
-      const response = await makeRequest(
-        `/principal/group/${groupId}/context-grants/collection?${params}`,
-        { method: "GET" },
-      );
-
-      if (!response.ok) {
-        throw await failedRequest("getGroupCollectionGrants", response);
       }
 
       return response.json();
@@ -813,78 +725,6 @@ export function useApi() {
     [makeRequest],
   );
 
-  const assignUserCollectionGrant = useCallback(
-    async (
-      userId: string,
-      collectionId: string,
-      role: string,
-    ): Promise<void> => {
-      const response = await makeRequest(
-        `/principal/context-grants/user/${userId}/collection/${collectionId}/role/${role}`,
-        { method: "POST" },
-      );
-
-      if (!response.ok) {
-        throw await failedRequest("assignUserCollectionGrant", response);
-      }
-    },
-    [makeRequest],
-  );
-
-  const unassignUserCollectionGrant = useCallback(
-    async (
-      userId: string,
-      collectionId: string,
-      role: string,
-    ): Promise<void> => {
-      const response = await makeRequest(
-        `/principal/context-grants/user/${userId}/collection/${collectionId}/role/${role}`,
-        { method: "DELETE" },
-      );
-
-      if (!response.ok) {
-        throw await failedRequest("unassignUserCollectionGrant", response);
-      }
-    },
-    [makeRequest],
-  );
-
-  const assignGroupCollectionGrant = useCallback(
-    async (
-      groupId: string,
-      collectionId: string,
-      role: string,
-    ): Promise<void> => {
-      const response = await makeRequest(
-        `/principal/context-grants/group/${groupId}/collection/${collectionId}/role/${role}`,
-        { method: "POST" },
-      );
-
-      if (!response.ok) {
-        throw await failedRequest("assignGroupCollectionGrant", response);
-      }
-    },
-    [makeRequest],
-  );
-
-  const unassignGroupCollectionGrant = useCallback(
-    async (
-      groupId: string,
-      collectionId: string,
-      role: string,
-    ): Promise<void> => {
-      const response = await makeRequest(
-        `/principal/context-grants/group/${groupId}/collection/${collectionId}/role/${role}`,
-        { method: "DELETE" },
-      );
-
-      if (!response.ok) {
-        throw await failedRequest("unassignGroupCollectionGrant", response);
-      }
-    },
-    [makeRequest],
-  );
-
   const getCurrentUserContextGrants = useCallback(async (): Promise<
     ContextGrant[]
   > => {
@@ -922,29 +762,6 @@ export function useApi() {
     logApiResponse("getPrincipalPermissions", { count: permissions.length });
     return permissions.filter((p): p is string => typeof p === "string");
   }, [makeRequest]);
-
-  const grantCollectionPermission = useCallback(
-    async (
-      userId: string,
-      collectionId: string,
-      role: string,
-    ): Promise<void> => {
-      const response = await makeRequest(
-        `/principal/context-grants/user/${userId}/collection/${collectionId}/role/${role}`,
-        {
-          method: "POST",
-          headers: {
-            "X-Request-Type": "grantPermission",
-          },
-        },
-      );
-
-      if (!response.ok) {
-        throw await failedRequest("grantCollectionPermission", response);
-      }
-    },
-    [makeRequest],
-  );
 
   const deleteCollection = useCallback(
     async (collectionId: string): Promise<any> => {
@@ -2028,23 +1845,15 @@ export function useApi() {
     getUserFavorites,
     addFavoriteDataset,
     removeFavoriteDataset,
-    getCollectionGrants,
-    grantCollectionPermission,
     deleteCollection,
     getCurrentUserContextGrants,
     getPrincipalPermissions,
     getUserDatasetGrants,
     getGroupDatasetGrants,
-    getUserCollectionGrants,
-    getGroupCollectionGrants,
     assignUserDatasetGrant,
     unassignUserDatasetGrant,
     assignGroupDatasetGrant,
     unassignGroupDatasetGrant,
-    assignUserCollectionGrant,
-    unassignUserCollectionGrant,
-    assignGroupCollectionGrant,
-    unassignGroupCollectionGrant,
     searchInDataExplore,
     searchCrossDataset,
     getConversation,

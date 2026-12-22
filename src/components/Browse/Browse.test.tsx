@@ -1,5 +1,4 @@
 import {
-  act,
   fireEvent,
   render,
   screen,
@@ -68,394 +67,9 @@ const setDefaultBrowseMocks = () => {
   });
   mockUseApi.mockReturnValue({
     hasToken: false,
-    getCollectionGrants: vi.fn().mockResolvedValue([]),
     getFieldsOfScience: vi.fn().mockResolvedValue([]),
   });
 };
-
-describe("Browse - Delete Collection Feature", () => {
-  const baseApiMock = () => ({
-    hasToken: true,
-    getCollectionGrants: vi.fn().mockResolvedValue([]),
-    getFieldsOfScience: vi.fn().mockResolvedValue([]),
-    getLicenses: vi.fn().mockResolvedValue([]),
-    deleteCollection: vi.fn().mockResolvedValue({}),
-  });
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    setDefaultBrowseMocks();
-  });
-
-  const renderCustomCollection = (
-    api: Partial<ReturnType<typeof baseApiMock>> = {},
-  ) => {
-    const apiMock = { ...baseApiMock(), ...api };
-    mockUseApi.mockReturnValue(apiMock);
-    render(
-      <Browse
-        datasets={mockDatasets}
-        title="Test Collection"
-        subtitle="Test subtitle"
-        isCustomCollection={true}
-        collectionId="123"
-        collectionName="Test Collection"
-      />,
-    );
-    return apiMock;
-  };
-
-  const collectionActionsButton = () =>
-    screen.getByRole("button", { name: "Collection actions" });
-
-  it.each(["Favorites", "Favorites Datasets"])(
-    "offers no collection actions on Favorites (%s)",
-    (name) => {
-      mockUseApi.mockReturnValue(baseApiMock());
-      render(
-        <Browse
-          datasets={mockDatasets}
-          title={name}
-          subtitle=""
-          isCustomCollection={true}
-          collectionId="fav"
-          collectionName={name}
-        />,
-      );
-
-      expect(
-        screen.queryByRole("button", { name: "Collection actions" }),
-      ).not.toBeInTheDocument();
-    },
-  );
-
-  // Waits until every grant lookup has resolved, so the panel reflects the
-  // grants, then opens it.
-  const openCollectionActions = async (
-    apiMock: ReturnType<typeof baseApiMock>,
-  ) => {
-    await waitFor(() => {
-      expect(apiMock.getCollectionGrants).toHaveBeenCalledWith("123");
-    });
-    await act(async () => {
-      await Promise.all(
-        apiMock.getCollectionGrants.mock.results.map((result) => result.value),
-      );
-    });
-    await userEvent.click(collectionActionsButton());
-  };
-
-  const withDeleteGrant = () => ({
-    getCollectionGrants: vi.fn().mockResolvedValue(["dg_col-delete"]),
-  });
-
-  it("should show Delete Collection button when user has dg_col-delete grant", async () => {
-    const apiMock = renderCustomCollection(withDeleteGrant());
-
-    await openCollectionActions(apiMock);
-
-    await waitFor(() => {
-      expect(screen.getByText("Delete Collection")).toBeInTheDocument();
-    });
-  });
-
-  it("names the collection actions button and links it to the panel it opens", async () => {
-    renderCustomCollection();
-
-    const moreButton = collectionActionsButton();
-    // Disclosure pattern: the panel is a list of buttons, not an ARIA menu.
-    expect(moreButton).not.toHaveAttribute("aria-haspopup");
-    expect(moreButton).toHaveAttribute("aria-expanded", "false");
-    expect(moreButton).not.toHaveAttribute("aria-controls");
-
-    await userEvent.click(moreButton);
-
-    expect(moreButton).toHaveAttribute("aria-expanded", "true");
-    const panelId = moreButton.getAttribute("aria-controls");
-    expect(panelId).toBeTruthy();
-    expect(document.getElementById(String(panelId))).toBeInTheDocument();
-
-    await userEvent.click(moreButton);
-
-    expect(moreButton).toHaveAttribute("aria-expanded", "false");
-    expect(moreButton).not.toHaveAttribute("aria-controls");
-  });
-
-  it("closes the collection actions panel on a click outside it", async () => {
-    renderCustomCollection();
-    const moreButton = collectionActionsButton();
-    await userEvent.click(moreButton);
-    const panelId = String(moreButton.getAttribute("aria-controls"));
-    expect(document.getElementById(panelId)).toBeInTheDocument();
-
-    await userEvent.click(document.body);
-
-    expect(moreButton).toHaveAttribute("aria-expanded", "false");
-    expect(moreButton).not.toHaveAttribute("aria-controls");
-    expect(document.getElementById(panelId)).not.toBeInTheDocument();
-  });
-
-  it("should NOT show Delete Collection button when user does not have dg_col-delete grant", async () => {
-    const apiMock = renderCustomCollection();
-
-    await openCollectionActions(apiMock);
-
-    await waitFor(() => {
-      expect(screen.queryByText("Delete Collection")).not.toBeInTheDocument();
-    });
-  });
-
-  it("offers only collection actions that do something", async () => {
-    const apiMock = renderCustomCollection();
-
-    await openCollectionActions(apiMock);
-
-    const panel = document.getElementById(
-      String(collectionActionsButton().getAttribute("aria-controls")),
-    ) as HTMLElement;
-    expect(
-      Array.from(panel.querySelectorAll("button")).map((b) => b.textContent),
-    ).toEqual(["Select All", "Rename", "Manage permissions"]);
-  });
-
-  it("offers no permissions entry for a collection without an id", async () => {
-    mockUseApi.mockReturnValue(baseApiMock());
-    render(
-      <Browse
-        datasets={mockDatasets}
-        title="Test Collection"
-        subtitle="Test subtitle"
-        isCustomCollection={true}
-        collectionName="Test Collection"
-      />,
-    );
-
-    await userEvent.click(collectionActionsButton());
-
-    expect(screen.getByText("Rename")).toBeInTheDocument();
-    expect(screen.queryByText("Manage permissions")).toBeNull();
-  });
-
-  it("asks for the grants once when the collection re-renders unchanged", async () => {
-    // Like the real hook: a new object every render, the same functions.
-    const apiMock = baseApiMock();
-    mockUseApi.mockImplementation(() => ({ ...apiMock }));
-    // A new element each time, so React renders Browse again.
-    const view = () => (
-      <Browse
-        datasets={mockDatasets}
-        title="Test Collection"
-        subtitle="Test subtitle"
-        isCustomCollection={true}
-        collectionId="123"
-        collectionName="Test Collection"
-      />
-    );
-    const { rerender } = render(view());
-    await waitFor(() => {
-      expect(apiMock.getCollectionGrants).toHaveBeenCalledTimes(1);
-    });
-
-    rerender(view());
-    rerender(view());
-    await act(async () => {});
-
-    expect(apiMock.getCollectionGrants).toHaveBeenCalledTimes(1);
-  });
-
-  it("asks for the grants once across a token refresh", async () => {
-    let apiMock = baseApiMock();
-    mockUseApi.mockImplementation(() => ({ ...apiMock }));
-    // A new element each time, so React renders Browse again.
-    const view = () => (
-      <Browse
-        datasets={mockDatasets}
-        title="Test Collection"
-        subtitle="Test subtitle"
-        isCustomCollection={true}
-        collectionId="123"
-        collectionName="Test Collection"
-      />
-    );
-    const { rerender } = render(view());
-    const first = apiMock;
-    await waitFor(() => {
-      expect(first.getCollectionGrants).toHaveBeenCalledTimes(1);
-    });
-
-    // useApi rebuilds its calls when the access token changes.
-    apiMock = baseApiMock();
-    rerender(view());
-    await act(async () => {});
-
-    expect(apiMock.getCollectionGrants).not.toHaveBeenCalled();
-  });
-
-  it("hides Delete Collection while the next collection's grants load", async () => {
-    let resolveSecond: (roles: string[]) => void = () => {};
-    const apiMock = {
-      ...baseApiMock(),
-      getCollectionGrants: vi
-        .fn()
-        .mockResolvedValueOnce(["dg_col-delete"])
-        .mockReturnValueOnce(
-          new Promise<string[]>((resolve) => {
-            resolveSecond = resolve;
-          }),
-        ),
-    };
-    mockUseApi.mockImplementation(() => ({ ...apiMock }));
-    const viewFor = (collectionId: string) => (
-      <Browse
-        datasets={mockDatasets}
-        title="Test Collection"
-        subtitle="Test subtitle"
-        isCustomCollection={true}
-        collectionId={collectionId}
-        collectionName="Test Collection"
-      />
-    );
-    const { rerender } = render(viewFor("123"));
-    await act(async () => {});
-    rerender(viewFor("456"));
-    await act(async () => {});
-
-    await userEvent.click(collectionActionsButton());
-
-    expect(screen.queryByText("Delete Collection")).not.toBeInTheDocument();
-    await act(async () => resolveSecond([]));
-  });
-
-  it("asks for the grants again when the collection changes", async () => {
-    const apiMock = baseApiMock();
-    mockUseApi.mockImplementation(() => ({ ...apiMock }));
-    const viewFor = (collectionId: string) => (
-      <Browse
-        datasets={mockDatasets}
-        title="Test Collection"
-        subtitle="Test subtitle"
-        isCustomCollection={true}
-        collectionId={collectionId}
-        collectionName="Test Collection"
-      />
-    );
-    const { rerender } = render(viewFor("123"));
-    await waitFor(() => {
-      expect(apiMock.getCollectionGrants).toHaveBeenCalledWith("123");
-    });
-
-    rerender(viewFor("456"));
-
-    await waitFor(() => {
-      expect(apiMock.getCollectionGrants).toHaveBeenLastCalledWith("456");
-    });
-    expect(apiMock.getCollectionGrants).toHaveBeenCalledTimes(2);
-  });
-
-  it("asks for the grants once when the collection's name arrives later", async () => {
-    // The page names the collection only after the collection list loads.
-    const apiMock = baseApiMock();
-    mockUseApi.mockImplementation(() => ({ ...apiMock }));
-    const viewNamed = (collectionName: string) => (
-      <Browse
-        datasets={mockDatasets}
-        title={collectionName}
-        subtitle="Test subtitle"
-        isCustomCollection={true}
-        collectionId="123"
-        collectionName={collectionName}
-      />
-    );
-    const { rerender } = render(viewNamed("Browse Datasets"));
-    await waitFor(() => {
-      expect(apiMock.getCollectionGrants).toHaveBeenCalledTimes(1);
-    });
-
-    rerender(viewNamed("Custom Datasets"));
-    await act(async () => {});
-
-    expect(apiMock.getCollectionGrants).toHaveBeenCalledTimes(1);
-  });
-
-  it("should NOT check grants when isCustomCollection is false", async () => {
-    const apiMock = { ...baseApiMock(), ...withDeleteGrant() };
-    mockUseApi.mockReturnValue(apiMock);
-
-    render(
-      <Browse
-        datasets={mockDatasets}
-        title="Math Collection"
-        subtitle="System collection"
-        isCustomCollection={false}
-      />,
-    );
-
-    await waitFor(() => {
-      expect(apiMock.getCollectionGrants).not.toHaveBeenCalled();
-    });
-  });
-
-  it("should open delete modal when Delete Collection is clicked", async () => {
-    const apiMock = renderCustomCollection(withDeleteGrant());
-
-    await openCollectionActions(apiMock);
-    await userEvent.click(await screen.findByText("Delete Collection"));
-
-    await waitFor(() => {
-      expect(
-        screen.getByText(/This operation will permanently delete/i),
-      ).toBeInTheDocument();
-    });
-  });
-
-  it("should call deleteCollection API and show success toast", async () => {
-    const mockNotifyCollectionModified = vi.fn();
-
-    mockUseCollections.mockReturnValue({
-      apiCollections: [],
-      extraCollections: [],
-      notifyCollectionModified: mockNotifyCollectionModified,
-    });
-
-    const apiMock = renderCustomCollection(withDeleteGrant());
-
-    await openCollectionActions(apiMock);
-    await userEvent.click(await screen.findByText("Delete Collection"));
-    await userEvent.click(
-      await screen.findByRole("button", { name: /^delete$/i }),
-    );
-
-    await waitFor(() => {
-      expect(apiMock.deleteCollection).toHaveBeenCalledWith("123");
-      expect(mockNotifyCollectionModified).toHaveBeenCalled();
-    });
-
-    await waitFor(() => {
-      expect(
-        screen.getByText("Collection deleted successfully!"),
-      ).toBeInTheDocument();
-    });
-  });
-
-  it("should show error toast when deletion fails", async () => {
-    const apiMock = renderCustomCollection({
-      ...withDeleteGrant(),
-      deleteCollection: vi.fn().mockRejectedValue(new Error("API Error")),
-    });
-
-    await openCollectionActions(apiMock);
-    await userEvent.click(await screen.findByText("Delete Collection"));
-    await userEvent.click(
-      await screen.findByRole("button", { name: /^delete$/i }),
-    );
-
-    await waitFor(() => {
-      expect(
-        screen.getByText(/Failed to delete collection/i),
-      ).toBeInTheDocument();
-    });
-  });
-});
 
 describe("Browse selection availability", () => {
   beforeEach(() => {
@@ -638,7 +252,6 @@ describe("Browse – search box follows Smart search", () => {
     });
     mockUseApi.mockReturnValue({
       hasToken: false,
-      getCollectionGrants: vi.fn().mockResolvedValue([]),
       getFieldsOfScience: vi.fn().mockResolvedValue([]),
     });
   });
@@ -816,7 +429,6 @@ describe("Browse – search progress and empty results", () => {
     });
     mockUseApi.mockReturnValue({
       hasToken: false,
-      getCollectionGrants: vi.fn().mockResolvedValue([]),
       getFieldsOfScience: vi.fn().mockResolvedValue([]),
     });
   });
@@ -934,7 +546,6 @@ describe("Browse – Smart search with an empty box", () => {
     });
     mockUseApi.mockReturnValue({
       hasToken: false,
-      getCollectionGrants: vi.fn().mockResolvedValue([]),
       getFieldsOfScience: vi.fn().mockResolvedValue([]),
     });
   });
@@ -1224,7 +835,6 @@ describe("Browse – filter vocabularies", () => {
     const user = userEvent.setup();
     const apiMock = {
       hasToken: true,
-      getCollectionGrants: vi.fn().mockResolvedValue([]),
       getFieldsOfScience: vi.fn().mockResolvedValue([]),
       getLicenses: vi.fn().mockResolvedValue(["MIT"]),
     };
@@ -1245,7 +855,6 @@ describe("Browse – filter vocabularies", () => {
     const user = userEvent.setup();
     const apiMock = {
       hasToken: true,
-      getCollectionGrants: vi.fn().mockResolvedValue([]),
       getFieldsOfScience: vi.fn().mockResolvedValue([]),
       getLicenses: vi
         .fn()

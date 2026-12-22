@@ -51,29 +51,6 @@ export const getAccountManagementUrl = () =>
   publicEnv("AAI_ACCOUNT_URL").trim();
 
 /**
- * Generate URLs with query parameters for browse pages
- */
-export const generateBrowseUrl = (params?: {
-  collection?: string;
-  isCustom?: boolean;
-}): string => {
-  const baseUrl = APP_ROUTES.BROWSE;
-  if (!params) return baseUrl;
-
-  const searchParams = new URLSearchParams();
-  if (params.collection) {
-    searchParams.set("collection", params.collection);
-  }
-  if (params.isCustom) {
-    searchParams.set("isCustom", "true");
-  }
-
-  return searchParams.toString()
-    ? `${baseUrl}?${searchParams.toString()}`
-    : baseUrl;
-};
-
-/**
  * Generate URLs with query parameters for chat pages
  */
 export const generateChatUrl = (params?: { collection?: string }): string => {
