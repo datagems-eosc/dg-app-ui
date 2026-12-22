@@ -442,10 +442,55 @@ describe("an answer made of typed outputs", () => {
   it.each([
     ["null", null],
     ["without outputs and errors", { status: "complete" }],
+    ["empty", { status: "complete", outputs: [], errors: [] }],
   ])("reads the entries next to an execution that is %s", (_, value) => {
-    expect(
-      arrives({ status: 0, entries: [tableEntry], execution: value })?.parts,
-    ).toMatchObject([{ type: "table" }]);
+    const result = { status: 0, entries: [tableEntry] };
+    const tableParts = [{ type: "table" }];
+
+    expect(arrives({ ...result, execution: value })?.parts).toMatchObject(
+      tableParts,
+    );
+    expect(arrivesTyped({ execution: value, result })?.parts).toMatchObject(
+      tableParts,
+    );
+    expect(reopens({ ...result, execution: value }).parts).toMatchObject(
+      tableParts,
+    );
+  });
+
+  it("prefers outputs to the entries next to them", () => {
+    const { execution: value } = execution([markdownOutput]);
+    const result = { status: 0, entries: [tableEntry] };
+    const markdownParts = [{ type: "markdown", markdown: MARKDOWN }];
+
+    expect(arrivesTyped({ execution: value, result })?.parts).toEqual(
+      markdownParts,
+    );
+    expect(reopens({ ...result, execution: value }).parts).toEqual(
+      markdownParts,
+    );
+  });
+
+  it("reads the filled execution when the response and its result hold one", () => {
+    const filled = execution([markdownOutput]);
+    const empty = execution([]);
+    const markdownParts = [{ type: "markdown", markdown: MARKDOWN }];
+
+    expect(arrivesTyped({ ...filled, result: empty })?.parts).toEqual(
+      markdownParts,
+    );
+    expect(arrivesTyped({ ...empty, result: filled })?.parts).toEqual(
+      markdownParts,
+    );
+  });
+
+  it.each([
+    ["when it arrives", arrivesTyped],
+    ["when it is reopened", reopens],
+  ])("shows the cannot-answer message for a status alone, %s", (_, open) => {
+    expect(open({ execution: { status: "failed" } })?.content).toBe(
+      ANSWER_FAILED,
+    );
   });
 
   it("logs the known types of a partly shown new answer and nothing else", () => {
@@ -485,6 +530,13 @@ describe("an answer made of typed outputs", () => {
   it.each([
     ["errors only", execution([], { errors: [{ message: "qwzx" }] })],
     ["a failed status", execution([], { status: "failed" })],
+    [
+      "a failed status next to empty entries",
+      {
+        ...execution([], { status: "failed" }),
+        result: { status: 0, entries: [] },
+      },
+    ],
   ])("logs that an answer with %s failed", (_, response) => {
     arrivesTyped(response);
 

@@ -1,5 +1,6 @@
 import type { AnswerPart, TableData } from "@/types/chat";
 import {
+  hasItems,
   partsToShow,
   type ReadAnswer,
   toMarkdownPart,
@@ -41,21 +42,20 @@ function readOutput(output: Output | null): AnswerPart | null {
   return readType ? readType(output) : { type: "unsupported" };
 }
 
-export const isIncomplete = ({ status, errors }: Execution): boolean =>
-  (status != null && status !== "complete") ||
-  (Array.isArray(errors) && errors.length > 0);
+const isIncomplete = ({ status, errors }: Execution): boolean =>
+  (status != null && status !== "complete") || hasItems(errors);
 
+const isTableWithoutColumns = (output: Output | null): boolean =>
+  output?.type === "table" && !Array.isArray(tableData(output).columns);
+
+const KNOWN_UNSUPPORTED_TYPES = ["map", "suggestedDatasets"];
 const LOGGED_TYPES = new Set<unknown>([
-  "markdown",
-  "table",
-  "map",
-  "suggestedDatasets",
+  ...READERS.keys(),
+  ...KNOWN_UNSUPPORTED_TYPES,
 ]);
 
-export const loggedTypes = ({ outputs }: Execution): string[] =>
-  (Array.isArray(outputs) ? outputs : []).map((output) =>
-    LOGGED_TYPES.has(output?.type) ? output.type : "other",
-  );
+const loggedType = (output: Output | null): string =>
+  LOGGED_TYPES.has(output?.type) ? String(output?.type) : "other";
 
 function readSourceIds(
   shownOutputs: Output[],
@@ -82,9 +82,14 @@ export function readExecution(
       read[index] !== null && read[index].type !== "unsupported",
   );
 
+  const hasFailed = isIncomplete(execution);
+
   return {
     parts: partsToShow(read),
-    hasMissingPart: read.includes(null) || isIncomplete(execution),
+    hasMissingPart:
+      hasFailed || read.includes(null) || outputs.some(isTableWithoutColumns),
     sourceIds: readSourceIds(shownOutputs, askedDatasetIds),
+    hasFailed,
+    logDetails: { types: outputs.map(loggedType) },
   };
 }

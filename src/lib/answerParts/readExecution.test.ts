@@ -112,12 +112,17 @@ describe("readExecution: table outputs", () => {
   });
 
   it.each([
-    ["an empty table", emptyTable],
-    ["no table", noTable],
-  ])("keeps the SQL of an output with %s", (_, table) => {
+    ["an empty table", emptyTable, false],
+    ["no table", noTable, true],
+    [
+      "a file reference",
+      { ...noTable, url: "https://example.org/table.csv" },
+      true,
+    ],
+  ])("keeps the SQL of an output with %s", (_, table, hasMissingPart) => {
     expect(read([tableOutput(table)])).toMatchObject({
       parts: [{ type: "table", table: emptyTable, sqlQuery: SQL }],
-      hasMissingPart: false,
+      hasMissingPart,
     });
   });
 
@@ -160,7 +165,7 @@ describe("readExecution: failed and incomplete answers", () => {
   });
 
   it("has nothing to show with errors only", () => {
-    expect(read([], { errors: [error] })).toEqual({
+    expect(read([], { errors: [error] })).toMatchObject({
       parts: [],
       hasMissingPart: true,
       sourceIds: [],

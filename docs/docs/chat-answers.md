@@ -6,7 +6,7 @@ Chat reads two response shapes into the same parts:
 
 | Response | Reader in `src/lib/answerParts/` |
 | --- | --- |
-| `execution` with a list of `outputs` or `errors` | `readExecution` |
+| `execution`, unless it has no outputs and no errors and there are `entries` next to it | `readExecution` |
 | `result.entries[]`, which the Gateway returns today and saved conversations hold | `readAnswer` |
 
 `src/lib/messageUtils.ts` chooses the reader. The rules both readers share are in `parts.ts`. The `execution` shape is a proposal that the Gateway has not confirmed. For a saved conversation, Chat expects `execution` in the message payload.
@@ -34,7 +34,7 @@ In an `execution`, the text in `type` decides how an output is shown.
 | `table`, with `columns`, `rows`, `sql` and `datasetId` in `data` | The same as a table entry. `columns` and `rows` have the form of `TableData`; without `sql` there is no SQL view |
 | Any other type, including `map` and `suggestedDatasets` | "This part of the answer can't be shown yet." |
 
-A table sent as a file reference is not downloaded and counts as failed.
+A table without a list of `columns`, such as one sent as a file reference, is not downloaded and counts as failed. When it has `sql`, the SQL view is still shown.
 
 ## Failed parts
 

@@ -4,7 +4,12 @@ export interface ReadAnswer {
   parts: AnswerPart[];
   hasMissingPart: boolean;
   sourceIds: string[];
+  hasFailed: boolean;
+  logDetails: { kinds: number[] } | { types: string[] };
 }
+
+export const hasItems = (value: unknown): value is unknown[] =>
+  Array.isArray(value) && value.length > 0;
 
 const isEmptyList = (value: unknown): boolean =>
   Array.isArray(value) && value.length === 0;
@@ -14,7 +19,7 @@ export function toTablePart(
   sql: unknown,
 ): AnswerPart | null {
   const sqlQuery = typeof sql === "string" ? sql.trim() : "";
-  if (Array.isArray(table?.columns) && table.columns.length > 0) {
+  if (hasItems(table?.columns)) {
     return {
       type: "table",
       table: table as TableData,

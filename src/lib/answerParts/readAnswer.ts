@@ -6,7 +6,7 @@ import {
   toTablePart,
 } from "./parts";
 
-export interface AnswerEntry {
+interface AnswerEntry {
   status?: unknown;
   process?: { sql?: { query?: unknown; pattern?: unknown } };
   result?: {
@@ -17,7 +17,7 @@ export interface AnswerEntry {
   };
 }
 
-export const isFailedStatus = (status: unknown): boolean =>
+const isFailedStatus = (status: unknown): boolean =>
   status === 1 ||
   (typeof status === "string" && status.toLowerCase() === "error");
 
@@ -52,6 +52,11 @@ function readSourceIds(
     .filter((id) => typeof id === "string");
 }
 
+const entryKinds = (entries: Array<AnswerEntry | null>): number[] =>
+  entries
+    .map((entry) => entry?.result?.kind)
+    .filter((kind) => typeof kind === "number");
+
 export function readAnswer(
   result: { status?: unknown; entries?: unknown },
   askedDatasetIds: string[],
@@ -73,5 +78,7 @@ export function readAnswer(
     parts: partsToShow(read),
     hasMissingPart: read.includes(null),
     sourceIds: [...new Set(sourceIds)],
+    hasFailed: isFailedStatus(result.status),
+    logDetails: { kinds: entryKinds(entries) },
   };
 }

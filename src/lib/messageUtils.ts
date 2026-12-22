@@ -1,16 +1,7 @@
 import type { ConversationMessage } from "@/app/chat/page";
-import type { ReadAnswer } from "@/lib/answerParts/parts";
-import {
-  type AnswerEntry,
-  isFailedStatus,
-  readAnswer,
-} from "@/lib/answerParts/readAnswer";
-import {
-  type Execution,
-  isIncomplete,
-  loggedTypes,
-  readExecution,
-} from "@/lib/answerParts/readExecution";
+import { hasItems, type ReadAnswer } from "@/lib/answerParts/parts";
+import { readAnswer } from "@/lib/answerParts/readAnswer";
+import { type Execution, readExecution } from "@/lib/answerParts/readExecution";
 import { ApiErrorMessage } from "@/lib/apiErrors";
 import { logWarn } from "@/lib/logger";
 import { toProposedDatasets } from "@/lib/proposedDataset";
@@ -39,19 +30,15 @@ interface AnswerPayload {
   execution?: Execution | null;
 }
 
-function typedExecution(payload: AnswerPayload): Execution | null {
-  const { execution } = payload;
-  return Array.isArray(execution?.outputs) || Array.isArray(execution?.errors)
-    ? (execution as Execution)
-    : null;
-}
+const hasContent = (execution: Execution | null | undefined): boolean =>
+  hasItems(execution?.outputs) || hasItems(execution?.errors);
 
 function readPayload(
   payload: AnswerPayload,
   askedDatasetIds: string[],
 ): ReadAnswer {
-  const execution = typedExecution(payload);
-  return execution
+  const { execution, entries } = payload;
+  return execution && (hasContent(execution) || !hasItems(entries))
     ? readExecution(execution, askedDatasetIds)
     : readAnswer(payload, askedDatasetIds);
 }
@@ -107,30 +94,20 @@ function newCoordinates(payload: AnswerPayload): Coordinates {
   };
 }
 
-const entryKinds = (entries: unknown): number[] =>
-  (Array.isArray(entries) ? entries : [])
-    .map((entry: AnswerEntry | null) => entry?.result?.kind)
-    .filter((kind) => typeof kind === "number");
-
-function logNewAnswer(payload: AnswerPayload, answer: ReadAnswer): void {
-  const { parts, hasMissingPart } = answer;
-  const execution = typedExecution(payload);
+function logNewAnswer({
+  parts,
+  hasMissingPart,
+  hasFailed,
+  logDetails,
+}: ReadAnswer): void {
   if (parts.length === 0) {
-    const hasFailed = execution
-      ? isIncomplete(execution)
-      : isFailedStatus(payload.status);
     logWarn(
       hasFailed ? "In-data answer failed" : "In-data answer had no result",
     );
     return;
   }
   if (hasMissingPart || parts.some((part) => part.type === "unsupported")) {
-    logWarn(
-      "In-data answer shown in part",
-      execution
-        ? { types: loggedTypes(execution) }
-        : { kinds: entryKinds(payload.entries) },
-    );
+    logWarn("In-data answer shown in part", logDetails);
   }
 }
 
@@ -264,13 +241,18 @@ export function parseSearchInDataExploreResponse(
   }
 
   const response = apiResponse as AnswerPayload & { result?: AnswerPayload };
-  const payload = typedExecution(response) ? response : response.result;
-  if (!payload) {
+  const { result, execution } = response;
+  if (!result && !execution) {
     return null;
   }
+  const executions = [execution, result?.execution];
+  const payload: AnswerPayload = {
+    ...(result || response),
+    execution: executions.find(hasContent) ?? executions.find(Boolean),
+  };
 
   const answer = readPayload(payload, datasetIds);
-  logNewAnswer(payload, answer);
+  logNewAnswer(answer);
   return answerMessage(
     temporaryMessageId(),
     new Date(),
