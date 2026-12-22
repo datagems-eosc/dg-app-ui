@@ -58,6 +58,7 @@ beforeEach(() => {
   fixture.principal = "alice";
   fixture.hasToken = true;
   fixture.add.mockReset();
+  fixture.push.mockClear();
   fixture.query.mockReset().mockResolvedValue({
     items: [
       {
@@ -274,7 +275,7 @@ it("reports added datasets once the add succeeds", async () => {
   );
 });
 
-it("reports nothing when the add fails", async () => {
+it("stays on the current page when closing a failed add to an existing collection", async () => {
   const onDatasetsAdded = vi.fn();
   fixture.add.mockRejectedValueOnce(new Error("offline"));
   render(<ReportingModal onDatasetsAdded={onDatasetsAdded} />);
@@ -282,7 +283,9 @@ it("reports nothing when the add fails", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Add to Collection" }));
 
   await screen.findByRole("button", { name: "Try again" });
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(onDatasetsAdded).not.toHaveBeenCalled();
+  expect(fixture.push).not.toHaveBeenCalled();
 });
 
 it("reports nothing when the modal is cancelled", async () => {
@@ -457,7 +460,7 @@ it("does not resend a committed addition after losing the response", async () =>
   expect(fixture.add).toHaveBeenCalledOnce();
 });
 
-it("keeps a created collection on partial failure and opens it after retry", async () => {
+async function createWithPartialFailure() {
   fixture.create.mockClear().mockResolvedValueOnce({ id: "created" });
   fixture.add.mockRejectedValueOnce(new Error("offline"));
   const done = vi.fn();
@@ -479,6 +482,20 @@ it("keeps a created collection on partial failure and opens it after retry", asy
   const retry = await screen.findByText("Try again");
   expect(screen.getByText("1 added")).toBeVisible();
   expect(screen.getByRole("button", { name: "Close" })).toBeEnabled();
+  expect(fixture.push).not.toHaveBeenCalled();
+  return { done, retry };
+}
+
+it("opens the new collection on Close without retrying failed additions", async () => {
+  const { done } = await createWithPartialFailure();
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(done).toHaveBeenCalledOnce();
+  expect(fixture.add).toHaveBeenCalledTimes(2);
+  expect(fixture.push).toHaveBeenCalledWith("/collections/custom/created");
+});
+
+it("keeps a created collection on partial failure and opens it after retry", async () => {
+  const { done, retry } = await createWithPartialFailure();
   fixture.query.mockResolvedValue({
     count: 1,
     items: [

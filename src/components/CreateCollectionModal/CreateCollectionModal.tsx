@@ -73,7 +73,6 @@ function CollectionDialog({
   const [selectedCollectionIds, setSelectedCollectionIds] = useState<string[]>(
     [],
   );
-  const [resultHeight, setResultHeight] = useState<number>();
   const [results, setResults] = useState<Addition[]>([]);
   const attempt = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false);
@@ -113,13 +112,20 @@ function CollectionDialog({
   ]);
   useEffect(() => {
     setResults([]);
-    setResultHeight(undefined);
     setBusy(false);
     return () => {
       attempt.current?.abort();
       attempt.current = null;
     };
   }, [selectionKey]);
+
+  const closeDialog = (collectionId?: string) => {
+    onClose();
+    if (activeTab === "create" && collectionId)
+      router.push(
+        getNavigationUrl(APP_ROUTES.COLLECTIONS.CUSTOM(collectionId)),
+      );
+  };
 
   const save = async () => {
     const create = activeTab === "create";
@@ -168,7 +174,6 @@ function CollectionDialog({
       );
       notifyCollectionModified();
       if (saved.some((r) => r.ids.length)) {
-        setResultHeight(dialogRef.current?.offsetHeight);
         setResults(saved);
         return;
       }
@@ -188,9 +193,7 @@ function CollectionDialog({
       setSelectedCollectionIds([]);
       setCollectionName("");
       setResults([]);
-      onClose();
-      if (create)
-        router.push(getNavigationUrl(APP_ROUTES.COLLECTIONS.CUSTOM(first.id)));
+      closeDialog(first.id);
     } catch (error) {
       if (controller.signal.aborted) {
         notifyCollectionModified();
@@ -221,7 +224,7 @@ function CollectionDialog({
 
   const handleClose = () => {
     if (attempt.current) return;
-    onClose();
+    closeDialog(results[0]?.id);
   };
 
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -254,7 +257,6 @@ function CollectionDialog({
       <div
         className="bg-white rounded-lg w-full max-w-[550px] shadow-2xl max-h-[90vh] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
-        style={{ height: resultHeight }}
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
@@ -277,11 +279,14 @@ function CollectionDialog({
 
         {results.length > 0 ? (
           <div
-            className="flex-1 min-h-0 px-3 sm:px-6 py-4 overflow-auto wrap-anywhere divide-y divide-slate-200"
+            className="min-h-0 px-3 sm:px-6 overflow-auto wrap-anywhere divide-y divide-slate-200"
             role="alert"
           >
             {results.map((r) => (
-              <div key={r.id} className="py-4 text-slate-850">
+              <div
+                key={r.id}
+                className="flex flex-col gap-1 py-4 text-slate-850"
+              >
                 <strong>
                   {r.name}
                   {activeTab === "create" ? " created" : ""}
