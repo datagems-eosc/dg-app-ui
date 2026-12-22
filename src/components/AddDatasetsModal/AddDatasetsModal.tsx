@@ -15,8 +15,8 @@ type DatasetListSearch = Omit<DatasetSearch, "onSmartSearchToggle"> &
 type AddDatasetsModalProps = {
   isVisible: boolean;
   onClose: () => void;
-  selectsForChat?: boolean;
   alreadyInChat?: readonly string[];
+  isAddDisabled?: boolean;
   search: DatasetListSearch;
   onRecordsSelected: (selectedDatasets: Dataset[]) => void;
 };
@@ -26,60 +26,55 @@ export default function AddDatasetsModal({
   onClose,
   search,
   onRecordsSelected,
-  selectsForChat = true,
   alreadyInChat,
+  isAddDisabled = false,
 }: AddDatasetsModalProps) {
   const { datasets } = search;
-  const [selection, setSelection] = useState<Map<string, Dataset | undefined>>(
-    () => new Map(),
-  );
+  const addsToChat = alreadyInChat !== undefined;
+  const [picks, setPicks] = useState<Dataset[]>([]);
 
   // Reset modal state when it opens
   useEffect(() => {
     if (isVisible) {
-      setSelection(new Map());
+      setPicks([]);
     }
   }, [isVisible]);
 
-  const selectedIds = [...selection.keys()];
-  const selectedRecords = [...selection.values()].filter(
-    (dataset) => dataset !== undefined,
-  );
-  const selectedCount = selectedRecords.length;
+  const selection = picks.filter(({ id }) => !alreadyInChat?.includes(id));
+  const selectedIds = selection.map(({ id }) => id);
+  const selectedCount = selection.length;
 
   const handleSelectionChange = (ids: string[]) => {
     const recordsById = new Map(
-      datasets.map((dataset) => [dataset.id, dataset]),
+      [...selection, ...datasets].map((dataset) => [dataset.id, dataset]),
     );
-    setSelection(
-      (previous) =>
-        new Map(ids.map((id) => [id, recordsById.get(id) ?? previous.get(id)])),
-    );
+    setPicks(ids.flatMap((id) => recordsById.get(id) ?? []));
   };
 
   const handleAddSelected = () => {
     logDebug("Datasets added from modal", {
       count: selectedCount,
     });
-    onRecordsSelected(selectedRecords);
+    onRecordsSelected(selection);
     onClose();
   };
 
   const handleClose = () => {
-    setSelection(new Map());
+    setPicks([]);
     onClose();
   };
 
   const containerRef = useRef<HTMLDivElement>(null);
   useModalFocus({ active: isVisible, containerRef, onEscape: handleClose });
 
-  const isListLoading = search.isLoading;
+  const { isLoading: isListLoading, isLoadingMore } = search;
+  const isListReplaced = isListLoading || isLoadingMore;
   useEffect(() => {
     const isFocusLost = document.activeElement === document.body;
-    if (isVisible && isListLoading && isFocusLost) {
+    if (isVisible && isFocusLost) {
       containerRef.current?.focus();
     }
-  }, [isVisible, isListLoading]);
+  }, [isVisible, isListReplaced]);
 
   if (!isVisible) return null;
 
@@ -91,7 +86,7 @@ export default function AddDatasetsModal({
         aria-modal="true"
         aria-label="Add datasets"
         tabIndex={-1}
-        className={`bg-white rounded-lg w-full max-w-6xl max-h-[90vh] flex flex-col shadow-2xl focus:outline-none ${alreadyInChat ? "h-[90vh]" : ""}`}
+        className={`bg-white rounded-lg w-full max-w-6xl max-h-[90vh] flex flex-col shadow-2xl focus:outline-none ${addsToChat ? "h-[90vh]" : ""}`}
       >
         {/* Modal Header */}
         <div className="flex items-center justify-between p-6 border-b border-gray-200">
@@ -99,7 +94,7 @@ export default function AddDatasetsModal({
             <h2 className="text-H2-20-semibold text-gray-900">Add Datasets</h2>
             <p className="text-descriptions-12-regular text-gray-600 mt-1">
               Select datasets to add to{" "}
-              {alreadyInChat ? "this chat" : "your collection"}
+              {addsToChat ? "this chat" : "your collection"}
             </p>
           </div>
           <button
@@ -121,10 +116,10 @@ export default function AddDatasetsModal({
             selectedDatasets={selectedIds}
             onSelectedDatasetsChange={handleSelectionChange}
             isModal={true}
-            selectsForChat={selectsForChat}
+            selectsForChat={addsToChat}
             alreadyInChat={alreadyInChat}
-            onRetry={alreadyInChat ? search.reload : undefined}
-            showAddButton={!alreadyInChat}
+            onRetry={addsToChat ? search.reload : undefined}
+            showAddButton={!addsToChat}
           />
         </div>
 
@@ -143,7 +138,7 @@ export default function AddDatasetsModal({
             </button>
             <button
               onClick={handleAddSelected}
-              disabled={selectedCount === 0 || isListLoading}
+              disabled={selectedCount === 0 || isListLoading || isAddDisabled}
               className="px-4 py-2 bg-blue-500 text-white rounded-md hover:bg-blue-600 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors"
             >
               Add Selected ({selectedCount})

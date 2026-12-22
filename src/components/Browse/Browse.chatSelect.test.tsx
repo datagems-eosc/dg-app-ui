@@ -273,7 +273,6 @@ describe("Add datasets modal – Select follows what the modal adds to", () => {
         onClose={vi.fn()}
         search={{ datasets, isLoading: false } as never}
         onRecordsSelected={onRecordsSelected}
-        selectsForChat={false}
       />,
     );
 
@@ -291,13 +290,33 @@ describe("Add datasets modal – Select follows what the modal adds to", () => {
     ]);
   });
 
-  it("keeps the search check unless the caller lifts it", () => {
+  it("closes a custom collection's dialog on Escape", async () => {
+    const onClose = vi.fn();
+    render(
+      <AddDatasetsModal
+        isVisible
+        onClose={onClose}
+        search={{ datasets, isLoading: false } as never}
+        onRecordsSelected={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByRole("dialog", { name: "Add datasets" }),
+    ).toContainElement(document.activeElement as HTMLElement);
+
+    await userEvent.keyboard("{Escape}");
+
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the search check when it adds to a chat", () => {
     render(
       <AddDatasetsModal
         isVisible
         onClose={vi.fn()}
         search={{ datasets, isLoading: false } as never}
         onRecordsSelected={vi.fn()}
+        alreadyInChat={[]}
       />,
     );
 

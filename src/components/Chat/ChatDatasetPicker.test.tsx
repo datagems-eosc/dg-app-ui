@@ -30,8 +30,9 @@ vi.mock("@/lib/logger", () => ({
   logError: vi.fn(),
   logWarn: vi.fn(),
 }));
+const flags = vi.hoisted(() => ({ enabled: [] as string[] }));
 vi.mock("@/contexts/FeatureFlagsContext", () => ({
-  useFeatureFlag: () => false,
+  useFeatureFlag: (id: string) => flags.enabled.includes(id),
 }));
 vi.mock("@/contexts/DatasetContext", () => ({
   useDataset: () => ({ toggleFavorite: vi.fn(), isFavorite: () => false }),
@@ -70,6 +71,7 @@ const renderPicker = (
   render(
     <ChatDatasetPicker
       alreadyInChat={[]}
+      isAddDisabled={false}
       onAdd={onAdd}
       onClose={onClose}
       {...props}
@@ -95,11 +97,12 @@ beforeEach(() => {
   vi.clearAllMocks();
   forgetGlobalPermissions();
   api.sessionPrincipalId = null;
+  flags.enabled = [];
   api.queryDatasets.mockResolvedValue(
     page([usable("a", "Rainfall"), usable("b", "Census"), usable("c", "Soil")]),
   );
   api.getFieldsOfScience.mockResolvedValue([]);
-  api.getLicenses.mockResolvedValue([]);
+  api.getLicenses.mockResolvedValue([{ code: "mit", name: "MIT" }]);
 });
 
 describe("ChatDatasetPicker – picking", () => {
@@ -136,6 +139,39 @@ describe("ChatDatasetPicker – picking", () => {
     expect(onAdd).toHaveBeenCalledExactlyOnceWith([
       expect.objectContaining({ id: "b" }),
     ]);
+  });
+
+  it("stops counting a pick that joins the chat while the dialog is open", async () => {
+    const onAdd = vi.fn();
+    const picker = (alreadyInChat: string[]) => (
+      <ChatDatasetPicker
+        alreadyInChat={alreadyInChat}
+        isAddDisabled={false}
+        onAdd={onAdd}
+        onClose={vi.fn()}
+      />
+    );
+    const { rerender } = render(picker([]));
+    await pick("Rainfall");
+    await pick("Census");
+
+    rerender(picker(["a"]));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Add Selected (1)" }),
+    );
+
+    expect(onAdd).toHaveBeenCalledExactlyOnceWith([
+      expect.objectContaining({ id: "b" }),
+    ]);
+  });
+
+  it("keeps the picks but can't add them while the chat is busy", async () => {
+    renderPicker({ isAddDisabled: true });
+    await pick("Rainfall");
+
+    expect(
+      screen.getByRole("button", { name: "Add Selected (1)" }),
+    ).toBeDisabled();
   });
 
   it("speaks about the chat, not a collection", async () => {
@@ -316,6 +352,18 @@ describe("ChatDatasetPicker – what it leaves out", () => {
   });
 });
 
+describe("ChatDatasetPicker – example packages", () => {
+  it("lists no example packages, also when they are turned on", async () => {
+    flags.enabled = ["datasetPackage"];
+    renderPicker();
+    await cardOf("Rainfall");
+    await search("climate");
+    await cardOf("Rainfall");
+
+    expect(screen.queryByText("Climate Analysis Bundle")).toBeNull();
+  });
+});
+
 describe("ChatDatasetPicker – states", () => {
   it("offers to clear a search that finds nothing", async () => {
     renderPicker();
@@ -339,6 +387,26 @@ describe("ChatDatasetPicker – states", () => {
     await screen.findByText(NOTHING_FOUND);
 
     expect(screen.queryByRole("button", { name: "Clear search" })).toBeNull();
+  });
+
+  it("names the filters when they leave nothing, and clears them", async () => {
+    renderPicker();
+    await cardOf("Rainfall");
+    api.queryDatasets.mockResolvedValue(page([]));
+    await userEvent.click(screen.getByRole("button", { name: "Filter" }));
+    await userEvent.click(await screen.findByText("MIT"));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Apply Filters" }),
+    );
+    await screen.findByText("No datasets you can chat with match the filters.");
+    expect(screen.queryByRole("button", { name: "Clear search" })).toBeNull();
+
+    api.queryDatasets.mockResolvedValue(page([usable("a", "Rainfall")]));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Clear filters" }),
+    );
+
+    expect(await screen.findByText("Rainfall")).toBeInTheDocument();
   });
 
   it("keeps the picks across searches", async () => {
@@ -395,6 +463,7 @@ function OpenerAndPicker({ onAdd = vi.fn() }: { onAdd?: () => void }) {
       {open && (
         <ChatDatasetPicker
           alreadyInChat={[]}
+          isAddDisabled={false}
           onAdd={onAdd}
           onClose={() => setOpen(false)}
         />
@@ -460,6 +529,51 @@ describe("ChatDatasetPicker – keyboard", () => {
     expect(screen.queryByRole("dialog", { name: "Filters" })).toBeNull();
     expect(dialog).toBeInTheDocument();
     expect(filterButton).toHaveFocus();
+  });
+
+  it("closes only the sort menu on Escape and keeps the picks", async () => {
+    await openWithKeyboard();
+    await pick("Rainfall");
+    const sortButton = screen.getByRole("button", { name: "Name (A-Z)" });
+    await userEvent.click(sortButton);
+    expect(screen.getByText("Sort by")).toBeInTheDocument();
+
+    await userEvent.keyboard("{Escape}");
+
+    expect(screen.queryByText("Sort by")).toBeNull();
+    expect(sortButton).toHaveFocus();
+    expect(
+      screen.getByRole("button", { name: "Add Selected (1)" }),
+    ).toBeEnabled();
+  });
+
+  it("closes the sort menu when focus leaves it, so Escape closes the filter", async () => {
+    await openWithKeyboard();
+    await userEvent.click(screen.getByRole("button", { name: "Name (A-Z)" }));
+    act(() => screen.getByRole("button", { name: "Filter" }).focus());
+    expect(screen.queryByText("Sort by")).toBeNull();
+
+    await userEvent.keyboard("{Enter}");
+    expect(screen.getByRole("dialog", { name: "Filters" })).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+
+    expect(screen.queryByRole("dialog", { name: "Filters" })).toBeNull();
+  });
+
+  it("keeps focus in the dialog when the last page removes Load more", async () => {
+    api.queryDatasets
+      .mockResolvedValueOnce(page([usable("a", "Rainfall")], 2))
+      .mockResolvedValueOnce(page([usable("b", "Census")], 2));
+    const dialog = await openWithKeyboard();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Load more datasets" }),
+    );
+    await cardOf("Census");
+
+    expect(
+      screen.queryByRole("button", { name: "Load more datasets" }),
+    ).toBeNull();
+    expect(dialog).toContainElement(document.activeElement as HTMLElement);
   });
 
   it("keeps focus in the dialog when the pressed control goes away", async () => {

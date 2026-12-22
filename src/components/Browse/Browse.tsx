@@ -59,6 +59,7 @@ import { getNavigationUrl } from "@/lib/utils";
 import {
   type FilterState,
   getDefaultFilters,
+  hasFilters,
   SORTING_OPTIONS,
 } from "../../config/filterOptions";
 import CreateCollectionModal from "../CreateCollectionModal";
@@ -797,6 +798,7 @@ export default function Browse({
     onSearchTermSubmit?.("");
   };
 
+  const isFiltered = hasFilters(filters);
   const isPanelVisible = showSelectedPanel || isPanelClosing;
   const datasetSearchExamples = useDatasetSearchExamples();
   const shouldShowSmartExamples =
@@ -817,6 +819,7 @@ export default function Browse({
 
   const shouldShowPackageCarousel =
     datasetPackagingEnabled &&
+    !isChatPicker &&
     showSearchAndFilters !== false &&
     (searchTerm ?? "").trim().length > 0;
 
@@ -1406,8 +1409,10 @@ export default function Browse({
                   <>
                     <h3 className="text-body-16-semibold text-slate-850">
                       {appliedSearchTerm
-                        ? `No datasets you can chat with match “${appliedSearchTerm}”.`
-                        : "No datasets you can chat with were found."}
+                        ? `No datasets you can chat with match “${appliedSearchTerm}”${isFiltered ? " and the filters" : ""}.`
+                        : isFiltered
+                          ? "No datasets you can chat with match the filters."
+                          : "No datasets you can chat with were found."}
                     </h3>
                     {appliedSearchTerm && (
                       <Button
@@ -1417,6 +1422,16 @@ export default function Browse({
                         onClick={clearSearch}
                       >
                         Clear search
+                      </Button>
+                    )}
+                    {isFiltered && (
+                      <Button
+                        variant="tertiary"
+                        size="sm"
+                        className="mx-auto"
+                        onClick={() => handleApplyFilters(getDefaultFilters())}
+                      >
+                        Clear filters
                       </Button>
                     )}
                   </>

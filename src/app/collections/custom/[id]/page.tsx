@@ -479,7 +479,6 @@ function CollectionDatasetPicker({
       onClose={onClose}
       search={search}
       onRecordsSelected={onAdd}
-      selectsForChat={false}
     />
   );
 }

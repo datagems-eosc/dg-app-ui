@@ -257,10 +257,12 @@ vi.mock("../SelectedDatasetsPanel", () => ({
 vi.mock("./ChatDatasetPicker", () => ({
   default: ({
     alreadyInChat,
+    isAddDisabled,
     onAdd,
     onClose,
   }: {
     alreadyInChat: readonly string[];
+    isAddDisabled: boolean;
     onAdd: (datasets: { id: string; title: string }[]) => void;
     onClose: () => void;
   }) => (
@@ -268,6 +270,7 @@ vi.mock("./ChatDatasetPicker", () => ({
       <p>Already in chat: {alreadyInChat.join(", ")}</p>
       <button
         type="button"
+        disabled={isAddDisabled}
         onClick={() => {
           onAdd([
             { id: "ds-m", title: "Snow" },
@@ -1894,12 +1897,21 @@ describe("Chat – clearing the selection", () => {
 
     it("passes on datasets added in the Add datasets dialog", async () => {
       const followSelection = vi.fn();
-      render(<StatefulChat followSelection={followSelection} />);
+      render(
+        <StatefulChat
+          selectedDatasets={["ds-a"]}
+          followSelection={followSelection}
+        />,
+      );
 
       await click("Add datasets");
       await click("Confirm picks");
 
-      expect(followSelection).toHaveBeenCalledExactlyOnceWith(["ds-m", "ds-n"]);
+      expect(followSelection).toHaveBeenCalledExactlyOnceWith([
+        "ds-a",
+        "ds-m",
+        "ds-n",
+      ]);
     });
   });
 
@@ -1925,6 +1937,19 @@ describe("Chat – clearing the selection", () => {
       expect(api.persistConversation).not.toHaveBeenCalled();
       expect(api.searchInDataExplore).not.toHaveBeenCalled();
       expect(api.searchCrossDataset).not.toHaveBeenCalled();
+    });
+
+    it("selects exactly the picks when nothing was selected", async () => {
+      const onSelectedDatasetsChange = vi.fn();
+      renderChat({ selectedDatasets: [], onSelectedDatasetsChange });
+
+      await click("Add datasets");
+      await click("Confirm picks");
+
+      expect(onSelectedDatasetsChange).toHaveBeenCalledExactlyOnceWith([
+        "ds-m",
+        "ds-n",
+      ]);
     });
 
     it("never adds a dataset twice", async () => {
@@ -1975,6 +2000,44 @@ describe("Chat – clearing the selection", () => {
       await click("Sources");
 
       expect(screen.queryByRole("button", { name: "Add datasets" })).toBeNull();
+    });
+
+    it("waits with the picks for a selection that starts loading behind the dialog", async () => {
+      const { rerender } = render(<StatefulChat isSelectionLoading={false} />);
+      await click("Add datasets");
+
+      rerender(<StatefulChat isSelectionLoading />);
+      expect(
+        screen.getByRole("button", { name: "Confirm picks" }),
+      ).toBeDisabled();
+
+      rerender(<StatefulChat isSelectionLoading={false} />);
+      expect(
+        screen.getByRole("button", { name: "Confirm picks" }),
+      ).toBeEnabled();
+    });
+
+    it("shows the added datasets when the panel was closed behind the dialog", async () => {
+      const desktopWidth = window.innerWidth;
+      render(<StatefulChat selectedDatasets={["ds-a"]} />);
+      await click("Add datasets");
+      try {
+        window.innerWidth = 390;
+        fireEvent(window, new Event("resize"));
+        expect(
+          screen.queryByRole("list", { name: "Selected datasets panel" }),
+        ).toBeNull();
+
+        await click("Confirm picks");
+
+        expect(
+          within(
+            screen.getByRole("list", { name: "Selected datasets panel" }),
+          ).getAllByRole("listitem"),
+        ).toHaveLength(3);
+      } finally {
+        window.innerWidth = desktopWidth;
+      }
     });
 
     it("is disabled while the selection loads and works again after", () => {
@@ -2239,6 +2302,9 @@ describe("Chat – proposal follows the selection", () => {
     ).toBeDisabled();
     expect(
       screen.getAllByRole("button", { name: "Deselect All" })[0],
+    ).toBeDisabled();
+    expect(
+      screen.getAllByRole("button", { name: "Add datasets" })[0],
     ).toBeDisabled();
 
     await act(async () => {

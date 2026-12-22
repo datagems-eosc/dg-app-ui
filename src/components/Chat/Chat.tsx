@@ -916,17 +916,7 @@ export default function Chat({
     }
   };
 
-  const handleDatasetProposalToggle = (id: string, title: string) => {
-    if (selectedDatasets.includes(id)) {
-      handleRemoveSelectedDataset(id);
-      return;
-    }
-    setSelectedDatasetNamesMap((prev) => ({ ...prev, [id]: title }));
-    changeSelection([...selectedDatasets, id]);
-  };
-
-  // Helper: Only disable input when loading or generating AI response
-  const handleAddDatasets = (added: Dataset[]) => {
+  const addToSelection = (added: Pick<Dataset, "id" | "title">[]) => {
     const addedNames = Object.fromEntries(
       added.map(({ id, title }) => [id, title]),
     );
@@ -936,6 +926,20 @@ export default function Chat({
     ]);
   };
 
+  const handleDatasetProposalToggle = (id: string, title: string) => {
+    if (selectedDatasets.includes(id)) {
+      handleRemoveSelectedDataset(id);
+      return;
+    }
+    addToSelection([{ id, title }]);
+  };
+
+  const handleAddDatasets = (added: Dataset[]) => {
+    addToSelection(added);
+    openSelectionPanel();
+  };
+
+  // Helper: Only disable input when loading or generating AI response
   const isInputDisabled =
     isLoading ||
     isGeneratingAIResponse ||
@@ -1159,6 +1163,7 @@ export default function Chat({
       {showAddDatasetsModal && (
         <ChatDatasetPicker
           alreadyInChat={selectedDatasets}
+          isAddDisabled={isInputDisabled}
           onAdd={handleAddDatasets}
           onClose={() => setShowAddDatasetsModal(false)}
         />
