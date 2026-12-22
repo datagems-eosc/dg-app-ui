@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@ui/Button";
 import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Dataset } from "@/data/dataset";
@@ -89,7 +90,7 @@ export default function AddDatasetsModal({
         className={`bg-white rounded-lg w-full max-w-6xl max-h-[90vh] flex flex-col shadow-2xl focus:outline-none ${addsToChat ? "h-[90vh]" : ""}`}
       >
         {/* Modal Header */}
-        <div className="flex items-center justify-between p-6 border-b border-gray-200">
+        <div className="flex items-center justify-between p-4 sm:px-6 border-b border-gray-200">
           <div>
             <h2 className="text-H2-20-semibold text-gray-900">Add Datasets</h2>
             <p className="text-descriptions-12-regular text-gray-600 mt-1">
@@ -107,7 +108,7 @@ export default function AddDatasetsModal({
         </div>
 
         {/* Modal Content */}
-        <div className="flex-1 overflow-y-auto p-6">
+        <div className={`flex-1 overflow-y-auto ${addsToChat ? "" : "p-6"}`}>
           <Browse
             {...search}
             title=""
@@ -124,26 +125,16 @@ export default function AddDatasetsModal({
         </div>
 
         {/* Modal Footer */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between p-6 border-t border-gray-200 gap-4">
-          <div className="text-descriptions-12-regular text-gray-600">
-            {selectedCount} dataset{selectedCount !== 1 ? "s" : ""} selected
-          </div>
-
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-            <button
-              onClick={handleClose}
-              className="px-4 py-2 text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50 transition-colors"
-            >
-              Cancel
-            </button>
-            <button
-              onClick={handleAddSelected}
-              disabled={selectedCount === 0 || isListLoading || isAddDisabled}
-              className="px-4 py-2 bg-blue-500 text-white rounded-md hover:bg-blue-600 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors"
-            >
-              Add Selected ({selectedCount})
-            </button>
-          </div>
+        <div className="flex flex-wrap justify-end p-4 sm:px-6 border-t border-gray-200 gap-3">
+          <Button variant="outline" onClick={handleClose}>
+            Cancel
+          </Button>
+          <Button
+            onClick={handleAddSelected}
+            disabled={selectedCount === 0 || isListLoading || isAddDisabled}
+          >
+            Add Selected ({selectedCount})
+          </Button>
         </div>
       </div>
     </div>

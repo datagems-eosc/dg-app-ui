@@ -832,7 +832,9 @@ export default function Browse({
           isPanelVisible || collectionPanel !== "closed" ? "sm:pr-[388px]" : ""
         }`}
       >
-        <div className="max-w-5xl mx-auto relative transition-all duration-500 ease-out py-4 sm:py-10">
+        <div
+          className={`max-w-5xl mx-auto relative transition-all duration-500 ease-out ${isChatPicker ? "py-4" : "py-4 sm:py-10"}`}
+        >
           {/* Header */}
           <div
             hidden={isChatPicker}
