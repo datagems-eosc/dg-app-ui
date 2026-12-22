@@ -5,7 +5,7 @@ import { Checkbox } from "@ui/Checkbox";
 import { Chip } from "@ui/Chip";
 import { ErrorMessage } from "@ui/ErrorMessage";
 import { Input } from "@ui/Input";
-import { CircleAlert, FileText, Loader2, X } from "lucide-react";
+import { FileText, Loader2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import type React from "react";
 import { useEffect, useRef, useState } from "react";
@@ -249,6 +249,16 @@ function CollectionDialog({
     );
   };
 
+  const title = !results.length
+    ? selectedDatasets.length
+      ? "Collections"
+      : "New collection"
+    : activeTab === "create"
+      ? "Collection created"
+      : results.some((result) => result.added)
+        ? "Not all datasets added"
+        : "Couldn’t add datasets";
+
   const modalContent = (
     <div
       className="fixed inset-0 bg-gray-900/60 z-50 flex items-center justify-center p-4"
@@ -260,14 +270,12 @@ function CollectionDialog({
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-label="Collections"
+        aria-label={title}
         tabIndex={-1}
       >
         {/* Modal Header */}
-        <div className="flex items-center justify-between px-3 sm:px-6 py-4.25 border-b border-slate-200">
-          <h2 className="text-H6-18-semibold text-slate-850">
-            {selectedDatasets.length ? "Collections" : "New collection"}
-          </h2>
+        <div className="flex items-center justify-between px-4 sm:px-6 py-4.25 border-b border-slate-200">
+          <h2 className="text-H6-18-semibold text-slate-850">{title}</h2>
           <button
             aria-label="Close collections"
             onClick={handleClose}
@@ -279,55 +287,41 @@ function CollectionDialog({
 
         {results.length > 0 ? (
           <div
-            className="min-h-0 px-3 sm:px-6 overflow-auto wrap-anywhere divide-y divide-slate-200"
+            className="min-h-0 px-4 sm:px-6 overflow-auto wrap-anywhere divide-y divide-slate-200"
             role="alert"
           >
-            {results.map((r) => (
-              <div
-                key={r.id}
-                className="flex flex-col gap-1 py-4 text-slate-850"
-              >
-                <strong>
-                  {r.name}
-                  {activeTab === "create" ? " created" : ""}
-                </strong>
-                {r.ids.length > 0 && Boolean(r.added) && (
-                  <p className="text-sm text-gray-650">{r.added} added</p>
+            {results.map(({ id, name, added = 0, ids, blocked }) => (
+              <div key={id} className="flex flex-col gap-1.5 py-4">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="min-w-0 text-body-14-medium text-slate-850">
+                    {name}
+                  </span>
+                  <Chip color="grey" size="xs" className="shrink-0">
+                    {ids.length
+                      ? `${added} of ${added + ids.length} added`
+                      : "Added"}
+                  </Chip>
+                </div>
+                {ids.length > 0 && (
+                  <p className="text-sm text-red-700">
+                    Couldn’t add:{" "}
+                    {ids
+                      .map(
+                        (datasetId) =>
+                          selectedDatasetObjects.find((d) => d.id === datasetId)
+                            ?.title ?? datasetId,
+                      )
+                      .join(", ")}
+                  </p>
                 )}
-                {r.blocked && (
-                  <p className="text-sm text-red-700">{r.blocked}</p>
-                )}
-                <p
-                  className={
-                    r.ids.length
-                      ? "flex items-start gap-1.5 text-sm text-red-700"
-                      : "text-sm text-gray-650"
-                  }
-                >
-                  {r.ids.length > 0 && (
-                    <CircleAlert
-                      aria-hidden
-                      className="mt-0.5 size-4 shrink-0"
-                    />
-                  )}
-                  {r.ids.length
-                    ? "Couldn’t add: " +
-                      r.ids
-                        .map(
-                          (id) =>
-                            selectedDatasetObjects.find((d) => d.id === id)
-                              ?.title ?? id,
-                        )
-                        .join(", ")
-                    : "Added"}
-                </p>
+                {blocked && <p className="text-sm text-gray-650">{blocked}</p>}
               </div>
             ))}
           </div>
         ) : (
           <>
             {selectedDatasets.length > 0 && (
-              <div className="px-3 sm:px-6 pt-4">
+              <div className="px-4 sm:px-6 pt-4">
                 <div className="flex bg-slate-100 rounded-[40px] p-1">
                   <button
                     disabled={busy}
@@ -355,7 +349,7 @@ function CollectionDialog({
               </div>
             )}
             {/* Modal Content */}
-            <div className="flex-1 min-h-0 px-3 sm:px-6 pt-5 pb-3 overflow-auto">
+            <div className="flex-1 min-h-0 px-4 sm:px-6 pt-5 pb-3 overflow-auto">
               {activeTab === "create" ? (
                 // Create New Tab
                 <>
@@ -502,19 +496,13 @@ function CollectionDialog({
           </>
         )}
         {/* Modal Footer */}
-        <div className="flex items-center justify-end gap-2 px-3 sm:px-6 py-3.75 border-t border-slate-200">
-          <Button
-            className="max-sm:px-2"
-            variant="outline"
-            disabled={busy}
-            onClick={handleClose}
-          >
+        <div className="flex items-center justify-end gap-2 px-4 sm:px-6 py-3.75 border-t border-slate-200">
+          <Button variant="outline" disabled={busy} onClick={handleClose}>
             {results.length ? "Close" : "Cancel"}
           </Button>
           {(!results.length ||
             results.some((r) => r.ids.length && !r.blocked)) && (
             <Button
-              className="max-sm:px-2"
               onClick={save}
               disabled={
                 busy ||

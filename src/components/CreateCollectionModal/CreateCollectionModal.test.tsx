@@ -425,6 +425,10 @@ it("skips existing members and retries only failed additions across destinations
     ["c", "one"],
     ["c", "two"],
   ]);
+  expect(
+    screen.getByRole("dialog", { name: "Not all datasets added" }),
+  ).toBeVisible();
+  expect(screen.getByText("0 of 1 added")).toBeVisible();
   expect(screen.getByRole("alert")).toHaveTextContent("Couldn’t add: two");
   expect(done).not.toHaveBeenCalled();
   fireEvent.click(retry);
@@ -480,7 +484,11 @@ async function createWithPartialFailure() {
   });
   fireEvent.click(screen.getByText("Create Collection"));
   const retry = await screen.findByText("Try again");
-  expect(screen.getByText("1 added")).toBeVisible();
+  expect(
+    screen.getByRole("dialog", { name: "Collection created" }),
+  ).toBeVisible();
+  expect(screen.getByText("Research")).toBeVisible();
+  expect(screen.getByText("1 of 2 added")).toBeVisible();
   expect(screen.getByRole("button", { name: "Close" })).toBeEnabled();
   expect(fixture.push).not.toHaveBeenCalled();
   return { done, retry };
@@ -593,7 +601,7 @@ it("counts a confirmed member before blocking retry after losing edit access", a
   });
   fireEvent.click(retry);
   await screen.findByText("You can’t edit this collection.");
-  expect(screen.getByText("1 added")).toBeVisible();
+  expect(screen.getByText("1 of 2 added")).toBeVisible();
   expect(fixture.add).toHaveBeenCalledTimes(2);
 });
 
@@ -604,6 +612,9 @@ it("explains lost edit access without repeating a denied destination", async () 
   fireEvent.click(screen.getByText("Add to Collection"));
   expect(
     await screen.findByText("You can’t edit this collection."),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("dialog", { name: "Couldn’t add datasets" }),
   ).toBeVisible();
   expect(screen.queryByText("Try again")).toBeNull();
 });
