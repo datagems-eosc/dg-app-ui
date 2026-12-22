@@ -36,6 +36,19 @@ AI-generated message component.
 - Copy to clipboard
 - Expandable sections
 
+#### DatasetChoiceRow
+
+One proposed dataset in a Chat dataset proposal, shown as a selectable row.
+
+#### Features:
+- Checkbox that ticks or unticks the dataset in the chat selection
+- Dataset name, with the dataset headline in smaller grey text under it
+- Headline cut to 2 lines with an ellipsis; when it is cut, the full headline shows in the tooltip on hover and keyboard focus
+- Name only when the dataset has no headline
+- The whole row is clickable; Space toggles the focused checkbox
+- Screen readers announce the name as the label and the headline as the description
+- Disabled while Chat is waiting for an answer
+
 #### UserMessage
 
 User-sent message component.

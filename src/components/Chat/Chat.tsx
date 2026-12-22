@@ -35,6 +35,7 @@ import {
   parseConversationMessage,
   parseSearchInDataExploreResponse,
 } from "@/lib/messageUtils";
+import { toProposedDatasets } from "@/lib/proposedDataset";
 import { getNavigationUrl } from "@/lib/utils";
 import type { Message } from "@/types/chat";
 import type { ApiCollection, Collection } from "@/types/collection";
@@ -70,6 +71,7 @@ interface CrossDatasetSearchResult {
     id: string;
     code?: string;
     name: string;
+    headline?: string;
     permissions?: string[];
   };
 }
@@ -536,9 +538,6 @@ export default function Chat({
     setShowDatasetChangeWarning(false);
 
     try {
-      let newSelectedDatasets = selectedDatasets;
-      let foundDatasetNames: string[] | null = null;
-
       // For existing conversations, use the in-data-explore API directly
       if (conversationId && selectedDatasets.length > 0) {
         const userMessage: Message = {
@@ -619,6 +618,7 @@ export default function Chat({
               "dataset.id",
               "dataset.code",
               "dataset.name",
+              "dataset.headline",
               "dataset.permissions.searchDataset",
               "sourceId",
               "chunkId",
@@ -648,39 +648,24 @@ export default function Chat({
             .map((item) => item.dataset?.id)
             .filter((id) => typeof id === "string" && !kept.has(id)),
         );
-        newSelectedDatasets = results
-          .map((item) => item.dataset?.id)
-          .filter((id: string | undefined) => typeof id === "string");
-        raiseNotice(dropNotice("proposal", leftOut.size), newSelectedDatasets);
+        const datasetProposal = toProposedDatasets(
+          results.map((item) => item.dataset),
+        );
+        const proposedIds = datasetProposal.map((dataset) => dataset.id);
+        raiseNotice(dropNotice("proposal", leftOut.size), proposedIds);
         const userMessage: Message = {
           id: Date.now().toString(),
           type: "user",
           content: text,
           timestamp: new Date(),
         };
-        if (results.length > 0) {
-          foundDatasetNames = results
-            .map((item) => item.dataset?.name)
-            .filter((name: string | undefined) => typeof name === "string");
-          // Build a map of id -> name for sidebar fallback
-          const namesMap: Record<string, string> = {};
-          results.forEach((item) => {
-            if (item.dataset?.id && item.dataset?.name) {
-              namesMap[item.dataset.id] = item.dataset.name;
-            }
-          });
-          setSelectedDatasetNamesMap(namesMap);
-          onSelectedDatasetsChange(newSelectedDatasets);
-
-          const datasetProposal: Array<{ id: string; title: string }> = results
-            .map((item) => ({
-              id: item.dataset?.id,
-              title: item.dataset?.name,
-            }))
-            .filter(
-              (entry): entry is { id: string; title: string } =>
-                typeof entry.id === "string" && typeof entry.title === "string",
-            );
+        if (datasetProposal.length > 0) {
+          setSelectedDatasetNamesMap(
+            Object.fromEntries(
+              datasetProposal.map((dataset) => [dataset.id, dataset.title]),
+            ),
+          );
+          onSelectedDatasetsChange(proposedIds);
 
           const proposalMessage: Message = {
             id: `proposal-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -688,7 +673,7 @@ export default function Chat({
             content: datasetProposalPrompt(datasetProposal.length),
             timestamp: new Date(),
             sources: datasetProposal.length,
-            relatedDatasetIds: datasetProposal.map((d) => d.id),
+            relatedDatasetIds: proposedIds,
             datasetProposal,
           };
 
@@ -748,86 +733,10 @@ export default function Chat({
           setIsGeneratingAIResponse(false);
           return;
         }
-        // Step 2: Call in-data-explore search with conversationId
-        const data = await searchInData(
-          conversationIdFromPersist,
-          text,
-          selectedDatasets,
-        );
-        let newSelectedDatasets = selectedDatasets;
-        // Redirect to chat details page with conversationId
-        if (conversationIdFromPersist) {
-          answerStored(conversationIdFromPersist, text);
-          router.push(getNavigationUrl(`/chat/${conversationIdFromPersist}`));
-          return; // Prevent further state updates after redirect
-        }
-        if (Array.isArray(data.result)) {
-          const results = data.result as CrossDatasetSearchResult[];
-          newSelectedDatasets = results
-            .map((item) => item.dataset?.id)
-            .filter((id: string | undefined) => typeof id === "string");
-          foundDatasetNames = results
-            .map((item) => item.dataset?.name)
-            .filter((name: string | undefined) => typeof name === "string");
-          // Build a map of id -> name for sidebar fallback
-          const namesMap: Record<string, string> = {};
-          results.forEach((item) => {
-            if (item.dataset?.id && item.dataset?.name) {
-              namesMap[item.dataset.id] = item.dataset.name;
-            }
-          });
-          setSelectedDatasetNamesMap(namesMap);
-          onSelectedDatasetsChange(newSelectedDatasets);
-          // Redirect to /chat/conversationId if present in response and not already in a conversation
-          if (conversationIdFromPersist && !conversationId) {
-            router.push(getNavigationUrl(`/chat/${conversationIdFromPersist}`));
-          }
-        } else {
-          setError({ text: "No datasets found for your query." });
-          setIsLoading(false);
-          setIsGeneratingAIResponse(false);
-          return;
-        }
+        await searchInData(conversationIdFromPersist, text, selectedDatasets);
+        answerStored(conversationIdFromPersist, text);
+        router.push(getNavigationUrl(`/chat/${conversationIdFromPersist}`));
       }
-
-      // Add user message
-      const userMessage: Message = {
-        id: Date.now().toString(),
-        type: "user",
-        content: text,
-        timestamp: new Date(),
-      };
-      setMessages([userMessage]);
-
-      // Show the working status while generating the AI response
-      setIsGeneratingAIResponse(true);
-
-      // If datasets were found via cross-dataset search, show a system message
-      if (foundDatasetNames && foundDatasetNames.length > 0) {
-        // Also update the names map for sidebar fallback
-        const namesMap: Record<string, string> = {};
-        newSelectedDatasets.forEach((id, idx) => {
-          if (foundDatasetNames?.[idx]) {
-            namesMap[id] = foundDatasetNames[idx];
-          }
-        });
-        setSelectedDatasetNamesMap(namesMap);
-        const datasetFoundMessage: Message = {
-          id: (Date.now() + 1).toString(),
-          type: "ai",
-          content: `Based on your query we found the following datasets: ${foundDatasetNames.join(
-            ", ",
-          )}`,
-          timestamp: new Date(),
-          sources: foundDatasetNames.length,
-        };
-        setMessages((prev) => {
-          const updated = [...prev, datasetFoundMessage];
-          return updated;
-        });
-      }
-
-      setInputValue("");
     } catch (err: unknown) {
       setError(
         shownError(err, uiMessageOr(err, ApiErrorMessage.UNEXPECTED_ERROR)),
@@ -1033,19 +942,6 @@ export default function Chat({
     }
   };
 
-  const handleDatasetProposalReselect = (proposalMessageId: string) => {
-    const proposal = messages.find(
-      (m) => m.id === proposalMessageId,
-    )?.datasetProposal;
-    if (!proposal || proposal.length === 0) return;
-    setSelectedCollection(null);
-    setSelectedDatasetNamesMap(
-      Object.fromEntries(proposal.map((d) => [d.id, d.title])),
-    );
-    changeSelection(proposal.map((d) => d.id));
-    openSelectionPanel();
-  };
-
   const handleRemoveSelectedDataset = (id: string) => {
     const newSelectedDatasets = selectedDatasets.filter(
       (datasetId) => datasetId !== id,
@@ -1146,7 +1042,6 @@ export default function Chat({
                     onSourcesClick={handleSourcesClick}
                     onRecommendationClick={handleRecommendationClick}
                     onDatasetProposalConfirm={handleDatasetProposalConfirm}
-                    onDatasetProposalReselect={handleDatasetProposalReselect}
                     onDatasetProposalToggle={handleDatasetProposalToggle}
                     selectedDatasetIds={selectedDatasets}
                     isRequestPending={isInputDisabled}

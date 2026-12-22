@@ -106,7 +106,6 @@ vi.mock("@ui/chat/ChatMessages", () => ({
     messages,
     pendingStep,
     onDatasetProposalConfirm,
-    onDatasetProposalReselect,
     onDatasetProposalToggle,
     selectedDatasetIds,
     isRequestPending,
@@ -118,13 +117,12 @@ vi.mock("@ui/chat/ChatMessages", () => ({
       sources?: number;
       recommendations?: string[];
       recommendationsLoading?: boolean;
-      datasetProposal?: { id: string; title: string }[];
+      datasetProposal?: { id: string; title: string; headline?: string }[];
       datasetProposalSubmitting?: boolean;
       datasetProposalResolved?: boolean;
     }[];
     pendingStep?: string;
     onDatasetProposalConfirm?: (id: string) => void;
-    onDatasetProposalReselect?: (id: string) => void;
     onDatasetProposalToggle?: (id: string, title: string) => void;
     selectedDatasetIds?: string[];
     isRequestPending?: boolean;
@@ -143,6 +141,13 @@ vi.mock("@ui/chat/ChatMessages", () => ({
           {m.datasetProposal?.map((d) => (
             <span key={d.id}>Proposed: {d.title}</span>
           ))}
+          {m.datasetProposal?.map((d) =>
+            d.headline === undefined ? null : (
+              <span key={`headline-${d.id}`}>
+                Headline of {d.title}: {d.headline}
+              </span>
+            ),
+          )}
           {m.datasetProposal?.map((d) => (
             <button
               key={`toggle-${d.id}`}
@@ -163,15 +168,6 @@ vi.mock("@ui/chat/ChatMessages", () => ({
               onClick={() => onDatasetProposalConfirm?.(m.id)}
             >
               Use these datasets
-            </button>
-          ) : null}
-          {m.datasetProposal ? (
-            <button
-              type="button"
-              disabled={isRequestPending}
-              onClick={() => onDatasetProposalReselect?.(m.id)}
-            >
-              Put proposal back
             </button>
           ) : null}
           {m.sources ? (
@@ -371,6 +367,69 @@ describe("Chat – first question without datasets", () => {
     ]);
   });
 
+  it("asks discovery for each dataset's headline and nothing else new", async () => {
+    renderChat();
+    await ask();
+
+    await waitFor(() => expect(api.searchCrossDataset).toHaveBeenCalled());
+    expect(api.searchCrossDataset.mock.calls[0][0].project.fields).toEqual([
+      "conversationId",
+      "content",
+      "useCase",
+      "dataset.id",
+      "dataset.code",
+      "dataset.name",
+      "dataset.headline",
+      "dataset.permissions.searchDataset",
+      "sourceId",
+      "chunkId",
+      "language",
+      "distance",
+    ]);
+  });
+
+  it("carries each proposed dataset's headline, leaving out a missing or blank one", async () => {
+    api.searchCrossDataset.mockResolvedValue({
+      result: [
+        {
+          dataset: {
+            id: "ds-1",
+            name: "Basel weather",
+            headline: "Hourly weather observations for Basel since 1990",
+            permissions: ["searchdataset"],
+          },
+        },
+        {
+          dataset: {
+            id: "ds-2",
+            name: "Rainfall",
+            headline: "   ",
+            permissions: ["searchdataset"],
+          },
+        },
+        {
+          dataset: {
+            id: "ds-3",
+            name: "Wind",
+            permissions: ["searchdataset"],
+          },
+        },
+      ],
+    });
+    renderChat();
+    await ask();
+
+    expect(
+      await screen.findByText(
+        "Headline of Basel weather: Hourly weather observations for Basel since 1990",
+      ),
+    ).toBeVisible();
+    expect(screen.getByText("Proposed: Rainfall")).toBeVisible();
+    expect(screen.getByText("Proposed: Wind")).toBeVisible();
+    expect(screen.queryByText(/^Headline of Rainfall/)).toBeNull();
+    expect(screen.queryByText(/^Headline of Wind/)).toBeNull();
+  });
+
   it("proposes and selects only the datasets the user may search", async () => {
     const onSelectedDatasetsChange = vi.fn();
     api.searchCrossDataset.mockResolvedValue({
@@ -399,6 +458,43 @@ describe("Chat – first question without datasets", () => {
     expect(screen.queryByText("Proposed: Browse only")).toBeNull();
     expect(screen.queryByText("Proposed: No grant data")).toBeNull();
     expect(onSelectedDatasetsChange).toHaveBeenLastCalledWith(["ds-1"]);
+  });
+
+  it("neither proposes nor selects a found dataset without an id or a name", async () => {
+    const onSelectedDatasetsChange = vi.fn();
+    api.searchCrossDataset.mockResolvedValue({
+      result: [
+        { dataset: { id: "ds-unnamed", permissions: ["searchdataset"] } },
+        crossDatasetResult.result[0],
+        { dataset: { name: "No id", permissions: ["searchdataset"] } },
+      ],
+    });
+    renderChat({ onSelectedDatasetsChange });
+    await ask();
+
+    expect(await screen.findByText("Proposed: Basel weather")).toBeVisible();
+    expect(screen.getAllByText(/^Proposed: /)).toHaveLength(1);
+    expect(onSelectedDatasetsChange).toHaveBeenLastCalledWith(["ds-1"]);
+  });
+
+  it("says no datasets were found when every searchable one lacks an id or a name", async () => {
+    const onSelectedDatasetsChange = vi.fn();
+    api.searchCrossDataset.mockResolvedValue({
+      result: [
+        { dataset: { id: "ds-unnamed", permissions: ["searchdataset"] } },
+        { dataset: { name: "No id", permissions: ["searchdataset"] } },
+      ],
+    });
+    renderChat({ onSelectedDatasetsChange });
+    await ask();
+
+    expect(
+      await screen.findByText("No datasets found for your query."),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Use these datasets" }),
+    ).toBeNull();
+    expect(onSelectedDatasetsChange).not.toHaveBeenCalled();
   });
 
   it("proposes datasets without own grant when the user may search globally", async () => {
@@ -1905,7 +2001,6 @@ describe("Chat – proposal follows the selection", () => {
   it.each([
     ["deselects", ["ds-1"], "Toggle Basel weather", []],
     ["selects", ["ds-1"], "Toggle Basel rain", ["ds-1", "ds-2"]],
-    ["puts back", [], "Put proposal back", ["ds-1", "ds-2"]],
   ])("passes on what a proposal %s", async (_, selected, button, expected) => {
     const followSelection = vi.fn();
     render(
@@ -1949,30 +2044,6 @@ describe("Chat – proposal follows the selection", () => {
     expect(api.searchInDataExplore.mock.calls[0][0].datasetIds).toEqual([
       "ds-9",
     ]);
-  });
-
-  it("puts the proposal's datasets back, named, and opens the panel without answering", async () => {
-    window.innerWidth = 800;
-    render(
-      <StatefulChat
-        selectedDatasets={[]}
-        conversationId="conv-1"
-        initialMessages={proposalHistory}
-      />,
-    );
-    expect(
-      screen.queryByRole("list", { name: "Selected datasets panel" }),
-    ).toBeNull();
-
-    await click("Put proposal back");
-
-    expect(screen.getByText("Selected: ds-1, ds-2")).toBeInTheDocument();
-    const panel = screen.getAllByRole("list", {
-      name: "Selected datasets panel",
-    })[0];
-    expect(panel).toHaveTextContent("ds-1 Named: Basel weather");
-    expect(panel).toHaveTextContent("ds-2 Named: Basel rain");
-    expect(api.searchInDataExplore).not.toHaveBeenCalled();
   });
 
   it("keeps the clicked proposal disabled while it answers", async () => {
@@ -2099,7 +2170,7 @@ describe("Chat – proposal follows the selection", () => {
     ).toBeGreaterThan(0);
   });
 
-  it("disables the proposal's buttons while another request is pending", async () => {
+  it("disables the proposal's button while another request is pending", async () => {
     render(
       <StatefulChat
         selectedDatasets={["ds-9"]}
@@ -2118,9 +2189,6 @@ describe("Chat – proposal follows the selection", () => {
 
     expect(
       screen.getByRole("button", { name: "Use these datasets" }),
-    ).toBeDisabled();
-    expect(
-      screen.getByRole("button", { name: "Put proposal back" }),
     ).toBeDisabled();
   });
 });

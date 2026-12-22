@@ -225,6 +225,7 @@ Standard checkbox input with label support.
 - Disabled state
 - Focus visible indicators
 - Accessible keyboard navigation
+- `labelledBy` / `describedBy`: name and describe the checkbox from text outside it, for rows such as `DatasetChoiceRow`
 
 #### Radio
 
