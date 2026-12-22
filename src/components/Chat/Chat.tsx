@@ -10,7 +10,13 @@ import { datasetProposalPrompt } from "@ui/chat/DatasetProposalBlock";
 import { InlineNotice } from "@ui/Notice";
 import { Database } from "lucide-react";
 import { useRouter } from "next/navigation";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { ConversationMessage } from "@/app/chat/page";
 import { APP_ROUTES } from "@/config/appUrls";
 import { useCollections } from "@/contexts/CollectionsContext";
@@ -85,6 +91,9 @@ function chatInputPlaceholder(selectedCount: number): string {
     : `Ask about your ${selectedCount} selected datasets...`;
 }
 
+const PANEL_SLIDE_MS = 300;
+const PANEL_MOTION = "duration-300 ease-in-out motion-reduce:transition-none";
+
 export default function Chat({
   selectedDatasets,
   selectedDatasetNames,
@@ -113,8 +122,6 @@ export default function Chat({
   const [selectedCollection, setSelectedCollection] =
     useState<Collection | null>(null);
 
-  const [isPanelAnimating, setIsPanelAnimating] = useState(false);
-  const [isPanelClosing, setIsPanelClosing] = useState(false);
   const [isTablet, setIsTablet] = useState(false);
 
   // State for sources panel
@@ -202,7 +209,7 @@ export default function Chat({
   });
 
   // Determine initial visibility of the right panel responsively (show on >= sm)
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (typeof window !== "undefined") {
       const mq = window.matchMedia("(min-width: 640px)");
       // For tablets (>=640 and <1024) do NOT open by default; only open by default on >=1024
@@ -253,16 +260,31 @@ export default function Chat({
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
-  const openSelectionPanel = useCallback(() => {
-    setIsSourcesPanel(false);
-    if (showSelectedPanel) return;
-    setShowSelectedPanel(true);
-    setIsPanelAnimating(true);
-    setTimeout(() => setIsPanelAnimating(false), 50);
-    if (isTablet) {
-      window.dispatchEvent(new CustomEvent("requestCloseSidebarForTablet"));
-    }
-  }, [showSelectedPanel, isTablet]);
+  const sourcesResetTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  const openPanel = useCallback(
+    (content: "selection" | "sources") => {
+      clearTimeout(sourcesResetTimer.current);
+      setIsSourcesPanel(content === "sources");
+      setShowSelectedPanel(true);
+      if (isTablet) {
+        window.dispatchEvent(new CustomEvent("requestCloseSidebarForTablet"));
+      }
+    },
+    [isTablet],
+  );
+  const openSelectionPanel = useCallback(
+    () => openPanel("selection"),
+    [openPanel],
+  );
+  const closePanel = useCallback(() => {
+    setShowSelectedPanel(false);
+    clearTimeout(sourcesResetTimer.current);
+    sourcesResetTimer.current = setTimeout(
+      () => setIsSourcesPanel(false),
+      PANEL_SLIDE_MS,
+    );
+  }, []);
 
   const changeSelection = useCallback(
     (ids: string[]) => {
@@ -324,7 +346,7 @@ export default function Chat({
     const handleSidebarOpenedForTablet = () => {
       if (isTablet) {
         if (showSelectedPanel) {
-          handleClosePanel();
+          closePanel();
         }
       }
     };
@@ -338,7 +360,7 @@ export default function Chat({
         handleSidebarOpenedForTablet,
       );
     };
-  }, [isTablet, showSelectedPanel, handleClosePanel]);
+  }, [isTablet, showSelectedPanel, closePanel]);
 
   const appliedInitialCollectionRef = useRef<string | null>(null);
   useEffect(() => {
@@ -732,52 +754,13 @@ export default function Chat({
     router.push(getNavigationUrl(APP_ROUTES.BROWSE));
   };
 
-  const toggleSidebar = () => {
-    // Panel animation
-    if (!showSelectedPanel) {
-      setShowSelectedPanel(true);
-      setIsSourcesPanel(false); // Reset to regular selected datasets panel
-      // Start panel off-screen, then animate in
-      setIsPanelAnimating(true);
-      setTimeout(() => setIsPanelAnimating(false), 50);
-      // On tablets, request closing the sidebar when opening the right panel
-      if (isTablet) {
-        window.dispatchEvent(new CustomEvent("requestCloseSidebarForTablet"));
-      }
-    } else {
-      // Animate panel closing
-      setIsPanelClosing(true);
-      setTimeout(() => {
-        setShowSelectedPanel(false);
-        setIsPanelClosing(false);
-        setIsSourcesPanel(false);
-      }, 500); // Match the CSS transition duration
-    }
-  };
-
-  function handleClosePanel() {
-    setIsPanelClosing(true);
-    setTimeout(() => {
-      setShowSelectedPanel(false);
-      setIsPanelClosing(false);
-      setIsSourcesPanel(false);
-    }, 500); // Match the CSS transition duration
-  }
-
   // Handler for sources button click
   const handleSourcesClick = (messageId: string) => {
     // Find the message and extract related datasets
     const message = messages.find((m) => m.id === messageId);
     if (message?.sources && message.relatedDatasetIds) {
       setMessageRelatedDatasets(message.relatedDatasetIds);
-      setIsSourcesPanel(true);
-      setShowSelectedPanel(true);
-      // Start panel off-screen, then animate in
-      setIsPanelAnimating(true);
-      setTimeout(() => setIsPanelAnimating(false), 50);
-      if (isTablet) {
-        window.dispatchEvent(new CustomEvent("requestCloseSidebarForTablet"));
-      }
+      openPanel("sources");
     }
   };
 
@@ -957,8 +940,7 @@ export default function Chat({
     <div className="relative">
       {/* Main Chat Area */}
       <div
-        className={`flex-1 flex flex-col relative ${!isMessagesLoading ? "transition-all duration-500 ease-out" : ""} ${showSelectedPanel ? "sm:pr-[380px] max-w-[1120px] 2xl:max-w-[1400px] mx-auto" : ""}`}
-        style={isMessagesLoading ? { transition: "none" } : undefined}
+        className={`flex-1 flex flex-col relative ${isMessagesLoading ? "" : `transition-[padding] ${PANEL_MOTION}`} ${showSelectedPanel ? "sm:pr-[380px]" : ""}`}
       >
         {/* Header */}
         <div className="bg-white flex-shrink-0 py-6 z-10">
@@ -977,20 +959,7 @@ export default function Chat({
               )}
             </div>
           )}
-          <div className="flex items-center justify-end mx-auto p-4 sm:p-8 h-10">
-            {/* Sidebar toggle button */}
-            {!showSelectedPanel && (
-              <Button
-                variant="outline"
-                size="md"
-                onClick={toggleSidebar}
-                className="flex items-center gap-2 transition-all duration-200"
-              >
-                <Database className="w-4 h-4 text-icon" />
-                {selectedDatasets.length} Selected
-              </Button>
-            )}
-          </div>
+          <div className="h-10" />
         </div>
 
         {/* Messages Area - Scrollable with padding for fixed input */}
@@ -1020,7 +989,6 @@ export default function Chat({
                     onDatasetProposalToggle={handleDatasetProposalToggle}
                     selectedDatasetIds={selectedDatasets}
                     isRequestPending={isInputDisabled}
-                    showSelectedPanel={showSelectedPanel}
                   />
                 </PowerSearchProvider>
               </div>
@@ -1035,7 +1003,7 @@ export default function Chat({
         !isMessagesLoading &&
         !isGeneratingAIResponse && (
           <div
-            className={`fixed inset-0 flex flex-col items-center justify-center z-10 pointer-events-none transition-all duration-500 ease-out ${showSelectedPanel ? "sm:pr-[404px]" : "pr-4 sm:pr-6"}`}
+            className={`fixed inset-0 flex flex-col items-center justify-center z-10 pointer-events-none transition-[padding,left] ${PANEL_MOTION} ${showSelectedPanel ? "sm:pr-[404px]" : "pr-4 sm:pr-6"}`}
             style={{
               left: "var(--sidebar-offset)",
               top: "100px",
@@ -1056,7 +1024,7 @@ export default function Chat({
         !isMessagesLoading &&
         !isGeneratingAIResponse && (
           <div
-            className={`fixed left-[var(--sidebar-offset)] right-0 px-4 sm:px-6 transition-all duration-500 ease-out ${showSelectedPanel ? "sm:pr-[404px]" : "pr-4 sm:pr-6"}`}
+            className={`fixed left-[var(--sidebar-offset)] right-0 px-4 sm:px-6 transition-[padding,left] ${PANEL_MOTION} ${showSelectedPanel ? "sm:pr-[404px]" : "pr-4 sm:pr-6"}`}
             style={{ top: "50%", transform: "translateY(50px)" }}
           >
             <div className="w-full max-w-md sm:max-w-4xl mx-auto">
@@ -1088,7 +1056,7 @@ export default function Chat({
         isMessagesLoading ||
         isGeneratingAIResponse) && (
         <div
-          className={`fixed bottom-0 left-[var(--sidebar-offset)] right-0 px-4 sm:px-6 py-4 bg-white z-20 transition-all duration-500 ease-out ${showSelectedPanel ? "sm:pr-[404px]" : "pr-4 sm:pr-6"}`}
+          className={`fixed bottom-0 left-[var(--sidebar-offset)] right-0 px-4 sm:px-6 py-4 bg-white z-20 transition-[padding,left] ${PANEL_MOTION} ${showSelectedPanel ? "sm:pr-[404px]" : "pr-4 sm:pr-6"}`}
         >
           <div className="w-full max-w-md sm:max-w-4xl mx-auto">
             <ChatInput
@@ -1114,51 +1082,54 @@ export default function Chat({
       )}
 
       {/* Selected Datasets Panel - Under header, fixed on right side */}
-      {(showSelectedPanel || isPanelClosing) && (
-        <div className="fixed right-0 bottom-0 top-18 z-40 w-full sm:w-[380px]">
-          <div
-            className={`h-full transition-transform duration-500 ease-out ${
-              isPanelAnimating
-                ? "translate-x-full"
-                : isPanelClosing
-                  ? "translate-x-full"
-                  : "translate-x-0"
-            }`}
-          >
-            <SelectedDatasetsPanel
-              selectedDatasetIds={
-                isSourcesPanel ? messageRelatedDatasets : selectedDatasets
-              }
-              datasets={datasets}
-              onRemoveDataset={handleRemoveSelectedDataset}
-              onDeselectAll={selectionReadOnly ? undefined : handleDeselectAll}
-              onClose={handleClosePanel}
-              selectedDatasetNamesMap={{
-                ...selectedDatasetNames,
-                ...selectedDatasetNamesMap,
-              }}
-              hideRemoveDataset={selectionReadOnly}
-              isRemoveDisabled={isInputDisabled}
-              onAddDatasets={
-                selectionReadOnly
-                  ? undefined
-                  : () => setShowAddDatasetsModal(true)
-              }
-              isAddDisabled={isInputDisabled}
-              notice={
-                notice && !isSourcesPanel ? (
-                  <InlineNotice tone="caution" title={notice} />
-                ) : undefined
-              }
-              customHeaderTitle={
-                isSourcesPanel
-                  ? `Sources (${messageRelatedDatasets.length})`
-                  : undefined
-              }
-            />
-          </div>
-        </div>
-      )}
+      <div
+        inert={showSelectedPanel}
+        className="fixed top-23 right-4 sm:right-8 z-10"
+      >
+        <Button
+          variant="outline"
+          size="md"
+          onClick={openSelectionPanel}
+          className="flex items-center gap-2"
+        >
+          <Database className="w-4 h-4 text-icon" />
+          {selectedDatasets.length} Selected
+        </Button>
+      </div>
+      <div
+        inert={!showSelectedPanel}
+        className={`fixed right-0 bottom-0 top-18 z-40 w-full sm:w-[380px] transition-[translate,visibility] ${PANEL_MOTION} ${showSelectedPanel ? "translate-x-0" : "translate-x-full invisible"}`}
+      >
+        <SelectedDatasetsPanel
+          selectedDatasetIds={
+            isSourcesPanel ? messageRelatedDatasets : selectedDatasets
+          }
+          datasets={datasets}
+          onRemoveDataset={handleRemoveSelectedDataset}
+          onDeselectAll={selectionReadOnly ? undefined : handleDeselectAll}
+          onClose={closePanel}
+          selectedDatasetNamesMap={{
+            ...selectedDatasetNames,
+            ...selectedDatasetNamesMap,
+          }}
+          hideRemoveDataset={selectionReadOnly}
+          isRemoveDisabled={isInputDisabled}
+          onAddDatasets={
+            selectionReadOnly ? undefined : () => setShowAddDatasetsModal(true)
+          }
+          isAddDisabled={isInputDisabled}
+          notice={
+            notice && !isSourcesPanel ? (
+              <InlineNotice tone="caution" title={notice} />
+            ) : undefined
+          }
+          customHeaderTitle={
+            isSourcesPanel
+              ? `Sources (${messageRelatedDatasets.length})`
+              : undefined
+          }
+        />
+      </div>
 
       {showAddDatasetsModal && (
         <ChatDatasetPicker

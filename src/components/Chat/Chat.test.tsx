@@ -201,6 +201,7 @@ vi.mock("../SelectedDatasetsPanel", () => ({
     isRemoveDisabled,
     onAddDatasets,
     isAddDisabled,
+    onClose,
   }: {
     selectedDatasetIds: string[];
     datasets: { id: string; name?: string; title?: string }[];
@@ -212,8 +213,12 @@ vi.mock("../SelectedDatasetsPanel", () => ({
     isRemoveDisabled?: boolean;
     onAddDatasets?: () => void;
     isAddDisabled?: boolean;
+    onClose?: () => void;
   }) => (
     <>
+      <button type="button" onClick={onClose}>
+        Close panel
+      </button>
       {onAddDatasets ? (
         <button type="button" disabled={isAddDisabled} onClick={onAddDatasets}>
           Add datasets
@@ -1768,8 +1773,10 @@ describe("Chat – handed-over selection", () => {
       renderChat({ selectedDatasets: ["ds-a"] });
 
       expect(
-        screen.queryByRole("list", { name: "Selected datasets panel" }),
-      ).not.toBeInTheDocument();
+        screen
+          .getByRole("list", { name: "Selected datasets panel" })
+          .closest("[inert]"),
+      ).not.toBeNull();
     });
   });
 
@@ -1915,6 +1922,40 @@ describe("Chat – clearing the selection", () => {
     });
   });
 
+  describe("opening and closing the Selected Datasets panel", () => {
+    const isUsable = (element: HTMLElement) =>
+      element.closest("[inert]") === null;
+    const chip = () => screen.getByText("1 Selected");
+    const panel = () =>
+      screen.getByRole("list", { name: "Selected datasets panel" });
+    const afterEveryAnimation = () =>
+      act(() => new Promise((resolve) => setTimeout(resolve, 700)));
+
+    it("offers either the panel or the chip that opens it", async () => {
+      render(<StatefulChat selectedDatasets={["ds-a"]} />);
+      expect(isUsable(panel())).toBe(true);
+      expect(isUsable(chip())).toBe(false);
+
+      await click("Close panel");
+      expect(isUsable(panel())).toBe(false);
+      expect(isUsable(chip())).toBe(true);
+
+      await click("1 Selected");
+      expect(isUsable(panel())).toBe(true);
+      expect(isUsable(chip())).toBe(false);
+    });
+
+    it("stays open when reopened while it is still closing", async () => {
+      render(<StatefulChat selectedDatasets={["ds-a"]} />);
+
+      await click("Close panel");
+      await click("1 Selected");
+      await afterEveryAnimation();
+
+      expect(isUsable(panel())).toBe(true);
+    });
+  });
+
   describe("adding datasets", () => {
     it("adds the picks by name after the current selection and asks nothing", async () => {
       render(<StatefulChat selectedDatasets={["ds-a"]} />);
@@ -2024,17 +2065,15 @@ describe("Chat – clearing the selection", () => {
       try {
         window.innerWidth = 390;
         fireEvent(window, new Event("resize"));
-        expect(
-          screen.queryByRole("list", { name: "Selected datasets panel" }),
-        ).toBeNull();
+        const panel = screen.getByRole("list", {
+          name: "Selected datasets panel",
+        });
+        expect(panel.closest("[inert]")).not.toBeNull();
 
         await click("Confirm picks");
 
-        expect(
-          within(
-            screen.getByRole("list", { name: "Selected datasets panel" }),
-          ).getAllByRole("listitem"),
-        ).toHaveLength(3);
+        expect(panel.closest("[inert]")).toBeNull();
+        expect(within(panel).getAllByRole("listitem")).toHaveLength(3);
       } finally {
         window.innerWidth = desktopWidth;
       }

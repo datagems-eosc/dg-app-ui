@@ -24,7 +24,6 @@ interface ChatMessagesProps {
   onDatasetProposalToggle?: (id: string, title: string) => void;
   selectedDatasetIds?: string[];
   isRequestPending?: boolean;
-  showSelectedPanel?: boolean;
 }
 
 export default function ChatMessages({
@@ -38,7 +37,6 @@ export default function ChatMessages({
   onDatasetProposalToggle,
   selectedDatasetIds,
   isRequestPending,
-  showSelectedPanel,
 }: ChatMessagesProps) {
   const isPending = pendingStep !== undefined;
 
@@ -83,41 +81,39 @@ export default function ChatMessages({
     .find((msg) => (msg.datasetProposal?.length ?? 0) > 0)?.id;
 
   return (
-    <div
-      className={`px-4 py-4 lg:p-6 3xl:px-0 3xl:py-6 ${
-        !showSelectedPanel && "px-0 lg:px-0 py-0 lg:py-0"
-      } space-y-7.5 max-w-4xl mx-auto`}
-    >
-      {sortedMessages.map((message) => (
-        <MessageItem
-          key={message.id}
-          message={message}
-          onSourcesClick={onSourcesClick}
-          onRecommendationClick={onRecommendationClick}
-          onDatasetProposalConfirm={onDatasetProposalConfirm}
-          onDatasetProposalToggle={onDatasetProposalToggle}
-          selectedDatasetIds={selectedDatasetIds}
-          isRequestPending={isRequestPending}
-          isLatestProposal={message.id === latestProposalId}
-          isLastAIMessage={
-            message.type === "ai" && message.id === lastAIMessageId
-          }
-        />
-      ))}
-
-      {isPending && (
-        <div className="max-w-4xl mx-auto px-4 lg:px-0 py-4">
-          <WorkingStatus
-            key={pendingStep}
-            messages={CHAT_WORKING_MESSAGES[pendingStep]}
-            repeat={CHAT_WORKING_REPEAT[pendingStep]}
-            elapsed
+    <div className="px-4 py-4 sm:px-6 lg:py-6">
+      <div className="space-y-7.5 max-w-4xl mx-auto">
+        {sortedMessages.map((message) => (
+          <MessageItem
+            key={message.id}
+            message={message}
+            onSourcesClick={onSourcesClick}
+            onRecommendationClick={onRecommendationClick}
+            onDatasetProposalConfirm={onDatasetProposalConfirm}
+            onDatasetProposalToggle={onDatasetProposalToggle}
+            selectedDatasetIds={selectedDatasetIds}
+            isRequestPending={isRequestPending}
+            isLatestProposal={message.id === latestProposalId}
+            isLastAIMessage={
+              message.type === "ai" && message.id === lastAIMessageId
+            }
           />
-        </div>
-      )}
+        ))}
 
-      {/* Dummy div for scroll-to-bottom */}
-      <div ref={messagesEndRef} />
+        {isPending && (
+          <div className="max-w-4xl mx-auto px-4 lg:px-0 py-4">
+            <WorkingStatus
+              key={pendingStep}
+              messages={CHAT_WORKING_MESSAGES[pendingStep]}
+              repeat={CHAT_WORKING_REPEAT[pendingStep]}
+              elapsed
+            />
+          </div>
+        )}
+
+        {/* Dummy div for scroll-to-bottom */}
+        <div ref={messagesEndRef} />
+      </div>
     </div>
   );
 }
