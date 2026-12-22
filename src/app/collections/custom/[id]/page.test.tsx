@@ -17,6 +17,7 @@ const state = vi.hoisted(() => ({
   queryUserCollections: vi.fn(),
   queryDatasets: vi.fn(),
   push: vi.fn(),
+  notify: vi.fn(),
   rename: vi.fn(),
   deleteCollection: vi.fn(),
   addDataset: vi.fn(),
@@ -45,7 +46,7 @@ vi.mock("@/contexts/CollectionsContext", () => ({
     collections: [],
     extraCollections: [{ id: state.collectionId, name: "My collection" }],
 
-    notifyCollectionModified: vi.fn(),
+    notifyCollectionModified: state.notify,
   }),
 }));
 vi.mock("@/components/DashboardLayout", () => ({
@@ -139,6 +140,8 @@ vi.mock("@/components/Browse", () => ({
 }));
 
 beforeEach(() => {
+  state.notify.mockClear();
+  state.push.mockClear();
   state.collectionId = "current-collection";
   state.principal = "current-user";
   state.authAvailability = "available";
@@ -304,41 +307,48 @@ test("saves selected datasets from two different catalogue searches", async () =
   );
 });
 
-test("stops a batch save when the session changes", async () => {
-  let finishAdd: (value: unknown) => void = () => {};
-  state.addDataset.mockReturnValueOnce(
-    new Promise((resolve) => {
-      finishAdd = resolve;
-    }),
-  );
-  state.queryDatasets
-    .mockResolvedValueOnce({
-      items: [{ id: "new-member", name: "Current member" }],
-    })
-    .mockResolvedValueOnce({
-      items: [
-        { id: "first", name: "First candidate" },
-        { id: "second", name: "Second candidate" },
-      ],
-    });
-  const { rerender } = render(<CustomCollectionPage />);
+test.each(["navigation", "account change"])(
+  "stops a batch save on %s and invalidates the original list",
+  async (reason) => {
+    let finishAdd: (value: unknown) => void = () => {};
+    state.addDataset.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishAdd = resolve;
+      }),
+    );
+    state.queryDatasets
+      .mockResolvedValueOnce({
+        items: [{ id: "new-member", name: "Current member" }],
+      })
+      .mockResolvedValueOnce({
+        items: [
+          { id: "first", name: "First candidate" },
+          { id: "second", name: "Second candidate" },
+        ],
+      });
+    const { rerender, unmount } = render(<CustomCollectionPage />);
 
-  await screen.findByText("Current member");
-  fireEvent.click(screen.getByRole("button", { name: "Add datasets" }));
-  fireEvent.click(
-    await screen.findByRole("button", { name: "First candidate" }),
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Second candidate" }));
-  fireEvent.click(screen.getByRole("button", { name: "Add Selected (2)" }));
-  expect(state.addDataset).toHaveBeenCalledTimes(1);
+    await screen.findByText("Current member");
+    fireEvent.click(screen.getByRole("button", { name: "Add datasets" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "First candidate" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Second candidate" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add Selected (2)" }));
+    expect(state.addDataset).toHaveBeenCalledTimes(1);
 
-  state.principal = "new-user";
-  rerender(<CustomCollectionPage />);
-  await act(async () => finishAdd({}));
+    if (reason === "navigation") unmount();
+    else {
+      state.principal = "new-user";
+      rerender(<CustomCollectionPage />);
+    }
+    await act(async () => finishAdd({}));
 
-  expect(state.addDataset).toHaveBeenCalledTimes(1);
-  expect(state.addDataset.mock.calls[0][2]?.aborted).toBe(true);
-});
+    expect(state.notify).toHaveBeenCalledOnce();
+    expect(state.addDataset).toHaveBeenCalledTimes(1);
+    expect(state.addDataset.mock.calls[0][2]?.aborted).toBe(true);
+  },
+);
 
 test("a failed collection read displays an error instead of sample data", async () => {
   state.queryDatasets.mockRejectedValue(new Error("Forbidden"));
@@ -411,6 +421,62 @@ test("an editor can remove a member directly, and a failed removal restores it",
 vi.mock("@/contexts/ErrorContext", () => ({
   useError: () => ({ showSuccess: vi.fn(), showError: vi.fn() }),
 }));
+test.each(["rename", "delete", "remove"])(
+  "refreshes the shared list when %s completes after leaving the page",
+  async (operation) => {
+    const { unmount } = render(<CustomCollectionPage />);
+    await screen.findByText("Newly onboarded dataset");
+    if (operation === "rename") {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Rename collection" }),
+      );
+      fireEvent.change(screen.getByRole("textbox"), {
+        target: { value: "Rivers" },
+      });
+      fireEvent.click(screen.getByText("Save"));
+    } else if (operation === "delete") {
+      fireEvent.click(screen.getByText("Delete collection"));
+      fireEvent.click(screen.getByText("Delete"));
+    } else {
+      fireEvent.click(screen.getByText("Remove Newly onboarded dataset"));
+    }
+    unmount();
+    await waitFor(() => expect(state.notify).toHaveBeenCalledOnce());
+    expect(state.push).not.toHaveBeenCalled();
+  },
+);
+
+test.each([403, 404])(
+  "rechecks collection access after removal returns %i",
+  async (status) => {
+    state.removeDataset.mockRejectedValueOnce(
+      gatewayErrorFromResponse(status, "{}"),
+    );
+    render(<CustomCollectionPage />);
+    const remove = await screen.findByText("Remove Newly onboarded dataset");
+    state.queryUserCollections.mockResolvedValue({
+      items:
+        status === 404
+          ? []
+          : [
+              {
+                id: state.collectionId,
+                name: "Mine",
+                permissions: [],
+                datasets: [{ id: "new-member" }],
+              },
+            ],
+    });
+    fireEvent.click(remove);
+    if (status === 404) await screen.findByRole("alert");
+    else
+      expect(await screen.findByText("Newly onboarded dataset")).toBeVisible();
+    expect(state.notify).toHaveBeenCalledOnce();
+    await waitFor(() => expect(screen.queryByText("Add datasets")).toBeNull());
+    expect(screen.queryByText("Remove Newly onboarded dataset")).toBeNull();
+  },
+);
+
 test("refreshes permissions after a rename is denied", async () => {
   state.rename.mockRejectedValueOnce(gatewayErrorFromResponse(403, "{}"));
   render(<CustomCollectionPage />);
@@ -589,7 +655,7 @@ test("keeps a failed selection through a failed refresh, then skips a confirmed 
   expect(state.addDataset).toHaveBeenCalledOnce();
   expect(screen.getByText("Remove Atlas")).toBeVisible();
 });
-test("keeps only unsuccessful removals selected and restores them in place", async () => {
+function loadTwoMembers() {
   const items = [
     { id: "one", name: "Atlas" },
     { id: "two", name: "Corpus" },
@@ -605,6 +671,20 @@ test("keeps only unsuccessful removals selected and restores them in place", asy
     ],
   });
   state.queryDatasets.mockResolvedValue({ items });
+}
+
+test("keeps the next remove button in place without submitting twice", async () => {
+  loadTwoMembers();
+  render(<CustomCollectionPage />);
+  fireEvent.click(await screen.findByText("Remove Atlas"));
+  expect(screen.queryByText("Atlas")).toBeNull();
+  fireEvent.click(screen.getByText("Remove Corpus"));
+  expect(state.removeDataset).toHaveBeenCalledOnce();
+  await screen.findByText("Remove selected (0)");
+});
+
+test("keeps only unsuccessful removals selected and restores them in place", async () => {
+  loadTwoMembers();
   state.removeDataset.mockRejectedValueOnce(new Error("offline"));
   render(<CustomCollectionPage />);
   fireEvent.click(await screen.findByText("Select Atlas"));

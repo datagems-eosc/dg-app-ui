@@ -53,7 +53,31 @@ afterEach(() => {
 });
 
 describe("useApi Gateway error messages", () => {
-  it("returns the original unauthorized result for a cancellable collection add", async () => {
+  it("lets a submitted addition finish when the rest of the batch is cancelled", async () => {
+    let complete = () => {};
+    vi.stubGlobal(
+      "fetch",
+      (_url: string, init: RequestInit) =>
+        new Promise<Response>((resolve, reject) => {
+          init.signal?.addEventListener("abort", () =>
+            reject(new DOMException("cancelled", "AbortError")),
+          );
+          complete = () => resolve(Response.json({ id: "collection" }));
+        }),
+    );
+    const controller = new AbortController();
+    const { result } = renderHook(() => useApi());
+    const pending = result.current.addDatasetToUserCollection(
+      "collection",
+      "dataset",
+      controller.signal,
+    );
+    controller.abort();
+    complete();
+    await expect(pending).resolves.toEqual({ id: "collection" });
+  });
+
+  it("returns the original unauthorized result for a collection add without replay", async () => {
     const fetch = vi.fn(async () => new Response(null, { status: 401 }));
     vi.stubGlobal("fetch", fetch);
     const { result } = renderHook(() => useApi());

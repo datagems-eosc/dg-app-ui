@@ -202,7 +202,13 @@ function _getApiField(obj: unknown, key: string): string {
   return "";
 }
 
-export default function Browse({
+export default function Browse(props: BrowseProps) {
+  const api = useApi();
+  return <BrowseContent key={api.sessionPrincipalId} {...props} api={api} />;
+}
+
+function BrowseContent({
+  api,
   datasets,
   title,
   subtitle,
@@ -246,8 +252,7 @@ export default function Browse({
   onPackageDeselect,
   onDeselectAll,
   collectionListShownOnly = false,
-}: BrowseProps) {
-  const api = useApi();
+}: BrowseProps & { api: ReturnType<typeof useApi> }) {
   const { permissions: globalPermissions } = useGlobalPermissions();
   const canSelect = (dataset: { permissions?: unknown }) =>
     !selectsForChat || canChatWithDataset(dataset, globalPermissions);
@@ -798,8 +803,10 @@ export default function Browse({
             <div className="px-4 sm:px-6 mb-4">{collectionHeader.heading}</div>
           )}
           {!pickingMembers && (
-            <div className="flex flex-wrap gap-3 items-start sm:items-center justify-between mb-4 px-4 sm:px-6">
-              <div className="flex-1">
+            <div
+              className={`flex flex-wrap items-start sm:items-center justify-between mb-4 px-4 sm:px-6 ${collectionHeader ? "gap-2" : "gap-3"}`}
+            >
+              <div className={collectionHeader ? "flex-auto" : "flex-1"}>
                 {collectionHeader ? (
                   <div className="flex gap-2 flex-wrap items-center">
                     {collectionHeader.actions}
@@ -869,7 +876,9 @@ export default function Browse({
                 (!collectionHeader ||
                   (!collectionHeader.editing &&
                     currentSelectedDatasets.length > 0)) && (
-                  <div className="flex flex-wrap items-center gap-3">
+                  <div
+                    className={`flex flex-wrap items-center ${collectionHeader ? "ml-auto gap-2 max-sm:w-full" : "gap-3"}`}
+                  >
                     {/* Actions dropdown button - only show on custom collection pages, not on Favorites */}
                     {isCustomCollection && !isFavorites && (
                       <div className="relative" data-title-actions-dropdown>
@@ -968,7 +977,7 @@ export default function Browse({
                         if (showSelectedPanel) handleClosePanel();
                         else handleOpenPanel();
                       }}
-                      className="flex items-center gap-2 transition-all duration-200"
+                      className={`flex items-center gap-2 transition-all duration-200 ${collectionHeader ? "max-sm:flex-1" : ""}`}
                     >
                       <Database className="w-4 h-4 text-icon" />
                       {currentSelectedDatasets.length} Selected

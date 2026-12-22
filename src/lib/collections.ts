@@ -21,14 +21,16 @@ export const managedFields = [
   "permissions.deleteCollection",
 ];
 
+type CollectionQuery = (
+  payload: Record<string, unknown>,
+) => Promise<{ items: ApiCollection[]; count: number }>;
+
 export async function listCollections(
-  query: (
-    payload: Record<string, unknown>,
-  ) => Promise<{ items: ApiCollection[]; count: number }>,
+  query: CollectionQuery,
   options:
     | { kind: "managed" }
     | { kind: "platform"; excludedIds: string[] }
-    | { kind: "picker" },
+    | { kind: "picker"; ids?: string[] },
   current: () => boolean,
 ) {
   const platform = options.kind === "platform";
@@ -43,6 +45,7 @@ export async function listCollections(
   while (current()) {
     const data = await query({
       ...scope,
+      ...(options.kind === "picker" && options.ids ? { ids: options.ids } : {}),
       project: {
         fields: platform
           ? fields
@@ -102,35 +105,84 @@ export type Addition = {
   name: string;
   ids: string[];
   added?: number;
-  denied?: boolean;
+  blocked?: string;
 };
+
+function blockedReason(collection: ApiCollection | undefined) {
+  if (!collection) return "This collection is unavailable.";
+  if (!allowsCollection(collection, "EditCollection"))
+    return "You can’t edit this collection.";
+}
+
+export async function pendingAdditions(
+  results: Addition[],
+  query: CollectionQuery,
+  signal: AbortSignal,
+) {
+  const ids = results
+    .filter((r) => r.ids.length && !r.blocked)
+    .map((r) => r.id);
+  const collections = await listCollections(
+    query,
+    { kind: "picker", ids },
+    () => !signal.aborted,
+  );
+  signal.throwIfAborted();
+  const byId = new Map(collections.map((c) => [c.id, c]));
+  return results.map((r) => {
+    if (!r.ids.length || r.blocked) return r;
+    const collection = byId.get(r.id);
+    if (!collection) return { ...r, blocked: blockedReason(collection) };
+    const missing = missingIds(collection, r.ids);
+    return {
+      ...r,
+      ids: missing,
+      blocked: missing.length ? blockedReason(collection) : undefined,
+      added: (r.added ?? 0) + r.ids.length - missing.length,
+    };
+  });
+}
 
 export async function saveAdditions(
   targets: Addition[],
   add: (collectionId: string, id: string) => Promise<unknown>,
   signal: AbortSignal,
+  query: CollectionQuery,
 ) {
   const results: Addition[] = [];
   for (const target of targets) {
     const failed: string[] = [];
-    let denied = target.denied;
+    let blocked = target.blocked;
+    let paused = false;
     for (const id of target.ids) {
       signal.throwIfAborted();
-      if (denied) {
+      if (blocked || paused) {
         failed.push(id);
         continue;
       }
       try {
         await add(target.id, id);
       } catch (error) {
-        denied = error instanceof GatewayError && error.details.status === 403;
+        const status =
+          error instanceof GatewayError ? error.details.status : null;
+        if (status === 403) blocked = "You can’t edit this collection.";
+        if (status === 404 && !signal.aborted) {
+          const current = await listCollections(
+            query,
+            { kind: "picker", ids: [target.id] },
+            () => !signal.aborted,
+          ).catch(() => null);
+          if (current)
+            blocked = blockedReason(current.find((c) => c.id === target.id));
+          else paused = true;
+        }
         failed.push(id);
       }
     }
     results.push({
       ...target,
       ids: failed,
-      denied,
+      blocked,
       added: (target.added ?? 0) + target.ids.length - failed.length,
     });
   }

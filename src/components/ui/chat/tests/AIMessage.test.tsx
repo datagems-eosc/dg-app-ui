@@ -227,7 +227,7 @@ describe("AIMessage", () => {
     );
 
     expect(
-      screen.getByRole("button", { name: "Rainfall" }),
+      screen.getByRole("checkbox", { name: "Rainfall" }),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: /sources?$/i }),
@@ -247,21 +247,12 @@ describe("AIMessage", () => {
       flags.datasetRecommendation = true;
     });
 
-    it("offers to put the proposal back when nothing is selected", async () => {
-      const onReselect = vi.fn();
-      render(
-        <AIMessage
-          message={proposal}
-          selectedDatasetIds={[]}
-          onDatasetProposalReselect={onReselect}
-        />,
-      );
+    it("disables the proposal button when nothing is selected", () => {
+      render(<AIMessage message={proposal} selectedDatasetIds={[]} />);
 
-      await userEvent.click(
-        screen.getByRole("button", { name: "Select these datasets" }),
-      );
-
-      expect(onReselect).toHaveBeenCalledOnce();
+      expect(
+        screen.getByRole("button", { name: "Answer from selected datasets" }),
+      ).toBeDisabled();
     });
 
     it("offers to answer from the selection otherwise", () => {
@@ -274,18 +265,16 @@ describe("AIMessage", () => {
       ).toBeEnabled();
     });
 
-    it("greys a proposed dataset the user removed from the selection", () => {
+    it("unticks a proposed dataset the user removed from the selection", () => {
       render(<AIMessage message={proposal} selectedDatasetIds={["d1"]} />);
 
+      expect(screen.getByRole("checkbox", { name: "Rainfall" })).toBeChecked();
       expect(
-        screen.getByRole("button", { name: "Rainfall", pressed: true }),
-      ).toBeInTheDocument();
-      expect(
-        screen.getByRole("button", { name: "Stations", pressed: false }),
-      ).toBeInTheDocument();
+        screen.getByRole("checkbox", { name: "Stations" }),
+      ).not.toBeChecked();
     });
 
-    it("toggles a dataset from its chip", async () => {
+    it("toggles a dataset from its row", async () => {
       const onToggle = vi.fn();
       render(
         <AIMessage
@@ -295,12 +284,34 @@ describe("AIMessage", () => {
         />,
       );
 
-      await userEvent.click(screen.getByRole("button", { name: "Stations" }));
+      await userEvent.click(screen.getByText("Stations"));
 
       expect(onToggle).toHaveBeenCalledWith("d2", "Stations");
     });
 
-    it("shows no button on an earlier proposal, only the chips", () => {
+    it("shows a proposed dataset's headline under its name", () => {
+      render(
+        <AIMessage
+          message={{
+            ...proposal,
+            datasetProposal: [
+              {
+                id: "d1",
+                title: "Rainfall",
+                headline: "Daily rainfall totals",
+              },
+            ],
+          }}
+          selectedDatasetIds={["d1"]}
+        />,
+      );
+
+      expect(
+        screen.getByRole("checkbox", { name: "Rainfall" }),
+      ).toHaveAccessibleDescription("Daily rainfall totals");
+    });
+
+    it("shows no button on an earlier proposal, only the rows", () => {
       render(
         <AIMessage
           message={proposal}
@@ -309,13 +320,11 @@ describe("AIMessage", () => {
         />,
       );
 
-      expect(
-        screen.queryByRole("button", { name: /^(Answer|Select)/ }),
-      ).toBeNull();
-      expect(screen.getByRole("button", { name: "Rainfall" })).toBeEnabled();
+      expect(screen.queryByRole("button", { name: /^Answer from/ })).toBeNull();
+      expect(screen.getByRole("checkbox", { name: "Rainfall" })).toBeEnabled();
     });
 
-    it("disables the proposal button while a request is pending", () => {
+    it("disables the proposal button and rows while a request is pending", () => {
       render(
         <AIMessage
           message={proposal}
@@ -329,29 +338,14 @@ describe("AIMessage", () => {
           name: "Answer from the selected dataset",
         }),
       ).toBeDisabled();
-    });
-
-    it("disables reselecting the proposal while a request is pending", () => {
-      render(
-        <AIMessage
-          message={proposal}
-          selectedDatasetIds={[]}
-          isRequestPending
-        />,
-      );
-
-      expect(
-        screen.getByRole("button", { name: "Select these datasets" }),
-      ).toBeDisabled();
+      expect(screen.getByRole("checkbox", { name: "Rainfall" })).toBeDisabled();
     });
 
     it("renders no proposal button with the flag off", () => {
       flags.datasetRecommendation = false;
       render(<AIMessage message={proposal} selectedDatasetIds={[]} />);
 
-      expect(
-        screen.queryByRole("button", { name: /^(Answer|Select)/ }),
-      ).toBeNull();
+      expect(screen.queryByRole("button", { name: /^Answer from/ })).toBeNull();
     });
   });
 

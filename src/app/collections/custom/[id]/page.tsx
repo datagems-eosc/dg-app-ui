@@ -28,6 +28,11 @@ import {
 import { GatewayError } from "@/lib/gatewayError";
 import { getNavigationUrl } from "@/lib/utils";
 
+function accessFailure(error: unknown) {
+  const status = error instanceof GatewayError ? error.details.status : null;
+  return status === 403 || status === 404 ? status : null;
+}
+
 export default function CustomCollectionPage() {
   const { sessionPrincipalId, authAvailability } = useApi();
   const id = useParams()?.id;
@@ -133,8 +138,8 @@ function CustomCollection({ collectionId }: { collectionId: string }) {
   const unavailable = (collection.datasetCount ?? 0) - members.datasets.length;
   const name = savedName ?? collection.name;
   const handleWriteError = (error: unknown, fallback: string) => {
-    const status = error instanceof GatewayError ? error.details.status : null;
-    if (status !== 403 && status !== 404) {
+    const status = accessFailure(error);
+    if (!status) {
       showError(fallback);
       return;
     }
@@ -164,10 +169,10 @@ function CustomCollection({ collectionId }: { collectionId: string }) {
     setBusy(true);
     try {
       await api.renameCollection(collectionId, next, collection.code);
+      notifyCollectionModified();
       if (signal.aborted) return;
       setSavedName(next);
       setDraft(null);
-      notifyCollectionModified();
       showSuccess(
         saveMessage(
           "renamed",
@@ -189,8 +194,8 @@ function CustomCollection({ collectionId }: { collectionId: string }) {
     setBusy(true);
     try {
       await api.deleteCollection(collectionId);
-      if (signal.aborted) return;
       notifyCollectionModified();
+      if (signal.aborted) return;
       showSuccess("Collection deleted.");
       router.push(getNavigationUrl(APP_ROUTES.COLLECTIONS.ROOT));
     } catch (error) {
@@ -220,13 +225,14 @@ function CustomCollection({ collectionId }: { collectionId: string }) {
         [{ id: collectionId, name, ids: missing }],
         (id, dataset) => api.addDatasetToUserCollection(id, dataset, signal),
         signal,
+        api.queryUserCollections,
       );
       if (!signal.aborted) {
         notifyCollectionModified();
         setRemoved([]);
         members.reload();
-        if (result.denied) {
-          showError("You can’t edit this collection.");
+        if (result.blocked) {
+          showError(result.blocked);
           return [];
         }
         if (!result.ids.length)
@@ -238,6 +244,7 @@ function CustomCollection({ collectionId }: { collectionId: string }) {
       }
       return result.ids;
     } catch {
+      if (signal.aborted) notifyCollectionModified();
       return missing;
     } finally {
       if (!signal.aborted) setBusy(false);
@@ -254,12 +261,16 @@ function CustomCollection({ collectionId }: { collectionId: string }) {
         api.removeDatasetFromUserCollection(collectionId, id),
       ),
     );
-    if (signal.aborted) return;
     const failed = targets.filter((_, i) => results[i].status === "rejected");
     const saved = targets.filter((id) => !failed.includes(id));
+    const recheck = results.some(
+      (result) => result.status === "rejected" && accessFailure(result.reason),
+    );
+    if (saved.length || recheck) notifyCollectionModified();
+    if (signal.aborted) return;
+    if (recheck) members.reload();
     setRemoved((previous) => previous.filter((id) => !failed.includes(id)));
     setSelection((previous) => previous.filter((id) => !saved.includes(id)));
-    if (saved.length) notifyCollectionModified();
     if (failed.length)
       showError(
         saved.length
@@ -432,9 +443,7 @@ function CustomCollection({ collectionId }: { collectionId: string }) {
           router.push(getNavigationUrl(APP_ROUTES.DATASET_DETAILS(id)))
         }
         onChatWithData={() => chat(selected)}
-        onRemoveDataset={
-          canEdit && !disabled ? (id) => void remove([id]) : undefined
-        }
+        onRemoveDataset={canEdit ? (id) => void remove([id]) : undefined}
         onBulkRemoveDatasets={canEdit && !disabled ? remove : undefined}
       />
     </DashboardLayout>

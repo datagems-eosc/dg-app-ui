@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   chipsThatFit,
   cutAddress,
+  cutEnd,
   cutMiddle,
   displayNames,
   fitsOnOneRow,
@@ -168,6 +169,56 @@ describe("cutMiddle", () => {
 
   it("still shows an ending when almost nothing fits", () => {
     expect(cutMiddle("abcdefghijklmnopqrstuvwxyz", fitsChars(2))).toBe("…wxyz");
+  });
+});
+
+describe("cutEnd", () => {
+  const fitsChars = (max: number) => (value: string) => value.length <= max;
+
+  it("returns text that fits unchanged", () => {
+    expect(cutEnd("Hourly weather.", fitsChars(40))).toBe("Hourly weather.");
+  });
+
+  it("keeps whole words before the ellipsis", () => {
+    expect(cutEnd("Hourly temperature and humidity", fitsChars(12))).toBe(
+      "Hourly…",
+    );
+  });
+
+  it("drops punctuation left after the last whole word", () => {
+    expect(cutEnd("Across Basel and the region, cleaned", fitsChars(32))).toBe(
+      "Across Basel and the region…",
+    );
+  });
+
+  it("cuts inside a word that is longer than the room", () => {
+    expect(cutEnd("Temperaturmessstationsdaten", fitsChars(8))).toBe(
+      "Tempera…",
+    );
+  });
+
+  it.each([
+    ["a comma", "Hourly temperature, humidity and wind", 20],
+    ["a full stop", "Hourly temperature. Humidity and wind", 20],
+    ["a question mark", "Hourly temperature? Humidity and wind", 20],
+    ["an exclamation mark", "Hourly temperature! Humidity and wind", 20],
+    ["a colon or semicolon", "Hourly temperature:; humidity and wind", 21],
+  ])("drops %s and spaces left before the ellipsis", (_, text, max) => {
+    expect(cutEnd(text, fitsChars(max))).toBe("Hourly temperature…");
+  });
+
+  it("shows the ellipsis alone when nothing else fits", () => {
+    expect(cutEnd("Hourly temperature", fitsChars(1))).toBe("…");
+  });
+
+  it("cuts a long run of punctuation before a word quickly", () => {
+    const dots = ".".repeat(100000);
+    const started = performance.now();
+
+    const cut = cutEnd(`${dots}x more words`, fitsChars(100003));
+
+    expect(performance.now() - started).toBeLessThan(1500);
+    expect(cut).toBe(`${dots}x…`);
   });
 });
 

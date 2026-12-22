@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { useCollectionByName } from "@/app/use-case/useCollectionByName";
 import { gatewayErrorFromResponse } from "@/lib/gatewayError";
 import { CORRELATION_ID, systemErrorBody } from "@/lib/gatewayError.fixtures";
 import { CollectionsProvider, useCollections } from "./CollectionsContext";
@@ -81,6 +82,36 @@ describe("CollectionsProvider", () => {
     expect(result.current.apiCollectionsError).toBeNull();
     expect(api.queryCollections).toHaveBeenCalledTimes(1);
     expect(api.queryUserCollections).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the verified Math target when a personal list refresh fails", async () => {
+    api.queryCollections.mockResolvedValueOnce({
+      count: 1,
+      items: [{ id: "platform", name: "Math" }],
+    });
+    api.queryUserCollections.mockResolvedValueOnce({
+      count: 1,
+      items: [{ id: "mine", name: "Math" }],
+    });
+    const { result, rerender } = renderHook(
+      () => ({ ...useCollections(), ...useCollectionByName("Math") }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.collectionId).toBe("platform"));
+    api.queryUserCollections.mockRejectedValueOnce(
+      gatewayErrorFromResponse(500, "{}"),
+    );
+    await act(result.current.refreshAllCollections);
+    expect(result.current.managedError).toBeTruthy();
+    expect(result.current.extraCollections).toEqual([]);
+    expect(result.current.collectionId).toBe("platform");
+    expect(api.queryCollections).toHaveBeenCalledOnce();
+
+    currentApi = { ...api, sessionPrincipalId: "user-b" };
+    rerender();
+    expect(result.current.collectionId).toBeNull();
+    await waitFor(() => expect(settled(result.current)).toBe(true));
+    expect(result.current.collectionId).toBeNull();
   });
 
   it("uses the current API when a retained refresh action runs", async () => {

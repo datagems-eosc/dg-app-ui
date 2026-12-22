@@ -11,9 +11,15 @@ import CreateCollectionModal from "@/components/CreateCollectionModal";
 import DashboardLayout from "@/components/DashboardLayout";
 import { APP_ROUTES } from "@/config/appUrls";
 import { useCollections } from "@/contexts/CollectionsContext";
+import { useApi } from "@/hooks/useApi";
 import { useChatWithDatasets } from "@/hooks/useChatWithDatasets";
 
 export default function MyCollections() {
+  const { sessionPrincipalId } = useApi();
+  return <CollectionList key={sessionPrincipalId} />;
+}
+
+function CollectionList() {
   const {
     extraCollections: managed,
     managedError,

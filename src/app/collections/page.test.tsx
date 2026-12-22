@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import MyCollections from "./page";
 
 const state = vi.hoisted(() => ({
+  principal: "alice",
   chat: vi.fn(),
   refresh: vi.fn(),
   error: null as { text: string } | null,
@@ -21,6 +22,9 @@ const state = vi.hoisted(() => ({
     { id: "empty", name: "Research", datasetCount: 2, datasets: [] },
   ],
 }));
+vi.mock("@/hooks/useApi", () => ({
+  useApi: () => ({ sessionPrincipalId: state.principal }),
+}));
 vi.mock("@/components/DashboardLayout", () => ({
   default: ({ children }: { children: ReactNode }) => children,
 }));
@@ -35,9 +39,20 @@ vi.mock("@/contexts/CollectionsContext", () => ({
   }),
 }));
 afterEach(() => {
+  state.principal = "alice";
   state.error = null;
   state.refresh.mockClear();
 });
+it("clears the collection search when the account changes", () => {
+  const { rerender } = render(<MyCollections />);
+  fireEvent.change(screen.getByRole("searchbox"), {
+    target: { value: "Private" },
+  });
+  state.principal = "bob";
+  rerender(<MyCollections />);
+  expect(screen.getByRole("searchbox")).toHaveValue("");
+});
+
 it("announces the first-use state and links to the catalogue", () => {
   const collections = state.collections;
   state.collections = [];

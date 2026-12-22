@@ -150,7 +150,7 @@ export function CollectionsDropdown({
     const current = popup?.querySelector<HTMLButtonElement>(
       '[aria-pressed="true"]',
     );
-    (current ?? popup?.querySelector("button"))?.focus({ preventScroll: true });
+    (current ?? popup?.querySelector("button"))?.focus();
     function closeOnEscape(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
       setIsOpen(false);
@@ -245,7 +245,7 @@ export function CollectionsDropdown({
         createPortal(
           <div
             ref={portalRef}
-            className="fixed bg-white rounded-lg shadow-lg border border-slate-200 z-[1000] max-h-96 overflow-y-auto will-change-transform"
+            className="fixed bg-white rounded-lg shadow-lg border border-slate-200 z-[1000] max-h-96 overflow-y-auto scroll-pb-12 will-change-transform"
             style={{
               top: portalPosition.top,
               left: portalPosition.left,

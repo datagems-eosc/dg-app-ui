@@ -15,7 +15,7 @@ import {
 import { useApi } from "@/hooks/useApi";
 import { ApiErrorMessage } from "@/lib/apiErrors";
 import { listCollections } from "@/lib/collections";
-import { ownCopy, type ShownError } from "@/lib/gatewayError";
+import { GatewayError, ownCopy, type ShownError } from "@/lib/gatewayError";
 import { logApiError } from "@/lib/logger";
 import type { ApiCollection } from "@/types/collection";
 
@@ -106,13 +106,13 @@ export function CollectionsProvider({
         );
         if (!current()) return;
         const mine = managed;
+        const ids = new Set(mine.map((c) => c.id));
         setState((s) => ({
           ...s,
           managed: mine,
           managedLoading: false,
-          platform: [],
+          platform: s.platform.filter((c) => !ids.has(c.id)),
         }));
-        const ids = new Set(mine.map((c) => c.id));
         const platform = await listCollections(
           activeSession.current.api.queryCollections,
           { kind: "platform", excludedIds: [...ids] },
@@ -131,14 +131,17 @@ export function CollectionsProvider({
           error,
           ApiErrorMessage.FETCH_COLLECTIONS_FAILED,
         );
-        setState({
-          ...emptyState(sessionScope),
+        const status =
+          error instanceof GatewayError ? error.details.status : null;
+        setState((s) => ({
+          ...s,
+          platform: !managed && (!status || status >= 500) ? s.platform : [],
           managed: managed ?? [],
           loading: false,
           managedLoading: false,
           error: message,
           managedError: managed ? null : message,
-        });
+        }));
       }
     },
     [sessionScope],

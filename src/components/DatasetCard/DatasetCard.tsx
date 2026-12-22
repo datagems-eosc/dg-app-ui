@@ -186,7 +186,7 @@ export default function DatasetCard({
           : ""
       } ${
         isSelected || isMultiSelected || isAddedToCollection
-          ? "border-blue-650 shadow-s2 bg-blue-75"
+          ? "border-blue-300 shadow-s2 bg-blue-75"
           : "border-slate-200 bg-white"
       }`}
       onClick={onClick}

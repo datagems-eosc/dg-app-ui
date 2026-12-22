@@ -21,6 +21,7 @@ import {
   type Addition,
   collectionNameError,
   missingIds,
+  pendingAdditions,
   saveAdditions,
   saveMessage,
 } from "@/lib/collections";
@@ -41,8 +42,11 @@ export default function CreateCollectionModal(
   props: CreateCollectionModalProps,
 ) {
   const [activeTab, setActiveTab] = useState<TabType>("add");
+  const api = useApi();
   return props.isVisible ? (
     <CollectionDialog
+      key={api.sessionPrincipalId}
+      api={api}
       {...props}
       activeTab={props.selectedDatasets.length ? activeTab : "create"}
       setActiveTab={setActiveTab}
@@ -50,6 +54,7 @@ export default function CreateCollectionModal(
   ) : null;
 }
 function CollectionDialog({
+  api,
   activeTab,
   setActiveTab,
   isVisible,
@@ -58,6 +63,7 @@ function CollectionDialog({
   selectedDatasets,
   datasets,
 }: CreateCollectionModalProps & {
+  api: ReturnType<typeof useApi>;
   activeTab: TabType;
   setActiveTab: (tab: TabType) => void;
 }) {
@@ -73,7 +79,6 @@ function CollectionDialog({
   const [busy, setBusy] = useState(false);
   const { showSuccess, showError } = useError();
   const { extraCollections, notifyCollectionModified } = useCollections();
-  const api = useApi();
   const router = useRouter();
 
   const selectedDatasetObjects = datasets.filter((dataset) =>
@@ -128,7 +133,13 @@ function CollectionDialog({
     attempt.current = controller;
     setBusy(true);
     try {
-      let targets = results;
+      let targets = results.length
+        ? await pendingAdditions(
+            results,
+            api.queryUserCollections,
+            controller.signal,
+          )
+        : results;
       if (!targets.length) {
         if (create) {
           const name = collectionName.trim();
@@ -153,12 +164,9 @@ function CollectionDialog({
         (id, dataset) =>
           api.addDatasetToUserCollection(id, dataset, controller.signal),
         controller.signal,
+        api.queryUserCollections,
       );
-      if (
-        create ||
-        saved.some((r, i) => r.denied || r.ids.length < targets[i].ids.length)
-      )
-        notifyCollectionModified();
+      notifyCollectionModified();
       if (saved.some((r) => r.ids.length)) {
         setResultHeight(dialogRef.current?.offsetHeight);
         setResults(saved);
@@ -184,7 +192,10 @@ function CollectionDialog({
       if (create)
         router.push(getNavigationUrl(APP_ROUTES.COLLECTIONS.CUSTOM(first.id)));
     } catch (error) {
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted) {
+        notifyCollectionModified();
+        return;
+      }
       const status =
         error instanceof GatewayError ? error.details.status : null;
       if (
@@ -278,10 +289,8 @@ function CollectionDialog({
                 {r.ids.length > 0 && Boolean(r.added) && (
                   <p className="text-sm text-gray-650">{r.added} added</p>
                 )}
-                {r.denied && (
-                  <p className="text-sm text-red-700">
-                    You can’t edit this collection.
-                  </p>
+                {r.blocked && (
+                  <p className="text-sm text-red-700">{r.blocked}</p>
                 )}
                 <p
                   className={
@@ -498,7 +507,7 @@ function CollectionDialog({
             {results.length ? "Close" : "Cancel"}
           </Button>
           {(!results.length ||
-            results.some((r) => r.ids.length && !r.denied)) && (
+            results.some((r) => r.ids.length && !r.blocked)) && (
             <Button
               className="max-sm:px-2"
               onClick={save}
