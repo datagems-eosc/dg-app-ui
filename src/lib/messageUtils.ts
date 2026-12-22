@@ -1,10 +1,16 @@
 import type { ConversationMessage } from "@/app/chat/page";
+import type { ReadAnswer } from "@/lib/answerParts/parts";
 import {
   type AnswerEntry,
   isFailedStatus,
-  type ReadAnswer,
   readAnswer,
 } from "@/lib/answerParts/readAnswer";
+import {
+  type Execution,
+  isIncomplete,
+  loggedTypes,
+  readExecution,
+} from "@/lib/answerParts/readExecution";
 import { ApiErrorMessage } from "@/lib/apiErrors";
 import { logWarn } from "@/lib/logger";
 import { toProposedDatasets } from "@/lib/proposedDataset";
@@ -30,6 +36,24 @@ interface AnswerPayload {
   status?: unknown;
   data?: { InputParams?: unknown };
   entries?: unknown;
+  execution?: Execution | null;
+}
+
+function typedExecution(payload: AnswerPayload): Execution | null {
+  const { execution } = payload;
+  return Array.isArray(execution?.outputs) || Array.isArray(execution?.errors)
+    ? (execution as Execution)
+    : null;
+}
+
+function readPayload(
+  payload: AnswerPayload,
+  askedDatasetIds: string[],
+): ReadAnswer {
+  const execution = typedExecution(payload);
+  return execution
+    ? readExecution(execution, askedDatasetIds)
+    : readAnswer(payload, askedDatasetIds);
 }
 
 function answerMessage(
@@ -83,21 +107,30 @@ function newCoordinates(payload: AnswerPayload): Coordinates {
   };
 }
 
+const entryKinds = (entries: unknown): number[] =>
+  (Array.isArray(entries) ? entries : [])
+    .map((entry: AnswerEntry | null) => entry?.result?.kind)
+    .filter((kind) => typeof kind === "number");
+
 function logNewAnswer(payload: AnswerPayload, answer: ReadAnswer): void {
   const { parts, hasMissingPart } = answer;
+  const execution = typedExecution(payload);
   if (parts.length === 0) {
+    const hasFailed = execution
+      ? isIncomplete(execution)
+      : isFailedStatus(payload.status);
     logWarn(
-      isFailedStatus(payload.status)
-        ? "In-data answer failed"
-        : "In-data answer had no result",
+      hasFailed ? "In-data answer failed" : "In-data answer had no result",
     );
     return;
   }
   if (hasMissingPart || parts.some((part) => part.type === "unsupported")) {
-    const kinds = (payload.entries as Array<AnswerEntry | null>)
-      .map((entry) => entry?.result?.kind)
-      .filter((kind) => typeof kind === "number");
-    logWarn("In-data answer shown in part", { kinds });
+    logWarn(
+      "In-data answer shown in part",
+      execution
+        ? { types: loggedTypes(execution) }
+        : { kinds: entryKinds(payload.entries) },
+    );
   }
 }
 
@@ -205,7 +238,7 @@ export function parseConversationMessage(
     return answerMessage(
       msg.id || getMessageId(msg, idx),
       msg.createdAt,
-      readAnswer(payload, []),
+      readPayload(payload, []),
       [],
       savedCoordinates(payload),
     );
@@ -230,12 +263,13 @@ export function parseSearchInDataExploreResponse(
     return null;
   }
 
-  const payload = (apiResponse as { result?: AnswerPayload }).result;
+  const response = apiResponse as AnswerPayload & { result?: AnswerPayload };
+  const payload = typedExecution(response) ? response : response.result;
   if (!payload) {
     return null;
   }
 
-  const answer = readAnswer(payload, datasetIds);
+  const answer = readPayload(payload, datasetIds);
   logNewAnswer(payload, answer);
   return answerMessage(
     temporaryMessageId(),

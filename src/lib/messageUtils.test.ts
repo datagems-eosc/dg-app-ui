@@ -369,3 +369,151 @@ describe("a new answer and its saved copy", () => {
     expect(added && mergeMessages([saved], [added])).toEqual([saved]);
   });
 });
+
+const markdownOutput = { id: "answer", type: "markdown", data: MARKDOWN };
+const tableOutput = {
+  id: "table_1",
+  type: "table",
+  data: { datasetId: "A", sql: "SELECT rain FROM weather", ...TABLE },
+};
+const execution = (outputs: unknown, extra: Record<string, unknown> = {}) => ({
+  conversationId: "c-1",
+  execution: { status: "complete", outputs, errors: [], ...extra },
+});
+
+const arrivesTyped = (response: unknown) =>
+  parseSearchInDataExploreResponse(response, ["asked"]);
+
+describe("an answer made of typed outputs", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each([
+    ["when it arrives", arrivesTyped],
+    ["when it arrives under result", arrives],
+    ["when it is reopened", reopens],
+  ])("gives its parts, note and sources, %s", (_, open) => {
+    expect(
+      open(
+        execution([markdownOutput, tableOutput], {
+          status: "partial",
+          errors: [{ message: "qwzx" }],
+        }),
+      ),
+    ).toMatchObject({
+      content: "",
+      parts: [
+        { type: "markdown", markdown: MARKDOWN },
+        { type: "table", table: TABLE, sqlQuery: "SELECT rain FROM weather" },
+      ],
+      hasMissingPart: true,
+      sources: 1,
+      relatedDatasetIds: ["A"],
+    });
+  });
+
+  it("shows the same table part as a table entry", () => {
+    expect(arrivesTyped(execution([tableOutput]))?.parts).toEqual(
+      arrives({ status: 0, entries: [tableEntry] })?.parts,
+    );
+  });
+
+  it("uses the asked datasets only for a new answer that names none", () => {
+    const response = execution([markdownOutput]);
+
+    expect(arrivesTyped(response)?.relatedDatasetIds).toEqual(["asked"]);
+    expect(reopens(response).relatedDatasetIds).toEqual([]);
+  });
+
+  it.each([
+    ["when it arrives", arrivesTyped],
+    ["when it is reopened", reopens],
+  ])("shows the cannot-answer message for errors only, %s", (_, open) => {
+    const message = open({
+      execution: { status: "failed", errors: [{ message: "qwzx" }] },
+    });
+
+    expect(message?.content).toBe(ANSWER_FAILED);
+    expect(message?.parts).toBeUndefined();
+    expect(JSON.stringify(message)).not.toContain("qwzx");
+  });
+
+  it.each([
+    ["null", null],
+    ["without outputs and errors", { status: "complete" }],
+  ])("reads the entries next to an execution that is %s", (_, value) => {
+    expect(
+      arrives({ status: 0, entries: [tableEntry], execution: value })?.parts,
+    ).toMatchObject([{ type: "table" }]);
+  });
+
+  it("logs the known types of a partly shown new answer and nothing else", () => {
+    arrivesTyped(
+      execution(
+        [
+          markdownOutput,
+          tableOutput,
+          { type: "map", data: {} },
+          { type: "suggestedDatasets", data: {} },
+          { type: "qwzx", data: "qwzx" },
+          { data: "qwzx" },
+          null,
+        ],
+        { errors: [{ message: "qwzx" }] },
+      ),
+    );
+
+    expect(vi.mocked(logWarn).mock.calls).toEqual([
+      [
+        "In-data answer shown in part",
+        {
+          types: [
+            "markdown",
+            "table",
+            "map",
+            "suggestedDatasets",
+            "other",
+            "other",
+            "other",
+          ],
+        },
+      ],
+    ]);
+  });
+
+  it.each([
+    ["errors only", execution([], { errors: [{ message: "qwzx" }] })],
+    ["a failed status", execution([], { status: "failed" })],
+  ])("logs that an answer with %s failed", (_, response) => {
+    arrivesTyped(response);
+
+    expect(vi.mocked(logWarn).mock.calls).toEqual([["In-data answer failed"]]);
+  });
+
+  it("logs that a complete answer without outputs had no result", () => {
+    arrivesTyped(execution([]));
+
+    expect(vi.mocked(logWarn).mock.calls).toEqual([
+      ["In-data answer had no result"],
+    ]);
+  });
+
+  it("logs nothing for a complete or a reopened answer", () => {
+    arrivesTyped(execution([markdownOutput, tableOutput]));
+    reopens(execution([markdownOutput], { status: "partial" }));
+
+    expect(logWarn).not.toHaveBeenCalled();
+  });
+
+  it("becomes one message with its saved copy", () => {
+    const response = execution([markdownOutput]);
+    const added = arrivesTyped(response);
+    const saved = parseConversationMessage(
+      { ...stored(response), createdAt: new Date().toISOString() },
+      1,
+    );
+
+    expect(added && mergeMessages([saved], [added])).toEqual([saved]);
+  });
+});
