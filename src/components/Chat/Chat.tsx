@@ -6,7 +6,6 @@ import { ChatInput, type ChatInputRef } from "@ui/chat/ChatInput";
 import ChatMessages from "@ui/chat/ChatMessages";
 import { ChatMessagesSkeleton } from "@ui/chat/ChatMessagesSkeleton";
 import type { ChatWorkingStep } from "@ui/chat/chatWorkingStatus";
-import DatasetChangeWarning from "@ui/chat/DatasetChangeWarning";
 import { datasetProposalPrompt } from "@ui/chat/DatasetProposalBlock";
 import { InlineNotice } from "@ui/Notice";
 import { Database } from "lucide-react";
@@ -15,6 +14,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { ConversationMessage } from "@/app/chat/page";
 import { APP_ROUTES } from "@/config/appUrls";
 import { useCollections } from "@/contexts/CollectionsContext";
+import type { Dataset } from "@/data/dataset";
 import { useApi } from "@/hooks/useApi";
 import { useDatasetDetails } from "@/hooks/useDatasetDetails";
 import { ApiErrorMessage, uiMessageOr } from "@/lib/apiErrors";
@@ -39,9 +39,9 @@ import { toProposedDatasets } from "@/lib/proposedDataset";
 import { getNavigationUrl } from "@/lib/utils";
 import type { Message } from "@/types/chat";
 import type { ApiCollection, Collection } from "@/types/collection";
-import AddDatasetsModal from "../AddDatasetsModal";
 import { PowerSearchProvider } from "../PowerSearch/PowerSearchContext";
 import SelectedDatasetsPanel from "../SelectedDatasetsPanel";
+import ChatDatasetPicker from "./ChatDatasetPicker";
 import { useChatPowerSearch } from "./useChatPowerSearch";
 import { useFollowUpSuggestions } from "./useFollowUpSuggestions";
 
@@ -112,11 +112,6 @@ export default function Chat({
     useCollections();
   const [selectedCollection, setSelectedCollection] =
     useState<Collection | null>(null);
-
-  // Add state for tracking previous datasets to detect changes
-  const [previousDatasets, setPreviousDatasets] = useState<string[]>([]);
-  const [showDatasetChangeWarning, setShowDatasetChangeWarning] =
-    useState(false);
 
   const [isPanelAnimating, setIsPanelAnimating] = useState(false);
   const [isPanelClosing, setIsPanelClosing] = useState(false);
@@ -282,7 +277,6 @@ export default function Chat({
 
   const handleSelectCollection = useCallback(
     async (collection: Collection | null) => {
-      setPreviousDatasets([...selectedDatasets]);
       setSelectedCollection(collection);
       const pick = ++collectionPickRef.current;
 
@@ -322,7 +316,7 @@ export default function Chat({
 
       if (ids.length > 0) openSelectionPanel();
     },
-    [selectedDatasets, api, changeSelection, openSelectionPanel, raiseNotice],
+    [api, changeSelection, openSelectionPanel, raiseNotice],
   );
 
   // Close right-side panel when sidebar opens on tablets
@@ -460,15 +454,6 @@ export default function Chat({
           // Only auto-set collection if none is currently selected
           if (matchingCollection && !selectedCollection) {
             setSelectedCollection(matchingCollection);
-          } else if (
-            !matchingCollection &&
-            selectedCollection &&
-            !conversationId &&
-            selectedDatasets.length > 0
-          ) {
-            // Only show warning for new conversations when collection doesn't match
-            // Don't reset collection if datasets are being updated (e.g., after selecting a collection)
-            setShowDatasetChangeWarning(true);
           }
         }
       }
@@ -482,21 +467,6 @@ export default function Chat({
     onSelectedDatasetsChange,
     selectedCollection,
   ]);
-
-  // Add effect to detect dataset changes and show warning
-  useEffect(() => {
-    if (messages.length > 0 && previousDatasets.length > 0) {
-      const hasChanged = !arraysEqual(selectedDatasets, previousDatasets);
-
-      // Only show warning if:
-      // 1. Datasets actually changed
-      // 2. We're in an existing conversation (conversationId exists)
-      // 3. There are messages that would be affected by the change
-      if (hasChanged && conversationId && messages.length > 0) {
-        setShowDatasetChangeWarning(true);
-      }
-    }
-  }, [selectedDatasets, previousDatasets, messages.length, conversationId]);
 
   const saveBeforeAsking = async (id: string, datasetIds: string[]) => {
     if (!api.hasToken) return;
@@ -531,11 +501,6 @@ export default function Chat({
     // Show the working status as soon as the user sends a message
     setIsGeneratingAIResponse(true);
     setWorkingStep(selectedDatasets.length > 0 ? "in-dataset" : "discovery");
-
-    // Store current datasets as previous before sending
-    setPreviousDatasets([...selectedDatasets]);
-    // Clear any dataset change warning since user is proceeding
-    setShowDatasetChangeWarning(false);
 
     try {
       // For existing conversations, use the in-data-explore API directly
@@ -894,8 +859,6 @@ export default function Chat({
     };
 
     setMessages((prev) => [...prev, simulatedUserMessage]);
-    setPreviousDatasets(datasetIds);
-    setShowDatasetChangeWarning(false);
     setIsLoading(true);
     setIsGeneratingAIResponse(true);
     setWorkingStep("in-dataset");
@@ -963,6 +926,16 @@ export default function Chat({
   };
 
   // Helper: Only disable input when loading or generating AI response
+  const handleAddDatasets = (added: Dataset[]) => {
+    const addedNames = Object.fromEntries(
+      added.map(({ id, title }) => [id, title]),
+    );
+    setSelectedDatasetNamesMap((prev) => ({ ...prev, ...addedNames }));
+    changeSelection([
+      ...new Set([...selectedDatasets, ...added.map(({ id }) => id)]),
+    ]);
+  };
+
   const isInputDisabled =
     isLoading ||
     isGeneratingAIResponse ||
@@ -1017,9 +990,7 @@ export default function Chat({
         </div>
 
         {/* Messages Area - Scrollable with padding for fixed input */}
-        <div
-          className={`flex-1 bg-white ${showDatasetChangeWarning ? "pb-55 md:pb-40" : "pb-35 md:pb-40"}`}
-        >
+        <div className="flex-1 bg-white pb-35 md:pb-40">
           {isMessagesLoading ? (
             <ChatMessagesSkeleton />
           ) : (
@@ -1085,15 +1056,11 @@ export default function Chat({
             style={{ top: "50%", transform: "translateY(50px)" }}
           >
             <div className="w-full max-w-md sm:max-w-4xl mx-auto">
-              {/* Dataset Change Warning */}
-              <DatasetChangeWarning isVisible={showDatasetChangeWarning} />
-
               <ChatInput
                 ref={chatInputRef}
                 value={inputValue}
                 onChange={setInputValue}
                 onSend={handleSendMessage}
-                onAddDatasets={() => setShowAddDatasetsModal(true)}
                 collections={{
                   apiCollections,
                   collections: [],
@@ -1105,7 +1072,6 @@ export default function Chat({
                 isLoading={isInputSending}
                 disabled={isInputDisabled}
                 error={error}
-                showAddDatasetsModal={showAddDatasetsModal}
                 placeholder={chatInputPlaceholder(selectedDatasets.length)}
               />
             </div>
@@ -1121,15 +1087,11 @@ export default function Chat({
           className={`fixed bottom-0 left-[var(--sidebar-offset)] right-0 px-4 sm:px-6 py-4 bg-white z-20 transition-all duration-500 ease-out ${showSelectedPanel ? "sm:pr-[404px]" : "pr-4 sm:pr-6"}`}
         >
           <div className="w-full max-w-md sm:max-w-4xl mx-auto">
-            {/* Dataset Change Warning */}
-            <DatasetChangeWarning isVisible={showDatasetChangeWarning} />
-
             <ChatInput
               ref={chatInputRef}
               value={inputValue}
               onChange={setInputValue}
               onSend={handleSendMessage}
-              onAddDatasets={() => setShowAddDatasetsModal(true)}
               collections={{
                 apiCollections,
                 collections: [],
@@ -1141,7 +1103,6 @@ export default function Chat({
               isLoading={isInputSending}
               disabled={isInputDisabled}
               error={error}
-              showAddDatasetsModal={showAddDatasetsModal}
               placeholder={chatInputPlaceholder(selectedDatasets.length)}
             />
           </div>
@@ -1174,6 +1135,12 @@ export default function Chat({
               }}
               hideRemoveDataset={selectionReadOnly}
               isRemoveDisabled={isInputDisabled}
+              onAddDatasets={
+                selectionReadOnly
+                  ? undefined
+                  : () => setShowAddDatasetsModal(true)
+              }
+              isAddDisabled={isInputDisabled}
               notice={
                 notice && !isSourcesPanel ? (
                   <InlineNotice tone="caution" title={notice} />
@@ -1189,13 +1156,13 @@ export default function Chat({
         </div>
       )}
 
-      {/* Add Datasets Modal */}
-      <AddDatasetsModal
-        isVisible={showAddDatasetsModal}
-        onClose={() => setShowAddDatasetsModal(false)}
-        datasets={datasets}
-        onSelectedDatasetsChange={changeSelection}
-      />
+      {showAddDatasetsModal && (
+        <ChatDatasetPicker
+          alreadyInChat={selectedDatasets}
+          onAdd={handleAddDatasets}
+          onClose={() => setShowAddDatasetsModal(false)}
+        />
+      )}
     </div>
   );
 }

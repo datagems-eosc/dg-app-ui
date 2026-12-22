@@ -305,19 +305,4 @@ describe("Add datasets modal – Select follows what the modal adds to", () => {
       within(cardOf("Census")).getByRole("button", { name: "Select" }),
     ).toBeDisabled();
   });
-
-  it("keeps the search check when the modal adds to the chat", () => {
-    render(
-      <AddDatasetsModal
-        isVisible
-        onClose={vi.fn()}
-        datasets={datasets}
-        onSelectedDatasetsChange={vi.fn()}
-      />,
-    );
-
-    expect(
-      within(cardOf("Census")).getByRole("button", { name: "Select" }),
-    ).toBeDisabled();
-  });
 });

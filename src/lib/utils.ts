@@ -307,10 +307,12 @@ export function mbToBytes(mb: number): number {
 /**
  * Format file size in human readable format
  */
-export function formatFileSize(bytes: number | string): string {
+export function formatFileSize(
+  bytes: number | string | null | undefined,
+): string {
   const size = typeof bytes === "string" ? Number.parseInt(bytes, 10) : bytes;
 
-  if (Number.isNaN(size)) return "N/A";
+  if (typeof size !== "number" || !Number.isFinite(size)) return "N/A";
 
   const units = ["B", "KB", "MB", "GB", "TB"];
   let unitIndex = 0;
