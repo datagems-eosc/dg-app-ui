@@ -2,6 +2,7 @@
 
 import { Checkbox } from "@ui/Checkbox";
 import { Tooltip } from "@ui/Tooltip";
+import { clsx } from "clsx";
 import { type RefObject, useId } from "react";
 import { cn } from "@/lib/utils";
 import { useClampedText, wrappingRulerClass } from "../folding";
@@ -35,9 +36,9 @@ function Headline({ id, text, shown, box, ruler, muted, cut }: HeadlineProps) {
       <span
         id={cut ? undefined : id}
         aria-hidden={cut || undefined}
-        className={cn(
+        className={clsx(
           headlineText,
-          "line-clamp-2 block",
+          "line-clamp-2",
           muted ? "text-gray-400" : "text-gray-650",
         )}
       >
@@ -97,7 +98,7 @@ export default function DatasetChoiceRow({
         <span className="flex min-w-0 flex-col gap-0.5">
           <span
             id={nameId}
-            className={cn(
+            className={clsx(
               "text-body-16-semibold break-words",
               disabled ? "text-gray-400" : "text-gray-750",
             )}

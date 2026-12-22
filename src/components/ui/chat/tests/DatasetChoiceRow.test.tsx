@@ -211,6 +211,26 @@ describe("DatasetChoiceRow", () => {
     expect(onToggle).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["an enabled", false],
+    ["a disabled", true],
+  ])("keeps the name and headline type styles on %s row", (_, disabled) => {
+    render(
+      <DatasetChoiceRow
+        name="Wind"
+        headline="Hourly wind speed"
+        checked={false}
+        disabled={disabled}
+        onToggle={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("Wind")).toHaveClass("text-body-16-semibold");
+    expect(screen.getByText("Hourly wind speed")).toHaveClass(
+      "text-body-14-regular",
+    );
+  });
+
   it("greys the text of a disabled row without fading the checkbox twice", () => {
     render(
       <DatasetChoiceRow
