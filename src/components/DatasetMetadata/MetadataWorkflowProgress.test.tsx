@@ -239,7 +239,7 @@ it("explains a search failure after the metadata was saved", () => {
   );
   expect(
     screen.getByText(
-      /Your metadata was saved. Search results may still show the previous values/,
+      "Your metadata was saved. Search results may still show the previous values.",
     ),
   ).toBeVisible();
 });
@@ -248,7 +248,7 @@ it.each([
   [
     6,
     "DatasetDmmMetadataUpdate",
-    "We couldn't confirm that your changes were saved.",
+    "There was a problem on our end. We couldn't confirm whether your changes were saved. Please try again later.",
   ],
   [
     8,
@@ -285,6 +285,6 @@ it.each([
       job={{ id: processInstanceId, submission }}
     />,
   );
-  expect(screen.getByText((text) => text.startsWith(message))).toBeVisible();
+  expect(screen.getByText(message)).toBeVisible();
   expect(screen.queryByText(/Your metadata was saved/)).toBeNull();
 });

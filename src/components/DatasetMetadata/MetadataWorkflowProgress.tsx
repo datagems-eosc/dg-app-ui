@@ -16,7 +16,8 @@ const metadataSteps = new Map([
     "DatasetDmmMetadataUpdate",
     {
       label: "Save dataset metadata",
-      failure: "We couldn't confirm that your changes were saved.",
+      failure:
+        "There was a problem on our end. We couldn't confirm whether your changes were saved. Please try again later.",
     },
   ],
   [
@@ -70,7 +71,7 @@ function failureMessage(stages: readonly StageView[]) {
     (failed?.kind === "known" && metadataSteps.get(failed.name)?.failure) ||
     "Some services may still be using the previous metadata.";
   const prefix = saved ? "Your metadata was saved. " : "";
-  return `${prefix}${cause} Open Edit metadata to review the values and try again.`;
+  return prefix + cause;
 }
 
 function metadataHeadline(
@@ -255,7 +256,11 @@ export function MetadataWorkflowProgress({
       {(canEditAfterFailure || canCheckMetadata || canFinish) && (
         <div className="flex shrink-0 flex-wrap justify-end gap-2">
           {canEditAfterFailure && (
-            <Button type="button" onClick={onEditAfterFailure}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onEditAfterFailure}
+            >
               Edit metadata
             </Button>
           )}
