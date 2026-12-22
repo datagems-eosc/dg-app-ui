@@ -179,6 +179,7 @@ describe("UseCasePageClient – Chat with your data", () => {
 describe("UseCasePageClient – opening", () => {
   it("lists the use case's collection once, after the collection is known", async () => {
     collectionsState.apiCollections = [];
+    collectionsState.extraCollections = [{ id: "mine", name: "Math" }];
     collectionsState.isLoadingApiCollections = true;
     const view = renderMath();
     await act(async () => {});
@@ -218,8 +219,9 @@ describe("UseCasePageClient – opening", () => {
     expect(catalogueCalls()[0].collectionIds).toEqual(["col-meteo"]);
   });
 
-  it("says the collections failed to load rather than that the collection is missing", async () => {
+  it("reports a platform lookup failure even if a managed collection has the same name", async () => {
     collectionsState.apiCollections = [];
+    collectionsState.extraCollections = [{ id: "mine", name: "Math" }];
     collectionsState.apiCollectionsError = {
       text: "Failed to fetch collections",
       reference: "ref-1",

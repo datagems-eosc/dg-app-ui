@@ -7,6 +7,7 @@ import { CollectionsProvider, useCollections } from "./CollectionsContext";
 
 const api = {
   hasToken: true,
+  authAvailability: "available",
   sessionPrincipalId: "user-a" as string | null,
   queryCollections: vi.fn(),
   queryUserCollections: vi.fn(),
@@ -49,6 +50,24 @@ describe("CollectionsProvider", () => {
     });
   });
 
+  it("keeps the catalogue pending until the session resolves", async () => {
+    currentApi = {
+      ...api,
+      authAvailability: "loading",
+      hasToken: false,
+      sessionPrincipalId: null,
+    };
+    const { result, rerender } = renderCollections();
+    expect(result.current.isLoadingApiCollections).toBe(true);
+    expect(result.current.isLoadingExtraCollections).toBe(true);
+    expect(api.queryUserCollections).not.toHaveBeenCalled();
+
+    currentApi = api;
+    rerender();
+    await waitFor(() => expect(settled(result.current)).toBe(true));
+    expect(result.current.collections).toHaveLength(2);
+  });
+
   it("loads both collection lists once", async () => {
     const { result } = renderCollections();
     await waitFor(() => expect(settled(result.current)).toBe(true));
@@ -70,8 +89,7 @@ describe("CollectionsProvider", () => {
     const refresh = result.current.refreshAllCollections;
 
     currentApi = {
-      hasToken: true,
-      sessionPrincipalId: "user-a",
+      ...api,
       queryCollections: vi.fn().mockResolvedValue({
         count: 1,
         items: [{ id: "updated", name: "updated" }],
@@ -115,7 +133,7 @@ describe("CollectionsProvider", () => {
 
     let resolveNewRead: (value: unknown) => void = () => {};
     currentApi = {
-      hasToken: true,
+      ...api,
       sessionPrincipalId: "user-b",
       queryCollections: vi.fn().mockResolvedValue({
         count: 1,

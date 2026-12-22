@@ -156,6 +156,7 @@ export function CollectionsProvider({
       void refresh(visible.managedError ? undefined : visible.managed);
   }, [pathname]);
   const { platform: apiCollections, managed: extraCollections } = visible;
+  const sessionLoading = api.authAvailability === "loading";
   const collections = useMemo(
     () => [...apiCollections, ...extraCollections],
     [apiCollections, extraCollections],
@@ -166,8 +167,8 @@ export function CollectionsProvider({
         collections,
         apiCollections,
         extraCollections,
-        isLoadingApiCollections: visible.loading,
-        isLoadingExtraCollections: visible.managedLoading,
+        isLoadingApiCollections: sessionLoading || visible.loading,
+        isLoadingExtraCollections: sessionLoading || visible.managedLoading,
         apiCollectionsError: visible.error,
         managedError: visible.managedError,
         refreshApiCollections: refreshAllCollections,

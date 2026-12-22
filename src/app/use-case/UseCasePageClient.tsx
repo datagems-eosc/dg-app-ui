@@ -1,11 +1,11 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useState } from "react";
 import Browse from "@/components/Browse";
 import DashboardLayout from "@/components/DashboardLayout";
-import { useCollections } from "@/contexts/CollectionsContext";
 import { useChatWithDatasets } from "@/hooks/useChatWithDatasets";
 import { useDatasetSearch } from "@/hooks/useDatasetSearch";
+import { useCollectionByName } from "./useCollectionByName";
 
 interface UseCasePageClientProps {
   collectionName: string;
@@ -21,27 +21,12 @@ export default function UseCasePageClient({
   withLayout = true,
 }: UseCasePageClientProps) {
   const chatWithDatasets = useChatWithDatasets();
-  const {
-    collections: apiCollections,
-    isLoadingApiCollections,
-    apiCollectionsError,
-  } = useCollections();
-
-  // The use case lists one built-in collection, found by name among the
-  // built-in ones only (a user's own collection may share the name). Nothing
-  // is requested until it is known.
-  const collectionId = useMemo(() => {
-    const normalized = collectionName.toLowerCase().trim();
-    return (
-      apiCollections.find((c) => c.name?.toLowerCase().trim() === normalized)
-        ?.id ?? null
-    );
-  }, [apiCollections, collectionName]);
-  // Why nothing can be listed, once the collection list has settled.
+  const { collectionId, isLoading, error } =
+    useCollectionByName(collectionName);
   const unavailable =
-    collectionId || isLoadingApiCollections
+    collectionId || isLoading
       ? null
-      : (apiCollectionsError ?? {
+      : (error ?? {
           text: `The ${collectionName} collection could not be found.`,
         });
 
