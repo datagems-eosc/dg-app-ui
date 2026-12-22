@@ -59,6 +59,7 @@ import { getNavigationUrl } from "@/lib/utils";
 import {
   type FilterState,
   getDefaultFilters,
+  hasFilters,
   SORTING_OPTIONS,
 } from "../../config/filterOptions";
 import CreateCollectionModal from "../CreateCollectionModal";
@@ -88,6 +89,8 @@ interface BrowseProps {
   onReopenSidebar?: () => void;
   onChatWithData?: () => void;
   isModal?: boolean;
+  alreadyInChat?: readonly string[];
+  onRetry?: () => void;
   selectsForChat?: boolean;
   isEditMode?: boolean;
   onRemoveDataset?: (datasetId: string) => void;
@@ -215,6 +218,8 @@ export default function Browse({
   onReopenSidebar,
   onChatWithData,
   isModal = false,
+  alreadyInChat,
+  onRetry,
   selectsForChat = true,
   isEditMode = false,
   onRemoveDataset,
@@ -249,6 +254,7 @@ export default function Browse({
   onDeselectAll,
   collectionListShownOnly = false,
 }: BrowseProps) {
+  const isChatPicker = alreadyInChat !== undefined;
   const api = useApi();
   const { permissions: globalPermissions } = useGlobalPermissions();
   const canSelect = (dataset: { permissions?: unknown }) =>
@@ -324,7 +330,7 @@ export default function Browse({
   // Handle mobile detection and sidebar state
   useEffect(() => {
     //Remove the last conversation id when not transitioning between conversations
-    sessionStorage.removeItem("lastConversationId");
+    if (!isChatPicker) sessionStorage.removeItem("lastConversationId");
     const handleResize = () => {
       const mobile = window.innerWidth < 640;
       const tablet = window.innerWidth >= 640 && window.innerWidth < 1024;
@@ -337,7 +343,7 @@ export default function Browse({
 
     window.addEventListener("resize", handleResize);
     return () => window.removeEventListener("resize", handleResize);
-  }, []);
+  }, [isChatPicker]);
 
   // Close right-side panels when sidebar opens on tablets
   useEffect(() => {
@@ -725,7 +731,7 @@ export default function Browse({
     if (isSelected) {
       setCurrentSelectedDatasets([...currentSelectedDatasets, datasetId]);
       // Open the SelectedDatasetsPanel when a dataset is selected
-      handleOpenPanel();
+      if (!isChatPicker) handleOpenPanel();
     } else {
       setCurrentSelectedDatasets(
         currentSelectedDatasets.filter((id) => id !== datasetId),
@@ -787,6 +793,12 @@ export default function Browse({
     }
   };
 
+  const clearSearch = () => {
+    onSearchTermChange?.("");
+    onSearchTermSubmit?.("");
+  };
+
+  const isFiltered = hasFilters(filters);
   const isPanelVisible = showSelectedPanel || isPanelClosing;
   const datasetSearchExamples = useDatasetSearchExamples();
   const shouldShowSmartExamples =
@@ -807,11 +819,14 @@ export default function Browse({
 
   const shouldShowPackageCarousel =
     datasetPackagingEnabled &&
+    !isChatPicker &&
     showSearchAndFilters !== false &&
     (searchTerm ?? "").trim().length > 0;
 
   return (
-    <div className="flex relative min-h-screen">
+    <div
+      className={`flex relative ${isChatPicker ? "min-h-full" : "min-h-screen"}`}
+    >
       <div
         className={`flex-1 transition-all duration-500 ease-out ${
           isPanelVisible || collectionPanel !== "closed" ? "sm:pr-[388px]" : ""
@@ -819,7 +834,10 @@ export default function Browse({
       >
         <div className="max-w-5xl mx-auto relative transition-all duration-500 ease-out py-4 sm:py-10">
           {/* Header */}
-          <div className="flex items-start sm:items-center justify-between mb-4 px-4 sm:px-6">
+          <div
+            hidden={isChatPicker}
+            className="flex items-start sm:items-center justify-between mb-4 px-4 sm:px-6"
+          >
             <div className="flex-1">
               {isEditingName ? (
                 // Inline editing mode
@@ -1086,7 +1104,7 @@ export default function Browse({
           )} */}
           </div>
           {/* Smart Search banner */}
-          {showSearchAndFilters !== false && (
+          {showSearchAndFilters !== false && !isChatPicker && (
             <div className="px-4 sm:px-6">
               <SmartSearch
                 enabled={isSmartSearchEnabled}
@@ -1120,14 +1138,7 @@ export default function Browse({
                     if (value.trim() === "") onSearchTermSubmit?.("");
                   }}
                   onSearch={(value) => onSearchTermSubmit?.(value)}
-                  onClear={() => {
-                    if (onSearchTermChange) {
-                      onSearchTermChange("");
-                    }
-                    if (onSearchTermSubmit) {
-                      onSearchTermSubmit("");
-                    }
-                  }}
+                  onClear={clearSearch}
                 />
               </div>
               {/* Smart search results are ranked by relevance: no filters. */}
@@ -1249,7 +1260,7 @@ export default function Browse({
                   ) : (
                     "Loading datasets…"
                   )
-                ) : (
+                ) : isChatPicker && error ? null : (
                   <>
                     Showing:{" "}
                     <span className="text-body-14-medium text-gray-750">
@@ -1313,6 +1324,16 @@ export default function Browse({
             ) : error ? (
               <div className="text-red-600 text-center py-8">
                 <ErrorMessage error={error} />
+                {onRetry && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="mx-auto mt-4 flex"
+                    onClick={onRetry}
+                  >
+                    Try again
+                  </Button>
+                )}
               </div>
             ) : (
               <div
@@ -1327,13 +1348,15 @@ export default function Browse({
                     key={dataset.id || `dataset-${index}`}
                     dataset={dataset}
                     onClick={() => handleDatasetClick(dataset)}
-                    isMultiSelected={currentSelectedDatasets.includes(
-                      dataset.id,
-                    )}
+                    isMultiSelected={
+                      currentSelectedDatasets.includes(dataset.id) ||
+                      alreadyInChat?.includes(dataset.id)
+                    }
                     onSelect={(isSelected) =>
                       handleDatasetSelect(dataset.id, isSelected)
                     }
                     showSelectButton
+                    isSelectionLocked={alreadyInChat?.includes(dataset.id)}
                     selectDisabledReason={
                       canSelect(dataset)
                         ? undefined
@@ -1351,6 +1374,7 @@ export default function Browse({
                       dataset.id,
                     )}
                     showAddButton={showAddButton}
+                    showFavoriteButton={!isChatPicker}
                     hasSidePanelOpen={
                       (showSelectedPanel && !isPanelClosing) ||
                       isCollectionPanelOpen
@@ -1381,7 +1405,37 @@ export default function Browse({
             {!isLoading && !error && filteredDatasets.length === 0 && (
               <div className="text-center py-18 space-y-2">
                 <SearchIcon className="w-10 h-10 mx-auto text-slate-350" />
-                {appliedSearchTerm && isSmartSearchEnabled ? (
+                {isChatPicker ? (
+                  <>
+                    <h3 className="text-body-16-semibold text-slate-850">
+                      {appliedSearchTerm
+                        ? `No datasets you can chat with match “${appliedSearchTerm}”${isFiltered ? " and the filters" : ""}.`
+                        : isFiltered
+                          ? "No datasets you can chat with match the filters."
+                          : "No datasets you can chat with were found."}
+                    </h3>
+                    {appliedSearchTerm && (
+                      <Button
+                        variant="tertiary"
+                        size="sm"
+                        className="mx-auto"
+                        onClick={clearSearch}
+                      >
+                        Clear search
+                      </Button>
+                    )}
+                    {isFiltered && (
+                      <Button
+                        variant="tertiary"
+                        size="sm"
+                        className="mx-auto"
+                        onClick={() => handleApplyFilters(getDefaultFilters())}
+                      >
+                        Clear filters
+                      </Button>
+                    )}
+                  </>
+                ) : appliedSearchTerm && isSmartSearchEnabled ? (
                   <>
                     <h3 className="text-body-16-semibold text-slate-850">
                       No datasets found for “{appliedSearchTerm}”.

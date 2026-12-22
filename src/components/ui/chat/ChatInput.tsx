@@ -13,7 +13,6 @@ interface ChatInputProps {
   value: string;
   onChange: (value: string) => void;
   onSend: () => void;
-  onAddDatasets: () => void;
   staticCollectionLabel?: string;
   collections?: {
     apiCollections: Collection[];
@@ -26,8 +25,6 @@ interface ChatInputProps {
   isLoading?: boolean;
   disabled?: boolean;
   error?: ShownError | null;
-  showAddDatasetsModal?: boolean;
-  showCollectionsButton?: boolean;
   placeholder?: string;
 }
 
@@ -42,7 +39,6 @@ export const ChatInput = React.forwardRef<ChatInputRef, ChatInputProps>(
       value,
       onChange,
       onSend,
-      onAddDatasets,
       staticCollectionLabel,
       collections,
       selectedCollection,
@@ -50,8 +46,6 @@ export const ChatInput = React.forwardRef<ChatInputRef, ChatInputProps>(
       isLoading = false,
       disabled = false,
       error = null,
-      showAddDatasetsModal = false,
-      showCollectionsButton = true,
       placeholder = "Ask me anything...",
     },
     ref,
@@ -199,17 +193,6 @@ export const ChatInput = React.forwardRef<ChatInputRef, ChatInputProps>(
                       onSelectCollection={onSelectCollection}
                       disabled={disabled}
                     />
-                  ) : showCollectionsButton ? (
-                    <Button
-                      variant="outline"
-                      onClick={onAddDatasets}
-                      disabled={disabled}
-                    >
-                      <span className="w-4 h-4 mr-2">📁</span>
-                      {selectedCollection
-                        ? selectedCollection.name.replace(/ Collection$/i, "")
-                        : "Collections"}
-                    </Button>
                   ) : null}
                 </div>
 

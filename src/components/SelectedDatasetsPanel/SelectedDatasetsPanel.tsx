@@ -11,6 +11,7 @@ import {
   ChevronUp,
   Database,
   PackagePlus,
+  Plus,
   X,
 } from "lucide-react";
 import React from "react";
@@ -30,6 +31,8 @@ interface SelectedDatasetsPanelProps {
   isRemoveDisabled?: boolean;
   customHeaderTitle?: string;
   onDeselectAll?: () => void;
+  onAddDatasets?: () => void;
+  isAddDisabled?: boolean;
   selectedPackageIds?: string[];
   packages?: DatasetPackage[];
   notice?: React.ReactNode;
@@ -48,6 +51,8 @@ export default function SelectedDatasetsPanel({
   isRemoveDisabled = false,
   customHeaderTitle,
   onDeselectAll,
+  onAddDatasets,
+  isAddDisabled = false,
   selectedPackageIds = [],
   packages = [],
   notice,
@@ -206,7 +211,10 @@ export default function SelectedDatasetsPanel({
         )}
       </div>
 
-      {(onDeselectAll || onChatWithData || onAddToCollection) && (
+      {(onDeselectAll ||
+        onChatWithData ||
+        onAddToCollection ||
+        onAddDatasets) && (
         <div className="p-4 bg-white flex-shrink-0">
           <div className="flex flex-col gap-4">
             {onChatWithData && (
@@ -237,6 +245,17 @@ export default function SelectedDatasetsPanel({
                   }`}
                 />
                 Add to collection
+              </Button>
+            )}
+            {onAddDatasets && (
+              <Button
+                disabled={isAddDisabled}
+                variant="outline"
+                className="flex-1"
+                onClick={onAddDatasets}
+              >
+                <Plus className="w-4 h-4 mr-1" />
+                Add datasets
               </Button>
             )}
             {onDeselectAll && (

@@ -96,6 +96,8 @@ interface DatasetCardProps {
   isSmartSearchEnabled?: boolean; // NEW PROP for smart search functionality
   defaultExpanded?: boolean; // TEMP: opens card by default in smart test mode
   selectDisabledReason?: string;
+  isSelectionLocked?: boolean;
+  showFavoriteButton?: boolean;
 }
 
 export default function DatasetCard({
@@ -115,6 +117,8 @@ export default function DatasetCard({
   isSmartSearchEnabled = false, // NEW PROP for smart search functionality
   defaultExpanded = false,
   selectDisabledReason,
+  isSelectionLocked = false,
+  showFavoriteButton = true,
 }: DatasetCardProps) {
   const selectReasonId = useId();
   const { toggleFavorite, isFavorite } = useDataset();
@@ -249,7 +253,7 @@ export default function DatasetCard({
               {dataset.maxSimilarity?.toFixed(2)} % Match
             </Chip>
           )}
-          {!isEditMode && (
+          {!isEditMode && showFavoriteButton && (
             <button
               onClick={handleStarClick}
               disabled={isFavoriteLoading}
@@ -342,7 +346,11 @@ export default function DatasetCard({
           <div className="flex items-center gap-2">
             {showSelectButton &&
               onSelect &&
-              (selectDisabledReason && !isMultiSelected ? (
+              (isSelectionLocked ? (
+                <Button variant="outline" size="sm" disabled>
+                  Selected
+                </Button>
+              ) : selectDisabledReason && !isMultiSelected ? (
                 <Tooltip content={selectDisabledReason} position="top">
                   <span
                     data-testid="select-disabled-reason"
