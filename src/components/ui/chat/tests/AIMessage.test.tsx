@@ -186,6 +186,40 @@ describe("AIMessage", () => {
     ).toBeVisible();
   });
 
+  it("passes the error of a partial answer to its note", () => {
+    render(
+      <AIMessage
+        message={{
+          ...defaultMessage,
+          content: "",
+          parts: [{ type: "markdown", markdown: "What worked" }],
+          hasMissingPart: true,
+          error: { text: "No data for July." },
+        }}
+      />,
+    );
+
+    expect(screen.getAllByText("No data for July.")).toHaveLength(1);
+  });
+
+  it("shows the error of a failed answer as plain text in place of its content", () => {
+    const text = "No **data** for July.";
+    render(
+      <AIMessage
+        message={{
+          ...defaultMessage,
+          error: { text, chain: [{ message: text, correlationId: "ref-1" }] },
+        }}
+      />,
+    );
+
+    expect(screen.getByText(text)).toBeVisible();
+    expect(screen.queryByTestId("ai-message-content")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Show error details" }),
+    ).toBeVisible();
+  });
+
   it("shows Sources in a row under the answer", () => {
     render(<AIMessage message={{ ...defaultMessage, sources: 3 }} />);
 

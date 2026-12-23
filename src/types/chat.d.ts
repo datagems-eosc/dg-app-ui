@@ -1,3 +1,5 @@
+import type { ShownError } from "@/lib/gatewayError";
+
 export interface Message {
   id: string;
   type: "user" | "ai";
@@ -8,6 +10,7 @@ export interface Message {
   datasetIds?: string[];
   parts?: AnswerPart[];
   hasMissingPart?: boolean;
+  error?: ShownError;
   latitude?: number;
   longitude?: number;
   recommendations?: string[];

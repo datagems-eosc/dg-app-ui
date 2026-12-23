@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { TablePart } from "@/types/chat";
 import { AnswerParts } from "./AnswerParts";
@@ -192,6 +193,40 @@ describe("AnswerParts", () => {
     expect(isBefore(screen.getByRole("cell", { name: "Athens" }), note)).toBe(
       true,
     );
+  });
+
+  it("adds the service's message and its details to the note", async () => {
+    const message = "The question can't be answered from **this** dataset.";
+    render(
+      <AnswerParts
+        parts={[{ type: "markdown", markdown: "First" }]}
+        hasMissingPart
+        error={{ text: message, chain: [{ message, correlationId: "ref-1" }] }}
+      />,
+    );
+
+    expect(screen.getByText(MISSING_PART)).toBeVisible();
+    expect(screen.getByText(message)).toBeVisible();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Show error details" }),
+    );
+    expect(screen.getByRole("dialog")).toHaveTextContent("ref-1");
+  });
+
+  it("offers the reference on the note alone", async () => {
+    render(
+      <AnswerParts
+        parts={[{ type: "markdown", markdown: "First" }]}
+        hasMissingPart
+        error={{ text: MISSING_PART, reference: "ref-1" }}
+      />,
+    );
+
+    expect(screen.getAllByText(MISSING_PART)).toHaveLength(1);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Show error details" }),
+    );
+    expect(screen.getByRole("dialog")).toHaveTextContent("ref-1");
   });
 
   it("replaces only the part that breaks while it is drawn", () => {

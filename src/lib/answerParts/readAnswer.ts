@@ -79,6 +79,7 @@ export function readAnswer(
     hasMissingPart: read.includes(null),
     sourceIds: [...new Set(sourceIds)],
     hasFailed: isFailedStatus(result.status),
+    error: null,
     logDetails: { kinds: entryKinds(entries) },
   };
 }

@@ -1,3 +1,4 @@
+import type { GatewayError } from "@/lib/gatewayError";
 import type { AnswerPart, TableData } from "@/types/chat";
 
 export interface ReadAnswer {
@@ -5,6 +6,7 @@ export interface ReadAnswer {
   hasMissingPart: boolean;
   sourceIds: string[];
   hasFailed: boolean;
+  error: GatewayError | null;
   logDetails: { kinds: number[] } | { types: string[] };
 }
 

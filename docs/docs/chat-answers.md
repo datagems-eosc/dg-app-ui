@@ -46,7 +46,17 @@ An output has no status of its own. An `execution` has a failed part when `error
 - When nothing can be shown, the answer reads "This question can't be answered from the selected data."
 - When a part breaks while it is drawn, the same note takes its place and the rest of the answer stays.
 
-The service's own failure text is neither shown nor logged. A new answer that is only partly shown logs a warning with the kind numbers, or with the output types Chat knows and "other" for the rest.
+The failure text of an entry is neither shown nor logged. A new answer that is only partly shown logs a warning with the kind numbers, or with the output types Chat knows and "other" for the rest.
+
+### Errors of an execution
+
+Each item of `execution.errors` is read in the common error format, by the rules of [Error messages](error-messages.md) for a failed request:
+
+- A message marked `visibility: "user"` replaces the cannot-answer text. In a partial answer it is shown under "Part of this answer couldn't be loaded."
+- Any other error keeps Chat's own text, and its message is not shown.
+- The info button opens the error details when there is a `correlationId`, or more than one message for users.
+
+One error is shown: the first with a message for users, otherwise the first with a `correlationId`. The log of a new answer keeps the details of that error when it has a `correlationId`, without its message.
 
 ## Generated text
 

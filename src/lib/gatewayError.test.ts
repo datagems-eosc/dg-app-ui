@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   GatewayError,
   GatewayErrorKind,
+  gatewayErrorFromAnswer,
   gatewayErrorFromNetworkFailure,
   gatewayErrorFromResponse,
   namesDataLocations,
@@ -15,6 +16,7 @@ import {
   GATEWAY_UPSTREAM_FAILED,
   QUESTION_UNANSWERABLE,
   serviceCause,
+  systemErrorBody,
   upstreamErrorCause,
   upstreamFailureBody as upstreamFailure,
 } from "./gatewayError.fixtures";
@@ -607,6 +609,67 @@ describe("gatewayErrorFromResponse with the common error format", () => {
         ? "The service is temporarily unavailable."
         : "Something went wrong.",
     );
+  });
+});
+
+describe("gatewayErrorFromAnswer", () => {
+  const COPY = "Own copy.";
+  const shown = (errors: unknown) => {
+    const error = gatewayErrorFromAnswer(errors);
+    return error && ownCopy(error, COPY);
+  };
+
+  it("shows a message written for users with its reference", () => {
+    expect(shown([serviceCause()])).toEqual({
+      text: QUESTION_UNANSWERABLE,
+      chain: [
+        { message: QUESTION_UNANSWERABLE, correlationId: CAUSE_CORRELATION_ID },
+      ],
+    });
+  });
+
+  it("shows the last cause written for users, as for a failed request", () => {
+    const body = commonErrorBody({ causes: [serviceCause()] });
+
+    expect(shown([body])).toEqual(
+      shownError(gatewayErrorFromResponse(424, body), COPY),
+    );
+  });
+
+  it("prefers the first error with a message for users", () => {
+    expect(
+      shown([
+        systemErrorBody(),
+        serviceCause(),
+        serviceCause({ message: "Another failure." }),
+      ])?.text,
+    ).toBe(QUESTION_UNANSWERABLE);
+  });
+
+  it.each([
+    ["marked system", systemErrorBody()],
+    ["without visibility", commonErrorBody({ visibility: undefined })],
+    ["with an unknown visibility", commonErrorBody({ visibility: "admin" })],
+    ["with a blank message", commonErrorBody({ message: " " })],
+    ["without a message", { correlationId: CORRELATION_ID }],
+  ])("keeps only the reference of an error %s", (_, error) => {
+    expect(shown([error])).toEqual({ text: COPY, reference: CORRELATION_ID });
+  });
+
+  it("finds the reference behind errors that have none", () => {
+    expect(
+      shown([null, "qwzx", { message: "qwzx" }, systemErrorBody()]),
+    ).toEqual({ text: COPY, reference: CORRELATION_ID });
+  });
+
+  it.each([
+    ["no errors", undefined],
+    ["null", null],
+    ["an empty list", []],
+    ["text", "qwzx"],
+    ["a list without errors", [null, "qwzx", 7]],
+  ])("is null for %s", (_, errors) => {
+    expect(gatewayErrorFromAnswer(errors)).toBeNull();
   });
 });
 

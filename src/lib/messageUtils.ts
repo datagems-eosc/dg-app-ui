@@ -3,19 +3,26 @@ import { hasItems, type ReadAnswer } from "@/lib/answerParts/parts";
 import { readAnswer } from "@/lib/answerParts/readAnswer";
 import { type Execution, readExecution } from "@/lib/answerParts/readExecution";
 import { ApiErrorMessage } from "@/lib/apiErrors";
+import { type GatewayError, ownCopy } from "@/lib/gatewayError";
 import { logWarn } from "@/lib/logger";
 import { toProposedDatasets } from "@/lib/proposedDataset";
 import type { Message, ProposedDataset } from "@/types/chat";
 
-/** A failed answer shows only the cannot-answer copy: no SQL, table or map. */
+const errorField = (
+  error: GatewayError | null,
+  text: ApiErrorMessage,
+): Pick<Message, "error"> => (error ? { error: ownCopy(error, text) } : {});
+
 const failedAnswerMessage = (
   id: string,
   timestamp: Message["timestamp"],
   datasetIds: string[],
+  error: GatewayError | null,
 ): Message => ({
   id,
   type: "ai",
   content: ApiErrorMessage.ANSWER_FAILED,
+  ...errorField(error, ApiErrorMessage.ANSWER_FAILED),
   timestamp,
   sources: datasetIds.length,
   relatedDatasetIds: datasetIds,
@@ -50,9 +57,9 @@ function answerMessage(
   askedDatasetIds: string[],
   coordinates: Coordinates,
 ): Message {
-  const { parts, hasMissingPart, sourceIds } = answer;
+  const { parts, hasMissingPart, sourceIds, error } = answer;
   if (parts.length === 0) {
-    return failedAnswerMessage(id, timestamp, askedDatasetIds);
+    return failedAnswerMessage(id, timestamp, askedDatasetIds, error);
   }
   const hasTable = parts.some((part) => part.type === "table");
   return {
@@ -62,6 +69,7 @@ function answerMessage(
     timestamp,
     parts,
     hasMissingPart,
+    ...errorField(error, ApiErrorMessage.ANSWER_PART_FAILED),
     sources: sourceIds.length,
     relatedDatasetIds: sourceIds,
     ...(hasTable && coordinates),
@@ -98,16 +106,19 @@ function logNewAnswer({
   parts,
   hasMissingPart,
   hasFailed,
+  error,
   logDetails,
 }: ReadAnswer): void {
+  const tracedError = error?.correlationId ? { error: error.details } : null;
   if (parts.length === 0) {
     logWarn(
       hasFailed ? "In-data answer failed" : "In-data answer had no result",
+      ...(tracedError ? [tracedError] : []),
     );
     return;
   }
   if (hasMissingPart || parts.some((part) => part.type === "unsupported")) {
-    logWarn("In-data answer shown in part", logDetails);
+    logWarn("In-data answer shown in part", { ...logDetails, ...tracedError });
   }
 }
 

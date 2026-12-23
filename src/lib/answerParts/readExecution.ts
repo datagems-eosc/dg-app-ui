@@ -1,3 +1,4 @@
+import { gatewayErrorFromAnswer } from "@/lib/gatewayError";
 import type { AnswerPart, TableData } from "@/types/chat";
 import {
   hasItems,
@@ -90,6 +91,7 @@ export function readExecution(
       hasFailed || read.includes(null) || outputs.some(isTableWithoutColumns),
     sourceIds: readSourceIds(shownOutputs, askedDatasetIds),
     hasFailed,
+    error: gatewayErrorFromAnswer(execution.errors),
     logDetails: { types: outputs.map(loggedType) },
   };
 }
