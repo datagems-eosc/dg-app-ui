@@ -229,6 +229,25 @@ describe("AnswerParts", () => {
     expect(screen.getByRole("dialog")).toHaveTextContent("ref-1");
   });
 
+  it.each([
+    ["no error", undefined],
+    ["an error without details", { text: "No data for July." }],
+    ["a reference", { text: MISSING_PART, reference: "ref-1" }],
+    [
+      "a service message with details",
+      {
+        text: "No data for July.",
+        chain: [{ message: "No data for July.", correlationId: "ref-1" }],
+      },
+    ],
+  ])("has one icon on the note with %s", (_, error) => {
+    render(<AnswerParts parts={[]} hasMissingPart error={error} />);
+
+    expect(screen.getByTestId("notice").querySelectorAll("svg")).toHaveLength(
+      1,
+    );
+  });
+
   it("replaces only the part that breaks while it is drawn", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const broken = { type: "table", table: null } as unknown as TablePart;

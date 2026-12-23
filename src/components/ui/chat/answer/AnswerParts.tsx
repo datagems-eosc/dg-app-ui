@@ -1,4 +1,4 @@
-import { ErrorMessage } from "@ui/ErrorMessage";
+import { ErrorMessage, hasDetails } from "@ui/ErrorMessage";
 import Markdown from "@ui/Markdown";
 import { Notice } from "@ui/Notice";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
@@ -44,11 +44,12 @@ function AnswerPartView({ part }: { part: AnswerPart }) {
 function MissingPartNote({ error }: { error?: ShownError }) {
   const text = ApiErrorMessage.ANSWER_PART_FAILED;
   if (!error) return <Notice tone="neutral" title={text} />;
+  const icon = !hasDetails(error);
   const message = <ErrorMessage error={error} />;
   return error.text === text ? (
-    <Notice tone="neutral" title={message} />
+    <Notice tone="neutral" icon={icon} title={message} />
   ) : (
-    <Notice tone="neutral" title={text} body={message} />
+    <Notice tone="neutral" icon={icon} title={text} body={message} />
   );
 }
 
