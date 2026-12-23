@@ -91,8 +91,9 @@ export default function DatasetMetadataSection({
   useEffect(() => {
     if (!completedJobId || refreshedJobId.current === completedJobId) return;
     refreshedJobId.current = completedJobId;
+    if (!open && workflowStatus === "succeeded") setJob(null);
     onRefresh();
-  }, [completedJobId, onRefresh]);
+  }, [completedJobId, onRefresh, open, workflowStatus, setJob]);
 
   function close() {
     setConfirmDiscard(false);

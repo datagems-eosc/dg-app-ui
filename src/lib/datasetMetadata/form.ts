@@ -4,11 +4,7 @@ import {
   fieldOfScienceCodes,
   fieldOfScienceNames,
 } from "@/lib/fieldsOfScience";
-import type {
-  DatasetMetadata,
-  DatasetMetadataUpdate,
-  MetadataWorkflowFieldError,
-} from "./gateway";
+import type { DatasetMetadata, DatasetMetadataUpdate } from "./gateway";
 import { DATASET_TEXT_LIMITS } from "./limits";
 
 export function editDraft(
@@ -47,27 +43,26 @@ export const emptyFormErrors: FormErrors = {
 };
 
 export function metadataWorkflowFormErrors(
-  issues: readonly MetadataWorkflowFieldError[],
+  fields: readonly string[],
 ): FormErrors {
-  const byField = new Map(
-    issues.map(({ field, message }) => [field.trim().toLowerCase(), message]),
-  );
+  const error = (field: string, label: string) =>
+    fields.includes(field) ? `Check the ${label}.` : undefined;
   return {
     basicInfo: {
-      title: byField.get("name"),
-      headline: byField.get("headline"),
-      description: byField.get("description"),
-      keywords: byField.get("keywords"),
+      title: error("name", "dataset title"),
+      headline: error("headline", "headline"),
+      description: error("description", "dataset description"),
+      keywords: error("keywords", "keywords"),
     },
     classification: {
-      fieldsOfScience: byField.get("fieldofscience"),
-      license: byField.get("license"),
-      languages: byField.get("language"),
-      countries: byField.get("country"),
+      fieldsOfScience: error("fieldofscience", "selected fields of science"),
+      license: error("license", "license"),
+      languages: error("language", "language codes"),
+      countries: error("country", "country"),
     },
     additionalInfo: {
-      referenceString: byField.get("citeas"),
-      sourceLink: byField.get("url"),
+      referenceString: error("citeas", "citation"),
+      sourceLink: error("url", "source URL"),
     },
   };
 }

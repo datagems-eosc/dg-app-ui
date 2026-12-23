@@ -147,8 +147,9 @@ function ScopedEditDataset({
 }: EditDatasetFormProps) {
   const { datasetMetadata, datasetPermissions, getFieldsOfScience } = useApi();
   const [state, setState] = useState<ReadState>({ kind: "loading" });
+  const [interrupted, setInterrupted] = useState<InterruptedEdit>();
   const [editingAfterFailure, setEditingAfterFailure] = useState(false);
-  const { job, setJob, checking } = useMetadataWorkflowJob(
+  const { job, setJob, checking, recheck } = useMetadataWorkflowJob(
     dialog ? null : datasetPermissions.scope,
     datasetId,
     datasetMetadata,
@@ -240,6 +241,10 @@ function ScopedEditDataset({
       <Notice tone="neutral" title="Checking for metadata updates" active />
     );
   if (showProgress) {
+    const resume = () => {
+      setJob(null);
+      setInterrupted((current) => current && { ...current, locked: false });
+    };
     const back = () =>
       router.push(getNavigationUrl(APP_ROUTES.DATASET_DETAILS(datasetId)));
     return (
@@ -250,14 +255,22 @@ function ScopedEditDataset({
           job={job}
           datasetId={datasetId}
           workflow={workflow}
-          onEditAfterFailure={() => {
-            setState({ kind: "loading" });
-            setEditingAfterFailure(true);
-          }}
-          onDone={() => {
-            setJob(null);
-            back();
-          }}
+          onEditAfterFailure={
+            interrupted
+              ? resume
+              : () => {
+                  setState({ kind: "loading" });
+                  setEditingAfterFailure(true);
+                }
+          }
+          onDone={
+            interrupted
+              ? resume
+              : () => {
+                  setJob(null);
+                  back();
+                }
+          }
         />
         <Button type="button" variant="outline" onClick={back}>
           Back to dataset
@@ -292,17 +305,27 @@ function ScopedEditDataset({
     }
     return (
       <EditableMetadataForm
+        interrupted={interrupted}
+        onConflict={(editor, retry) => {
+          setInterrupted({ editor, locked: true, retry });
+          setEditingAfterFailure(false);
+          setJob(null);
+          recheck();
+        }}
         dataset={state.dataset}
         vocabulary={state.vocabulary}
         startUpdate={datasetMetadata.startUpdate}
         failedSubmission={failed}
         retryFromCurrent={
-          retryFromCurrent || (editingAfterFailure && !job?.submission)
+          interrupted?.retry ||
+          retryFromCurrent ||
+          (editingAfterFailure && !job?.submission)
         }
         onStarted={
           dialog?.onStarted ??
           ((newJob) => {
             setEditingAfterFailure(false);
+            setInterrupted(undefined);
             setJob(newJob);
           })
         }
@@ -419,7 +442,15 @@ const SAVE_NOTICES = {
   },
 } satisfies Record<SaveState, SaveNotice | null>;
 
+type EditorState = {
+  source: DatasetMetadata;
+  draft: ReturnType<typeof editDraft>;
+};
+type InterruptedEdit = { editor: EditorState; locked: boolean; retry: boolean };
+
 function EditableMetadataForm({
+  interrupted,
+  onConflict,
   dataset,
   vocabulary,
   startUpdate,
@@ -430,6 +461,8 @@ function EditableMetadataForm({
   credentialVersion,
   dialog,
 }: {
+  interrupted?: InterruptedEdit;
+  onConflict: (editor: EditorState, retry: boolean) => void;
   dataset: DatasetMetadata;
   vocabulary: FieldOfScienceCategory[];
   startUpdate: ReturnType<typeof useApi>["datasetMetadata"]["startUpdate"];
@@ -442,6 +475,7 @@ function EditableMetadataForm({
 }) {
   const router = useRouter();
   const [{ source, draft }, setEditor] = useState(() => {
+    if (interrupted) return interrupted.editor;
     if (!failedSubmission) {
       return { source: dataset, draft: editDraft(dataset, vocabulary) };
     }
@@ -461,7 +495,9 @@ function EditableMetadataForm({
   });
   const setDraft = (next: typeof draft) => setEditor({ source, draft: next });
   const [errors, setErrors] = useState(emptyFormErrors);
-  const [saveState, setSaveState] = useState<SaveState>("idle");
+  const [saveState, setSaveState] = useState<SaveState>(
+    interrupted?.locked ? "process-active" : "idle",
+  );
   const blockedVersion = useRef<number>(credentialVersion);
   const pending = useRef<AbortController | null>(null);
   useLayoutEffect(() => () => pending.current?.abort(), []);
@@ -492,6 +528,8 @@ function EditableMetadataForm({
 
   const saving = saveState === "saving";
   const denied = saveState === "denied" || saveState === "unauthenticated";
+  const [pendingKeyword, setPendingKeyword] = useState(false);
+  const [pendingLanguage, setPendingLanguage] = useState(false);
   const isDirty =
     JSON.stringify(draft) !== JSON.stringify(editDraft(source, vocabulary));
   const notice: SaveNotice | null =
@@ -504,8 +542,8 @@ function EditableMetadataForm({
   const canSubmit = !notice?.locks && (isDirty || retry);
   const onDirtyChange = dialog?.onDirtyChange;
   useLayoutEffect(() => {
-    onDirtyChange?.(isDirty);
-  }, [isDirty, onDirtyChange]);
+    onDirtyChange?.(isDirty || pendingKeyword || pendingLanguage);
+  }, [isDirty, pendingKeyword, pendingLanguage, onDirtyChange]);
 
   function restrictAccess(access: "denied" | "unauthenticated") {
     if (access === "denied") dialog?.onRefreshNeeded();
@@ -515,7 +553,7 @@ function EditableMetadataForm({
 
   function showWriteError(error: unknown) {
     if (error instanceof MetadataWorkflowValidationError) {
-      setErrors(metadataWorkflowFormErrors(error.fieldErrors));
+      setErrors(metadataWorkflowFormErrors(error.fields));
       setSaveState("rejected");
       return;
     }
@@ -532,7 +570,8 @@ function EditableMetadataForm({
         restrictAccess("denied");
         break;
       case 409:
-        dialog?.onRefreshNeeded();
+        if (dialog) dialog.onRefreshNeeded();
+        else onConflict({ source, draft }, Boolean(retry));
         setSaveState("process-active");
         break;
       case 404:
@@ -625,6 +664,7 @@ function EditableMetadataForm({
         >
           <FormSectionLayout title="Basic information">
             <BasicInformation
+              onPendingKeywordChange={setPendingKeyword}
               data={draft.basicInfo}
               onChange={(basicInfo) => setDraft({ ...draft, basicInfo })}
               errors={errors.basicInfo}
@@ -632,6 +672,7 @@ function EditableMetadataForm({
           </FormSectionLayout>
           <FormSectionLayout title="Classification">
             <Classification
+              onPendingLanguageChange={setPendingLanguage}
               data={draft.classification}
               fieldsOfScienceOptions={vocabulary}
               existingLicense={source.license}

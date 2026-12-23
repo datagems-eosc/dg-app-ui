@@ -33,6 +33,7 @@ interface ClassificationData {
 
 interface ClassificationProps {
   data: ClassificationData;
+  onPendingLanguageChange?: (pending: boolean) => void;
   onChange: (data: ClassificationData) => void;
   errors: {
     fieldsOfScience?: string;
@@ -107,6 +108,7 @@ const mockLicensesWithDescriptions = [
 
 export function Classification({
   data,
+  onPendingLanguageChange,
   onChange,
   errors,
   showCollection = true,
@@ -398,6 +400,7 @@ export function Classification({
 
       <KeywordInput
         label="Languages"
+        onPendingChange={onPendingLanguageChange}
         value={data.languages}
         onChange={(languages) => handleFieldChange("languages", languages)}
         placeholder="Enter language codes separate with commas e.g. en, de, fr"

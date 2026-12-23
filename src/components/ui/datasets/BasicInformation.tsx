@@ -15,6 +15,7 @@ interface BasicInformationData {
 
 interface BasicInformationProps {
   data: BasicInformationData;
+  onPendingKeywordChange?: (pending: boolean) => void;
   onChange: (data: BasicInformationData) => void;
   errors: {
     title?: string;
@@ -26,6 +27,7 @@ interface BasicInformationProps {
 
 export function BasicInformation({
   data,
+  onPendingKeywordChange,
   onChange,
   errors,
 }: BasicInformationProps) {
@@ -77,6 +79,7 @@ export function BasicInformation({
 
       <KeywordInput
         label="Keywords"
+        onPendingChange={onPendingKeywordChange}
         value={data.keywords}
         onChange={(keywords) => handleFieldChange("keywords", keywords)}
         placeholder="Separate with commas e.g. encyclopedia, historical texts, knowledge graph"

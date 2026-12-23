@@ -152,7 +152,7 @@ it.each([
   },
   {
     status: 400,
-    notice: "Enter a description accepted by Gateway.",
+    notice: "Check the dataset description.",
     refresh: false,
   },
   {
@@ -176,7 +176,14 @@ it.each([
               code: 102,
               visibility: "user",
               message: "Validation failed",
-              context: { errors: [{ field: "Description", message: notice }] },
+              context: {
+                errors: [
+                  {
+                    field: "Description",
+                    message: "Internal validation detail",
+                  },
+                ],
+              },
             },
             { status },
           ),
@@ -193,6 +200,7 @@ it.each([
     const title = await changeTitle();
     fireEvent.click(button("Save changes"));
     expect(await screen.findByText(notice)).toBeVisible();
+    expect(screen.queryByText("Internal validation detail")).toBeNull();
     expect(title).toHaveValue("Edited readings");
     if (refresh) expect(button("Save changes")).toBeDisabled();
     if (status === 409)
@@ -376,15 +384,50 @@ it("preserves the draft on a same-account session refresh until discard is confi
   expect(await titleInput()).toHaveValue(dataset.name);
 });
 
-it("refreshes Details after reopening a completed update and verifying the saved values", async () => {
+it("keeps successful progress open while verifying the submitted values", async () => {
   workflowStatus = 2;
-  metadata.findActiveUpdate.mockResolvedValue("metadata-run");
   render(section());
-  fireEvent.click(await screen.findByRole("button", { name: "View progress" }));
-  expect(await screen.findByText("Dataset metadata refreshed")).toBeVisible();
+  await open();
+  await changeTitle();
+  metadata.read
+    .mockResolvedValueOnce(dataset)
+    .mockResolvedValue({ ...dataset, name: "Edited readings" });
+  fireEvent.click(button("Save changes"));
+  expect(await screen.findByText("Dataset metadata verified")).toBeVisible();
   expect(onRefresh).toHaveBeenCalledTimes(2);
 });
-
+it("clears a successful update while the dialog is closed", async () => {
+  workflowStatus = 2;
+  window.localStorage.setItem(storageKey, datasetId);
+  render(section());
+  await waitFor(() => expect(onRefresh).toHaveBeenCalledOnce());
+  expect(button("Edit metadata")).toBeEnabled();
+  expect(window.localStorage.getItem(storageKey)).toBeNull();
+});
+it.each([/Keywords/, /Languages/])(
+  "confirms discard for pending text in %s",
+  async (placeholder) => {
+    const user = userEvent.setup();
+    render(section());
+    await open();
+    const input = await screen.findByRole("textbox", { name: placeholder });
+    await user.type(input, "fr{Escape}");
+    expect(
+      screen.getByRole("dialog", { name: "Discard unsaved changes?" }),
+    ).toBeVisible();
+  },
+);
+it("does not submit a changed title when pressing Enter in science search", async () => {
+  const user = userEvent.setup();
+  render(section());
+  await open();
+  await changeTitle();
+  await user.type(
+    await screen.findByPlaceholderText("Search..."),
+    "earth{Enter}",
+  );
+  expect(metadata.startUpdate).not.toHaveBeenCalled();
+});
 it("recovers a failed science edit after the vocabulary becomes available without a reload", async () => {
   getFieldsOfScience
     .mockRejectedValueOnce(new Error("offline"))

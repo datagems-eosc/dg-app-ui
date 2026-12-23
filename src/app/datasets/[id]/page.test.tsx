@@ -290,7 +290,12 @@ it.each([false, true])(
       visibility.mockReturnValue("visible");
       fireEvent(document, new Event("visibilitychange"));
       await act(async () => {});
-      expect(status).toHaveTextContent("Update complete");
+      expect(
+        screen.queryByRole("button", { name: "View progress" }),
+      ).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Edit metadata" }),
+      ).toBeEnabled();
       expect(
         screen.getByRole("heading", {
           name: refreshFails ? "Coastal readings" : dataset.name,

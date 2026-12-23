@@ -14,6 +14,37 @@ import {
 } from "./page-test-support";
 
 describe("/datasets/add metadata editor", () => {
+  it("finds another update after 409 and returns to the unsaved draft", async () => {
+    const update = vi.fn(() => new Response(null, { status: 409 }));
+    const run = {
+      id: OTHER_PRINCIPAL,
+      processId: "40bafc09-ffdd-4b21-a11d-adc2f886fcf7",
+      status: 2,
+      dataset: { id: PRINCIPAL },
+    };
+    stubFetch(editableDataset(), update, {
+      workflow: (path) =>
+        Response.json(
+          path.endsWith("/query")
+            ? { items: update.mock.calls.length ? [{ ...run, status: 0 }] : [] }
+            : path.endsWith("/config")
+              ? { items: [] }
+              : run,
+        ),
+    });
+    mountEditRoute();
+    fireEvent.change(await screen.findByRole("textbox", { name: /Title/ }), {
+      target: { value: "Unsaved title" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByText("Metadata update progress")).toBeVisible();
+    fireEvent.click(await screen.findByRole("button", { name: "Done" }));
+    expect(await screen.findByRole("textbox", { name: /Title/ })).toHaveValue(
+      "Unsaved title",
+    );
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
+    expect(update).toHaveBeenCalledOnce();
+  });
   it("keeps metadata editing off by default even when the editor has a Gateway grant", async () => {
     const urls = stubFetch(editableDataset());
     mountEditRoute(PRINCIPAL, false);

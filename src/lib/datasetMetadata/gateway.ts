@@ -117,13 +117,8 @@ type Transport = (
   policy: AuthRetryPolicy,
 ) => Promise<Response>;
 
-export interface MetadataWorkflowFieldError {
-  field: string;
-  message: string;
-}
-
 export class MetadataWorkflowValidationError extends Error {
-  constructor(readonly fieldErrors: readonly MetadataWorkflowFieldError[]) {
+  constructor(readonly fields: readonly string[]) {
     super("Metadata validation failed");
   }
 }
@@ -140,12 +135,10 @@ async function workflowFieldErrors(response: Response) {
     !Array.isArray(envelope.context?.errors)
   )
     return [];
-  return envelope.context.errors.filter(
-    (issue): issue is MetadataWorkflowFieldError =>
-      typeof issue?.field === "string" &&
-      issue.field.trim() !== "" &&
-      typeof issue.message === "string" &&
-      issue.message.trim() !== "",
+  return envelope.context.errors.flatMap((issue) =>
+    typeof issue?.field === "string" && issue.field.trim()
+      ? [issue.field.trim().toLowerCase()]
+      : [],
   );
 }
 
