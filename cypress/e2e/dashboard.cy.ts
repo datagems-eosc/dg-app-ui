@@ -4,6 +4,6 @@ describe("dashboard (assumes global login)", () => {
     // This test should therefore only assert that the app redirected to the dashboard
     // and that a dashboard-specific UI element is visible.
     cy.url({ timeout: 30000 }).should("include", "/browse");
-    cy.contains(/Add Dataset/i, { timeout: 10000 }).should("be.visible");
+    cy.contains(/Onboard Dataset/i, { timeout: 10000 }).should("be.visible");
   });
 });

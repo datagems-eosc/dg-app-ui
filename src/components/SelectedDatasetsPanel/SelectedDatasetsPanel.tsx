@@ -250,11 +250,15 @@ export default function SelectedDatasetsPanel({
             {onAddDatasets && (
               <Button
                 disabled={isAddDisabled}
-                variant="outline"
-                className="flex-1"
+                variant="primary"
+                className="flex-1 flex items-center gap-2"
                 onClick={onAddDatasets}
               >
-                <Plus className="w-4 h-4 mr-1" />
+                <Plus
+                  className={`w-4 h-4 !stroke-icon ${
+                    isAddDisabled ? "!stroke-slate-350" : ""
+                  }`}
+                />
                 Add datasets
               </Button>
             )}
