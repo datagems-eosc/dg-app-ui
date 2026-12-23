@@ -25,6 +25,7 @@ import {
   type AccessAction,
   type CapabilityDecision,
   DATASET_CAPABILITY_LABELS,
+  DATASET_PERMISSION_NAMES,
   type DatasetSharingState,
   type DecodedCallerPermissions,
   EVERYONE_SEMANTIC,
@@ -100,6 +101,22 @@ export function datasetPermissionEvidence(
 const containsName = (evidence: PermissionSetEvidence, name: string): boolean =>
   evidence.kind === "read" &&
   evidence.names.some((candidate) => canonical(candidate) === canonical(name));
+
+export function canEditDataset(
+  permissions: unknown,
+  global: PermissionSetEvidence = PERMISSIONS_NOT_READ,
+): boolean {
+  const name = DATASET_PERMISSION_NAMES.edit;
+  return (
+    containsName(global, name) ||
+    (Array.isArray(permissions) &&
+      permissions.some(
+        (permission) =>
+          typeof permission === "string" &&
+          canonical(permission) === canonical(name),
+      ))
+  );
+}
 
 /**
  * Whether this evidence can speak about `name` at all. A completed read that

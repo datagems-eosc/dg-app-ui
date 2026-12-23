@@ -3,14 +3,16 @@
 import { Button } from "@ui/Button";
 import { ErrorMessage } from "@ui/ErrorMessage";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import DashboardLayout from "@/components/DashboardLayout";
 import DatasetDetailsPageContent from "@/components/DatasetDetailsPage/DatasetDetailsPageContent";
 import { APP_ROUTES } from "@/config/appUrls";
+import { useFeatureFlag } from "@/contexts/FeatureFlagsContext";
 import type { DatasetPlus } from "@/data/dataset";
 import { useApi } from "@/hooks/useApi";
 import { decodeCallerPermissions } from "@/lib/datasetPermissions/decode";
 import {
+  canEditDataset,
   datasetPermissionEvidence,
   decideAction,
   PERMISSIONS_FAILED,
@@ -43,7 +45,13 @@ type DatasetErrorKind = keyof typeof DATASET_ERROR_MESSAGES;
 
 type DatasetReadState =
   | { owner: string | null; status: "loading" }
-  | { owner: string; status: "success"; dataset: DatasetPlus }
+  | {
+      owner: string;
+      status: "success";
+      dataset: DatasetPlus;
+      canEditMetadata: boolean;
+      refreshFailed?: boolean;
+    }
   | {
       owner: string;
       status: "error";
@@ -52,10 +60,14 @@ type DatasetReadState =
     };
 
 export default function DatasetDetailsPage() {
-  const [attempt, setAttempt] = useState(0);
+  const [request, setRequest] = useState<{
+    attempt: number;
+    refreshOwner?: string;
+  }>({ attempt: 0 });
   const params = useParams();
   const router = useRouter();
   const searchParams = useSearchParams();
+  const metadataEditEnabled = useFeatureFlag("datasetMetadataEdit");
   const api = useApi();
   const principalId = api.datasetPermissions.scope?.principalId ?? null;
   // Reload on a dataset or account change, or on Try again. Keep the current
@@ -110,17 +122,31 @@ export default function DatasetDetailsPage() {
   const owner =
     datasetId && principalId ? JSON.stringify([datasetId, principalId]) : null;
 
+  const refreshMetadata = useCallback(() => {
+    if (owner) {
+      setRequest(({ attempt }) => ({
+        attempt: attempt + 1,
+        refreshOwner: owner,
+      }));
+    }
+  }, [owner]);
+
   useEffect(() => {
     if (!datasetId || !api.hasToken || !principalId || !owner) {
       setRead({ owner: null, status: "loading" });
       return;
     }
 
+    const refreshing = request.refreshOwner === owner;
     let isCancelled = false;
     const controller = new AbortController();
 
     const fetchDataset = async () => {
-      setRead({ owner, status: "loading" });
+      setRead((previous) =>
+        refreshing && previous.owner === owner && previous.status === "success"
+          ? previous
+          : { owner, status: "loading" },
+      );
 
       try {
         const [apiDataset, global] = await Promise.all([
@@ -189,7 +215,14 @@ export default function DatasetDetailsPage() {
             "Manage",
           ];
         if (isCancelled) return;
-        setRead({ owner, status: "success", dataset: mappedDataset });
+        setRead({
+          owner,
+          status: "success",
+          dataset: mappedDataset,
+          canEditMetadata:
+            mappedDataset.id?.toLowerCase() === datasetId.toLowerCase() &&
+            canEditDataset(apiDataset.permissions, global.evidence),
+        });
       } catch (err) {
         if (isCancelled) return;
         logApiError("fetchDataset", err, { datasetId });
@@ -205,7 +238,19 @@ export default function DatasetDetailsPage() {
           kind === "request-failed"
             ? ownCopy(err, DATASET_ERROR_MESSAGES["request-failed"])
             : undefined;
-        setRead({ owner, status: "error", kind, failure });
+        setRead((previous) => {
+          if (
+            refreshing &&
+            previous.status === "success" &&
+            previous.owner === owner &&
+            status !== 401 &&
+            status !== 403 &&
+            status !== 404
+          ) {
+            return { ...previous, refreshFailed: true };
+          }
+          return { owner, status: "error", kind, failure };
+        });
       }
     };
 
@@ -215,7 +260,7 @@ export default function DatasetDetailsPage() {
       isCancelled = true;
       controller.abort();
     };
-  }, [attempt, datasetId, principalId, owner, api.hasToken]);
+  }, [request, datasetId, principalId, owner, api.hasToken]);
 
   const errorKind: DatasetErrorKind | null = !datasetId
     ? "missing-id"
@@ -271,7 +316,11 @@ export default function DatasetDetailsPage() {
               )}
             </h1>
             {errorKind === "request-failed" && (
-              <Button onClick={() => setAttempt((value) => value + 1)}>
+              <Button
+                onClick={() =>
+                  setRequest(({ attempt }) => ({ attempt: attempt + 1 }))
+                }
+              >
                 Try again
               </Button>
             )}
@@ -290,11 +339,29 @@ export default function DatasetDetailsPage() {
 
   return (
     <DashboardLayout>
+      {read.status === "success" && read.refreshFailed && (
+        <div
+          role="alert"
+          className="flex items-center gap-3 px-6 py-3 text-body-14-regular text-slate-850"
+        >
+          <span>Couldn&apos;t refresh the dataset.</span>
+          <Button size="sm" variant="outline" onClick={refreshMetadata}>
+            Reload
+          </Button>
+        </div>
+      )}
       <DatasetDetailsPageContent
         key={owner}
         dataset={dataset}
         fieldsOfSciencePending={fieldsOfScience === null}
         returnToRoles={returnTo === "settings-roles"}
+        onRefreshMetadata={
+          metadataEditEnabled &&
+          read.status === "success" &&
+          read.canEditMetadata
+            ? refreshMetadata
+            : undefined
+        }
       />
     </DashboardLayout>
   );

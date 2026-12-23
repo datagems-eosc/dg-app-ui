@@ -17,6 +17,7 @@ interface VocabularyResponse {
 // the categories it produced once they are usable.
 let fieldsOfScienceRequest: Promise<FieldOfScienceCategory[]> | null = null;
 let fieldsOfScienceLoaded: FieldOfScienceCategory[] | null = null;
+let licensePrincipal: string | null = null;
 let licensesRequest: Promise<LicenseOption[]> | null = null;
 
 type LicenseOption = {
@@ -105,8 +106,10 @@ export function cachedFieldsOfScience(): FieldOfScienceCategory[] | null {
 
 export function loadLicenses(
   request: () => Promise<unknown>,
+  principalId: string | null = null,
 ): Promise<LicenseOption[]> {
-  if (!licensesRequest) {
+  if (!licensesRequest || licensePrincipal !== principalId) {
+    licensePrincipal = principalId;
     const pending = request().then(processLicenses);
     licensesRequest = pending;
     const discard = () => {
@@ -159,4 +162,5 @@ export function clearVocabularyCache() {
   fieldsOfScienceRequest = null;
   fieldsOfScienceLoaded = null;
   licensesRequest = null;
+  licensePrincipal = null;
 }

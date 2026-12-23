@@ -16,6 +16,7 @@ import { logError } from "@/lib/logger";
 import { loadFieldsOfScience, loadLicenses } from "@/lib/vocabularyService";
 import HierarchicalDropdown from "../HierarchicalDropdown";
 import { Input } from "../Input";
+import { InlineNotice } from "../Notice";
 import { Select } from "../Select";
 import { KeywordInput } from "./KeywordInput";
 import { LicenseCard } from "./LicenseCard";
@@ -31,6 +32,7 @@ interface ClassificationData {
 
 interface ClassificationProps {
   data: ClassificationData;
+  onPendingLanguageChange?: (pending: boolean) => void;
   onChange: (data: ClassificationData) => void;
   errors: {
     fieldsOfScience?: string;
@@ -58,6 +60,8 @@ interface ClassificationProps {
   requireCountry?: boolean;
   /** Onboarding accepts a one-element array; other consumers keep multiple values. */
   singleCountry?: boolean;
+  fieldsOfScienceOptions?: FieldOfScienceCategory[];
+  existingLicense?: string;
 }
 
 // Mock collections data - fallback when API collections are not available
@@ -103,13 +107,17 @@ const mockLicensesWithDescriptions = [
 
 export function Classification({
   data,
+  onPendingLanguageChange,
   onChange,
   errors,
   showCollection = true,
   requireCountry = false,
   singleCountry = false,
+  fieldsOfScienceOptions,
+  existingLicense,
 }: ClassificationProps) {
-  const api = useApi();
+  const { hasToken, sessionPrincipalId, getFieldsOfScience, getLicenses } =
+    useApi();
   const { collections: apiCollections, isLoadingApiCollections } =
     useCollections();
   const [fieldsOfScienceCategories, setFieldsOfScienceCategories] = useState<
@@ -122,14 +130,13 @@ export function Classification({
   const [isLoadingLicenses, setIsLoadingLicenses] = useState(true);
   const [selectedLicense, setSelectedLicense] = useState<any>(null);
   const [customLicenseName, setCustomLicenseName] = useState<string>("");
+  const loadOwnFields = fieldsOfScienceOptions === undefined;
+  const canAddCustomLicense = existingLicense === undefined;
 
-  // Fetch fields of science and licenses
   useEffect(() => {
-    if (!api.hasToken) return;
-
-    // Fetch fields of science
+    if (!hasToken || !loadOwnFields) return;
     setIsLoadingFields(true);
-    loadFieldsOfScience(api.getFieldsOfScience)
+    loadFieldsOfScience(getFieldsOfScience)
       .then(setFieldsOfScienceCategories)
       .catch((error) => {
         logError("Error fetching fields of science", error);
@@ -138,25 +145,38 @@ export function Classification({
       .finally(() => {
         setIsLoadingFields(false);
       });
+  }, [getFieldsOfScience, hasToken, loadOwnFields]);
 
-    // Fetch licenses
+  useEffect(() => {
+    if (!hasToken) return;
+    let active = true;
     setIsLoadingLicenses(true);
-    loadLicenses(api.getLicenses)
+    loadLicenses(
+      () =>
+        canAddCustomLicense
+          ? getLicenses()
+          : getLicenses({ retryOn401: false }),
+      sessionPrincipalId,
+    )
       .then((licenseOptions) => {
+        if (!active) return;
         setLicenses([
           ...licenseOptions,
           { value: "custom", label: "Add Custom License" },
         ]);
       })
       .catch((error) => {
+        if (!active) return;
         logError("Error fetching licenses", error);
-        // Use mock data as fallback
-        setLicenses(mockLicensesWithDescriptions);
+        setLicenses(canAddCustomLicense ? mockLicensesWithDescriptions : []);
       })
       .finally(() => {
-        setIsLoadingLicenses(false);
+        if (active) setIsLoadingLicenses(false);
       });
-  }, [api.hasToken]);
+    return () => {
+      active = false;
+    };
+  }, [canAddCustomLicense, getLicenses, hasToken, sessionPrincipalId]);
 
   const handleFieldChange = (field: keyof ClassificationData, value: any) => {
     onChange({
@@ -167,7 +187,7 @@ export function Classification({
 
   const handleLicenseChange = (licenseValue: string) => {
     handleFieldChange("license", licenseValue);
-    if (licenseValue === "custom") {
+    if (canAddCustomLicense && licenseValue === "custom") {
       setSelectedLicense(null);
       // Keep previously typed custom name; do not clear automatically
     } else {
@@ -247,15 +267,39 @@ export function Classification({
     .filter((l) => l.value !== "custom")
     .map((license) => ({ value: license.value, label: license.label }));
 
-  const groupedLicenseOptions = isLoadingLicenses
-    ? []
-    : [
-        {
-          label: "Custom",
-          options: [{ value: "custom", label: "Add Custom License" }],
-        },
-        { label: "Default", options: defaultLicenseOptions },
-      ];
+  const groupedLicenseOptions = [];
+  if (!isLoadingLicenses) {
+    if (canAddCustomLicense) {
+      groupedLicenseOptions.push({
+        label: "Custom",
+        options: [{ value: "custom", label: "Add Custom License" }],
+      });
+    } else if (
+      existingLicense &&
+      !defaultLicenseOptions.some(
+        (license) => license.value === existingLicense,
+      )
+    ) {
+      groupedLicenseOptions.push({
+        label: "Current",
+        options: [
+          {
+            value: existingLicense,
+            label:
+              mockLicensesWithDescriptions.find(
+                (license) =>
+                  license.value !== "custom" &&
+                  license.value === existingLicense.toLowerCase(),
+              )?.label ?? existingLicense,
+          },
+        ],
+      });
+    }
+    groupedLicenseOptions.push({
+      label: "Default",
+      options: defaultLicenseOptions,
+    });
+  }
 
   return (
     <div className="space-y-4 sm:space-y-6">
@@ -264,17 +308,23 @@ export function Classification({
         <h4 className="text-body-14-medium sm:text-sm font-medium text-gray-750 mb-1">
           Field of Science <span className="ml-0.5 text-red-550">*</span>
         </h4>
-        {isLoadingFields ? (
+        {loadOwnFields && isLoadingFields ? (
           <div className="flex justify-center items-center h-16 sm:h-20">
             <div className="animate-spin rounded-full h-5 w-5 sm:h-6 sm:w-6 border-b-2 border-blue-600"></div>
           </div>
+        ) : fieldsOfScienceOptions?.length === 0 ? (
+          <InlineNotice
+            tone="caution"
+            title="Fields of science are unavailable."
+            body="Any saved values are kept."
+          />
         ) : (
           <HierarchicalDropdown
             selectedCodes={data.fieldsOfScience}
             onSelectedCodesChange={(codes) =>
               handleFieldChange("fieldsOfScience", codes)
             }
-            categories={fieldsOfScienceCategories}
+            categories={fieldsOfScienceOptions ?? fieldsOfScienceCategories}
             placeholder="Search..."
             searchPlaceholder="Search..."
             noOptionsText="No fields of science found"
@@ -325,7 +375,7 @@ export function Classification({
           error={errors.license}
         />
 
-        {data.license === "custom" ? (
+        {canAddCustomLicense && data.license === "custom" ? (
           <div className="mt-3">
             <Input
               name="customLicenseName"
@@ -353,6 +403,7 @@ export function Classification({
 
       <KeywordInput
         label="Languages"
+        onPendingChange={onPendingLanguageChange}
         value={data.languages}
         onChange={(languages) => handleFieldChange("languages", languages)}
         placeholder="Enter language codes separate with commas e.g. en, de, fr"

@@ -141,6 +141,9 @@ export default function HierarchicalDropdown({
         <Input
           type="text"
           value={searchTerm}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") event.preventDefault();
+          }}
           onChange={(e) => setSearchTerm(e.target.value)}
           placeholder={searchPlaceholder}
           rightIcon={<Search className="w-4 h-4 icon" />}

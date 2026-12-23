@@ -52,8 +52,8 @@ describe("decodeStatus", () => {
   });
 
   it("keeps a status outside the contract as unknown with its code", () => {
-    const result = decodeStatus(7, "status");
-    expect(result.ok && result.value).toEqual({ kind: "unknown", code: 7 });
+    const result = decodeStatus(4, "status");
+    expect(result.ok && result.value).toEqual({ kind: "unknown", code: 4 });
   });
 
   it("rejects an absent status", () => {

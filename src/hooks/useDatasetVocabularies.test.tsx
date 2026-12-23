@@ -5,6 +5,7 @@ import { clearVocabularyCache } from "@/lib/vocabularyService";
 import { useDatasetVocabularies } from "./useDatasetVocabularies";
 
 const api = {
+  sessionPrincipalId: "alice",
   hasToken: true,
   getFieldsOfScience: vi.fn(),
   getLicenses: vi.fn(),
@@ -166,5 +167,32 @@ describe("useDatasetVocabularies", () => {
 
     expect(api.getFieldsOfScience).toHaveBeenCalledTimes(1);
     expect(api.getLicenses).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops the previous account's licences and ignores late responses on account switches", async () => {
+    let finish!: (licenses: string[]) => void;
+
+    api.getLicenses
+      .mockResolvedValueOnce(["Alice"])
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+      )
+      .mockResolvedValueOnce(["Carol"]);
+    const { result, rerender } = renderHook(useDatasetVocabularies);
+    await waitFor(() =>
+      expect(result.current.licenses[0]?.value).toBe("Alice"),
+    );
+    api.sessionPrincipalId = "bob";
+    rerender();
+    expect(result.current.licenses).toEqual([]);
+    api.sessionPrincipalId = "carol";
+    rerender();
+    await waitFor(() =>
+      expect(result.current.licenses[0]?.value).toBe("Carol"),
+    );
+    await act(async () => finish(["Bob"]));
+    expect(result.current.licenses.map((l) => l.value)).toEqual(["Carol"]);
   });
 });
