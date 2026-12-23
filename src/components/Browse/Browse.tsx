@@ -798,7 +798,7 @@ export default function Browse({
     onSearchTermSubmit?.("");
   };
 
-  const isFiltered = hasFilters(filters);
+  const isFiltered = !isSmartSearchEnabled && hasFilters(filters);
   const isPanelVisible = showSelectedPanel || isPanelClosing;
   const datasetSearchExamples = useDatasetSearchExamples();
   const shouldShowSmartExamples =
@@ -1106,7 +1106,7 @@ export default function Browse({
           )} */}
           </div>
           {/* Smart Search banner */}
-          {showSearchAndFilters !== false && !isChatPicker && (
+          {showSearchAndFilters !== false && (
             <div className="px-4 sm:px-6">
               <SmartSearch
                 enabled={isSmartSearchEnabled}

@@ -337,11 +337,10 @@ describe("ChatDatasetPicker – datasets the user may chat with", () => {
 });
 
 describe("ChatDatasetPicker – what it leaves out", () => {
-  it("offers no Smart search and no collection actions", async () => {
+  it("offers no collection actions", async () => {
     renderPicker();
     await cardOf("Rainfall");
 
-    expect(screen.queryByText(/smart search/i)).toBeNull();
     expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
     expect(
       screen.queryByRole("button", { name: "Add to favorites" }),
@@ -349,6 +348,107 @@ describe("ChatDatasetPicker – what it leaves out", () => {
     expect(
       screen.queryByRole("button", { name: "Selected dataset actions" }),
     ).toBeNull();
+  });
+});
+
+describe("ChatDatasetPicker – Smart search", () => {
+  const smartSwitch = () =>
+    screen.getByRole("button", { name: "Smart search switch" });
+  const discovered = (dataset: unknown) => ({
+    dataset,
+    maxSimilarity: 0.8,
+    hits: [{ content: "Monthly rain totals", similarity: 0.8 }],
+  });
+
+  it("starts with the name search", async () => {
+    renderPicker();
+    await cardOf("Rainfall");
+
+    expect(smartSwitch()).toHaveAttribute("aria-pressed", "false");
+    expect(api.searchCrossDataset).not.toHaveBeenCalled();
+  });
+
+  it("lists only the found datasets the user may chat with", async () => {
+    api.searchCrossDataset.mockResolvedValue({
+      result: [
+        discovered(browseOnly("x", "Locked")),
+        discovered({ id: "y", name: "Unknown access" }),
+        discovered(usable("z", "Precipitation")),
+      ],
+    });
+    renderPicker();
+    await cardOf("Rainfall");
+    await userEvent.click(smartSwitch());
+    await search("where does it rain");
+
+    expect(await screen.findByText("Precipitation")).toBeInTheDocument();
+    expect(screen.queryByText("Locked")).toBeNull();
+    expect(screen.queryByText("Unknown access")).toBeNull();
+    expect(api.searchCrossDataset).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ query: "where does it rain" }),
+    );
+  });
+
+  it("keeps the picks when Smart search is turned on and off", async () => {
+    api.searchCrossDataset.mockResolvedValue({
+      result: [discovered(usable("z", "Precipitation"))],
+    });
+    const { onAdd } = renderPicker();
+    await pick("Rainfall");
+    await userEvent.click(smartSwitch());
+    await search("where does it rain");
+    await pick("Precipitation");
+    await userEvent.click(smartSwitch());
+    await cardOf("Census");
+    await userEvent.click(
+      screen.getByRole("button", { name: "Add Selected (2)" }),
+    );
+
+    expect(onAdd).toHaveBeenCalledExactlyOnceWith([
+      expect.objectContaining({ id: "a" }),
+      expect.objectContaining({ id: "z" }),
+    ]);
+  });
+
+  it("repeats a failed Smart search on retry", async () => {
+    api.searchCrossDataset
+      .mockRejectedValueOnce(
+        gatewayErrorFromResponse(424, upstreamFailureBody(503)),
+      )
+      .mockResolvedValueOnce({
+        result: [discovered(usable("z", "Precipitation"))],
+      });
+    renderPicker();
+    await cardOf("Rainfall");
+    await userEvent.click(smartSwitch());
+    await search("where does it rain");
+
+    expect(
+      await screen.findByText(/Smart search is not available right now/),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByText("Precipitation")).toBeInTheDocument();
+    expect(api.searchCrossDataset).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not blame filters, which Smart search ignores, for an empty result", async () => {
+    api.searchCrossDataset.mockResolvedValue({ result: [] });
+    renderPicker();
+    await cardOf("Rainfall");
+    await userEvent.click(screen.getByRole("button", { name: "Filter" }));
+    await userEvent.click(await screen.findByText("MIT"));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Apply Filters" }),
+    );
+    await cardOf("Rainfall");
+    await userEvent.click(smartSwitch());
+    await search("volcano");
+
+    expect(
+      await screen.findByText("No datasets you can chat with match “volcano”."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
   });
 });
 

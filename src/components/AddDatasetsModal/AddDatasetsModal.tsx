@@ -9,16 +9,12 @@ import { useModalFocus } from "@/hooks/useModalFocus";
 import { logDebug } from "@/lib/logger";
 import Browse from "../Browse";
 
-type DatasetSearch = ReturnType<typeof useDatasetSearch>;
-type DatasetListSearch = Omit<DatasetSearch, "onSmartSearchToggle"> &
-  Partial<Pick<DatasetSearch, "onSmartSearchToggle">>;
-
 type AddDatasetsModalProps = {
   isVisible: boolean;
   onClose: () => void;
   alreadyInChat?: readonly string[];
   isAddDisabled?: boolean;
-  search: DatasetListSearch;
+  search: ReturnType<typeof useDatasetSearch>;
   onRecordsSelected: (selectedDatasets: Dataset[]) => void;
 };
 

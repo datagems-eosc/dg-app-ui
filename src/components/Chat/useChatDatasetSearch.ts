@@ -45,8 +45,6 @@ export function useChatDatasetSearch() {
     ...search,
     datasets,
     totalCount: undefined,
-    isSmartSearchEnabled: false,
-    onSmartSearchToggle: undefined,
     isLoading:
       search.isLoading ||
       !settled ||
