@@ -10,7 +10,6 @@ export async function queryDatasetsByIds<T = unknown>(
   api: DatasetQueryApi,
   ids: readonly string[],
   fields: readonly string[],
-  extra: Record<string, unknown> = {},
 ): Promise<T[]> {
   const pages: string[][] = [];
   for (let start = 0; start < ids.length; start += MAX_DATASETS_PER_QUERY) {
@@ -23,7 +22,6 @@ export async function queryDatasetsByIds<T = unknown>(
         ids: page,
         page: { Offset: 0, Size: page.length },
         Order: { Items: ["+code"] },
-        ...extra,
       }),
     ),
   );

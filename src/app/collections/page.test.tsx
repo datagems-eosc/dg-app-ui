@@ -112,3 +112,14 @@ it("finds members beyond the preview and passes only visible IDs to Chat", () =>
   expect(screen.getByText("No matching collections")).toBeVisible();
   expect(state.refresh).not.toHaveBeenCalled();
 });
+it("keeps unnamed members in the count without rendering a blank chip", () => {
+  const members = state.collections[0].datasets;
+  state.collections[0].datasets = [{ id: "a", name: "" }, ...members.slice(1)];
+  try {
+    render(<MyCollections />);
+    expect(screen.getByText("3 datasets")).toBeVisible();
+    expect(screen.getByText("Encyclopaedia")).toBeVisible();
+  } finally {
+    state.collections[0].datasets = members;
+  }
+});

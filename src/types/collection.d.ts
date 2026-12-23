@@ -5,7 +5,7 @@ export interface Collection {
   datasetCount?: number;
   datasetIds?: string[];
   permissions?: string[];
-  datasets?: Array<{ id: string; code: string; name: string }>;
+  datasets?: Array<{ id: string; code?: string; name?: string }>;
   icon?: string;
   createdAt?: Date;
 }
@@ -14,7 +14,7 @@ export interface ApiCollection {
   id: string;
   code?: string;
   name: string;
-  datasets?: Array<{ id: string; code: string; name: string }>;
+  datasets?: Array<{ id: string; code?: string; name?: string }>;
   datasetCount?: number;
   datasetIds?: string[];
   permissions?: string[];

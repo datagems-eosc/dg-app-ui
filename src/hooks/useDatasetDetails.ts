@@ -8,17 +8,12 @@ import { logWarn } from "@/lib/logger";
 
 const DETAIL_FIELDS = [
   "id",
-  "code",
   "name",
   "description",
   "size",
   "datePublished",
   "collections.id",
-  "collections.code",
   "collections.name",
-  "collections.datasetCount",
-  "permissions.browseDataset",
-  "permissions.editDataset",
 ];
 
 /**
@@ -42,9 +37,7 @@ export function useDatasetDetails(ids: string[]): Dataset[] {
     if (missing.length === 0) return;
     for (const id of missing) requested.current.add(id);
 
-    queryDatasetsByIds<Dataset>(apiRef.current, missing, DETAIL_FIELDS, {
-      Metadata: { CountAll: true },
-    })
+    queryDatasetsByIds<Dataset>(apiRef.current, missing, DETAIL_FIELDS)
       .then((items) => {
         setById((current) => {
           const next = { ...current };

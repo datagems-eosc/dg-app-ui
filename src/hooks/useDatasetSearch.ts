@@ -11,7 +11,7 @@ import {
   useCataloguePaging,
 } from "@/hooks/useCataloguePaging";
 import { ApiErrorMessage } from "@/lib/apiErrors";
-import { managedFields, managedScope } from "@/lib/collections";
+import { managedDetailFields, managedScope } from "@/lib/collections";
 import {
   asRecord,
   mapApiDatasetToDataset,
@@ -256,7 +256,7 @@ async function loadCustom(
   const data = await api.queryUserCollections({
     ...(managed ? managedScope : {}),
     project: {
-      fields: managed ? managedFields : ["id", "name", "datasets.id"],
+      fields: managed ? managedDetailFields : ["id", "name", "datasets.id"],
     },
     page: { Offset: 0, Size: 1 },
     Order: { Items: ["+id"] },
@@ -284,7 +284,8 @@ async function loadCustom(
     const ids = datasetIds.slice(offset, offset + batchSize);
     const details = await orFail(
       api.queryDatasets({
-        ...CATALOGUE_PAYLOAD,
+        project: CATALOGUE_PAYLOAD.project,
+        Order: CATALOGUE_PAYLOAD.Order,
         ids,
         page: { Offset: 0, Size: batchSize },
       }),
