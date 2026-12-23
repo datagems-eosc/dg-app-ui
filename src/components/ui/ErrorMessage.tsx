@@ -9,7 +9,7 @@ import { Button } from "./Button";
 
 const COPIED_FOR_MS = 2000;
 
-const hasDetails = ({ reference, chain = [] }: ShownError): boolean =>
+export const hasDetails = ({ reference, chain = [] }: ShownError): boolean =>
   reference !== undefined ||
   chain.length > 1 ||
   chain.some((entry) => entry.correlationId !== undefined);

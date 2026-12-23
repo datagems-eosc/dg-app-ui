@@ -42,6 +42,10 @@ The browser log keeps the ID next to the HTTP status, the Gateway code and the o
 
 The message, the reference and the chain travel apart (`GatewayError.message`, `GatewayError.reference` and `GatewayError.chain`); screens keep them together as `{ text, reference?, chain? }` and render them with `ui/ErrorMessage`.
 
+## Errors inside an answer
+
+An answer in Chat can arrive with HTTP 200 and hold errors in `execution.errors`. They are read and shown by the same rules, with Chat's own copy in place of rule 3. See [Chat answers](chat-answers.md#errors-of-an-execution).
+
 ## Responses without a readable body
 
 Some errors arrive with an empty or non-JSON body, for example a 401 or 404 the Gateway answers before its own code runs. These show the fixed copy for their HTTP status and never fail while being read.
@@ -60,7 +64,7 @@ When onboarding is rejected with a validation error that names the `DataLocation
 
 ## Where the code lives
 
-- `src/lib/gatewayError.ts`: reads both formats, chooses the message and the kind, keeps the reference of fixed copy and the chain of user messages, and logs the details; `shownError` turns any error into what a screen shows.
+- `src/lib/gatewayError.ts`: reads both formats, chooses the message and the kind, keeps the reference of fixed copy and the chain of user messages, and logs the details; `shownError` turns any error into what a screen shows; `gatewayErrorFromAnswer` reads the errors inside an answer.
 - `src/components/ui/ErrorMessage.tsx`: the message, and its info button and "Error details" dialog.
 - `src/hooks/useApi.ts`: every Gateway call turns a failed response into that error; onboarding's location retry.
 - `src/lib/utils.ts` (`fetchWithAuth`): the 401 handling, including the no-access case.
