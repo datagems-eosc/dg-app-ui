@@ -27,12 +27,4 @@ export const TOAST_MESSAGES = {
     message: "Failed to remove dataset from collection. Please try again.",
     type: "error",
   },
-  collectionDeleted: {
-    message: "Collection deleted successfully!",
-    type: "success",
-  },
-  collectionDeleteFailed: {
-    message: "Failed to delete collection. Please try again.",
-    type: "error",
-  },
 };

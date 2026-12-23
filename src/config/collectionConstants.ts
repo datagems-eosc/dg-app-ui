@@ -1,9 +1,3 @@
-export const COLLECTION_GRANTS = {
-  DELETE: "dg_col-delete",
-} as const;
-
-export const DELETE_COLLECTION_DELAY_MS = 500;
-
 export const MAX_DISPLAY_COLLECTIONS = 5;
 
 const CUSTOM_COLLECTION_PATTERN = /custom/i;

@@ -263,10 +263,10 @@ describe("useDatasetSearch", () => {
 
     it("lists a custom collection once whatever the search controls say", async () => {
       api.queryUserCollections.mockResolvedValue({
-        items: [{ id: "mine", datasets: [{ id: "a" }] }],
+        items: [{ id: "mine", name: "Mine", datasets: [{ id: "a" }] }],
       });
       api.queryDatasets.mockResolvedValue({ items: [{ id: "a", name: "A" }] });
-      const { result } = renderSearch({ kind: "custom", id: "mine" });
+      const { result } = renderSearch({ kind: "managed", id: "mine" });
       await waitFor(() => expect(result.current.datasets).toHaveLength(1));
 
       act(() => result.current.onSearchTermChange("rain in Crete"));
@@ -483,7 +483,7 @@ describe("useDatasetSearch", () => {
       api.queryUserCollections.mockRejectedValue(
         new Error("Server error (500): stack trace"),
       );
-      const { result } = renderSearch({ kind: "custom", id: "mine" });
+      const { result } = renderSearch({ kind: "managed", id: "mine" });
 
       await waitFor(() =>
         expect(result.current.error).toEqual({
@@ -498,10 +498,10 @@ describe("useDatasetSearch", () => {
         upstreamFailureBody(503, "DataManagement"),
       );
       api.queryUserCollections.mockResolvedValue({
-        items: [{ id: "mine", datasets: [{ id: "a" }] }],
+        items: [{ id: "mine", name: "Mine", datasets: [{ id: "a" }] }],
       });
       api.queryDatasets.mockRejectedValue(outage);
-      const { result } = renderSearch({ kind: "custom", id: "mine" });
+      const { result } = renderSearch({ kind: "managed", id: "mine" });
 
       await waitFor(() =>
         expect(result.current.error).toEqual({
@@ -513,10 +513,10 @@ describe("useDatasetSearch", () => {
 
     it("says which step failed when a custom collection's details fail", async () => {
       api.queryUserCollections.mockResolvedValue({
-        items: [{ id: "mine", datasets: [{ id: "a" }] }],
+        items: [{ id: "mine", name: "Mine", datasets: [{ id: "a" }] }],
       });
       api.queryDatasets.mockRejectedValue(new Error("500"));
-      const { result } = renderSearch({ kind: "custom", id: "mine" });
+      const { result } = renderSearch({ kind: "managed", id: "mine" });
 
       await waitFor(() =>
         expect(result.current.error).toEqual({
