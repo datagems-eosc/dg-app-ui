@@ -2,12 +2,14 @@
 
 import { Button } from "@ui/Button";
 import { signIn, signOut, useSession } from "next-auth/react";
+import { getAppVersion } from "@/lib/appVersion";
 import { clearSignedInSessionData } from "@/lib/clearSignedInSessionData";
 import { getBasePath } from "@/lib/utils";
 
 export default function LoginScreen() {
   const { data: session, status } = useSession();
   const isLoading = status === "loading";
+  const appVersion = getAppVersion();
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-blue-50 to-blue-100">
@@ -74,9 +76,13 @@ export default function LoginScreen() {
             </Button>
           )}
         </div>
-        <div className="text-right mt-4 w-full">
-          <small className="text-body-8-light text-gray-300">v1.0.5</small>
-        </div>
+        {appVersion ? (
+          <div className="text-right mt-4 w-full">
+            <small className="text-body-8-light text-gray-300">
+              v{appVersion}
+            </small>
+          </div>
+        ) : null}
       </div>
     </div>
   );
