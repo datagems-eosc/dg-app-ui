@@ -52,7 +52,7 @@ export default function SmartSearchExamples({
         )}
         <div
           className={cn(
-            "flex flex-wrap items-center gap-2",
+            "flex flex-wrap items-center gap-2 max-sm:w-full",
             align === "center" && "justify-center",
           )}
         >
@@ -62,11 +62,11 @@ export default function SmartSearchExamples({
               type="button"
               variant="tertiary"
               size="smPlus"
-              className="!px-3"
+              className="!px-3 h-auto min-h-8 py-1 justify-start text-left max-sm:w-full max-sm:py-2"
               onClick={() => handlePick(hint)}
             >
-              <SearchIcon className="w-4 h-4 mr-2" />
-              {hint}
+              <SearchIcon className="w-4 h-4 mr-2 shrink-0" />
+              <span className="min-w-0 wrap-anywhere">{hint}</span>
             </Button>
           ))}
         </div>

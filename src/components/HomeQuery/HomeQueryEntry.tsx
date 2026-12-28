@@ -323,13 +323,15 @@ export function HomeQueryEntry({
             examples={examples.idle}
             onPickExample={onTextChange}
           />
-          <Link
-            href={createUrl(APP_ROUTES.BROWSE)}
-            className="self-start inline-flex items-center gap-1.5 text-body-14-medium text-blue-600 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-850 focus-visible:ring-offset-1 rounded-sm"
-          >
-            or browse all datasets
-            <ArrowRight className="w-4 h-4" aria-hidden="true" />
-          </Link>
+          <div className="flex max-sm:border-t max-sm:border-slate-200 max-sm:pt-3">
+            <Link
+              href={createUrl(APP_ROUTES.BROWSE)}
+              className="inline-flex items-center gap-1.5 text-body-14-medium text-blue-600 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-850 focus-visible:ring-offset-1 rounded-sm"
+            >
+              or browse all datasets
+              <ArrowRight className="w-4 h-4" aria-hidden="true" />
+            </Link>
+          </div>
         </>
       )}
 
@@ -382,6 +384,7 @@ export function HomeQueryEntry({
             <Button
               variant="outline"
               size="sm"
+              className="shrink-0 whitespace-nowrap"
               onClick={() => onChoose("dataset_search")}
             >
               <FolderSearch className="w-4 h-4 mr-2" aria-hidden="true" />
@@ -396,7 +399,12 @@ export function HomeQueryEntry({
           title="What would you like to do?"
           description="Try again, or choose how to continue."
           action={
-            <Button variant="outline" size="sm" onClick={onRetry}>
+            <Button
+              variant="outline"
+              size="sm"
+              className="shrink-0 whitespace-nowrap"
+              onClick={onRetry}
+            >
               <RotateCw className="w-4 h-4 mr-2" aria-hidden="true" />
               Try again
             </Button>
