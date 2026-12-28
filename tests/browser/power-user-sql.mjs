@@ -364,6 +364,44 @@ try {
         layout.every(({ before, past }) => before <= 0.5 && past <= 0.5),
       JSON.stringify(layout),
     );
+    const rows = await page
+      .getByRole("tablist", { name: "Show as" })
+      .evaluate((list) => {
+        const header = list.parentElement;
+        const bounds = (element) => {
+          const { left, right, top, bottom, width } =
+            element.getBoundingClientRect();
+          return { left, right, top, bottom, width };
+        };
+        return {
+          card: bounds(header),
+          list: bounds(list),
+          tabs: [...list.querySelectorAll('[role="tab"]')].map(bounds),
+          summary: bounds(
+            header.querySelector('[data-testid="answer-panel-title"]'),
+          ),
+          download: bounds(header.querySelector('[aria-label="Download CSV"]')),
+        };
+      });
+    const { card, list, tabs, summary, download: icon } = rows;
+    const tabWidths = tabs.map((bounds) => bounds.width);
+    check(
+      "the views fill the first row evenly, equally far from both card edges",
+      Math.abs(list.left - card.left - (card.right - list.right)) <= 0.5 &&
+        list.left - card.left <= 16 &&
+        Math.max(...tabWidths) - Math.min(...tabWidths) <= 1.5,
+      JSON.stringify({ card, list, tabWidths }),
+    );
+    check(
+      "the summary and the download share the second row",
+      Math.min(summary.top, icon.top) >= list.bottom &&
+        summary.right <= icon.left &&
+        Math.abs(
+          (summary.top + summary.bottom) / 2 - (icon.top + icon.bottom) / 2,
+        ) <= 1 &&
+        Math.abs(icon.right - list.right) <= 0.5,
+      JSON.stringify({ list, summary, icon }),
+    );
     await shot(page, "smallest-table");
     const download = async (name) => {
       const [file] = await Promise.all([
