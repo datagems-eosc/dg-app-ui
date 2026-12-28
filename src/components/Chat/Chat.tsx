@@ -1091,7 +1091,7 @@ export default function Chat({
         !isMessagesLoading &&
         !isGeneratingAIResponse && (
           <div
-            className={`fixed inset-0 flex flex-col items-center justify-center z-10 pointer-events-none transition-all duration-500 ease-out ${showSelectedPanel ? "sm:pr-[404px]" : "pr-4 sm:pr-6"}`}
+            className={`fixed inset-0 flex flex-col items-center justify-center z-10 pl-4 sm:pl-6 pointer-events-none transition-all duration-500 ease-out ${showSelectedPanel ? "sm:pr-[404px]" : "pr-4 sm:pr-6"}`}
             style={{
               left: "var(--sidebar-offset)",
               top: "100px",
