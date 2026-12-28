@@ -80,6 +80,14 @@ describe("CollectionsProvider", () => {
       { id: "mine", name: "mine" },
     ]);
     expect(result.current.apiCollectionsError).toBeNull();
+    const common = ["id", "code", "name", "datasets.id"];
+    expect(api.queryCollections.mock.calls[0][0].project.fields).toEqual(
+      common,
+    );
+    expect(api.queryUserCollections.mock.calls[0][0].project.fields).toEqual([
+      ...common,
+      "datasets.name",
+    ]);
     expect(api.queryCollections).toHaveBeenCalledTimes(1);
     expect(api.queryUserCollections).toHaveBeenCalledTimes(1);
   });

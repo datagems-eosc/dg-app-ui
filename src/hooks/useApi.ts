@@ -142,7 +142,7 @@ export interface DatasetPermissionsBinding {
   readonly gateway: DatasetPermissionsGateway;
 }
 
-type VocabularyReadOptions = AuthRetryPolicy & { signal: AbortSignal };
+type VocabularyReadOptions = AuthRetryPolicy & { signal?: AbortSignal };
 
 /**
  * The configured API base is the environment identity — the whole base, not

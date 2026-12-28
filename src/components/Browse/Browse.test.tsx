@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { clearVocabularyCache } from "@/lib/vocabularyService";
 import Browse from "./Browse";
 
 const mockUseApi = vi.fn();
@@ -1217,10 +1218,11 @@ describe("Browse – selected datasets actions", () => {
 describe("Browse – filter vocabularies", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    clearVocabularyCache();
     setDefaultBrowseMocks();
   });
 
-  it("loads the vocabularies once and reuses them each time the filters open", async () => {
+  it("reuses licences after returning to Browse and reopening filters", async () => {
     const user = userEvent.setup();
     const apiMock = {
       hasToken: true,
@@ -1229,7 +1231,9 @@ describe("Browse – filter vocabularies", () => {
       getLicenses: vi.fn().mockResolvedValue(["MIT"]),
     };
     mockUseApi.mockImplementation(() => ({ ...apiMock }));
-    render(<Browse datasets={mockDatasets} title="Browse" subtitle="" />);
+    const first = render(
+      <Browse datasets={mockDatasets} title="Browse" subtitle="" />,
+    );
 
     for (let open = 0; open < 2; open += 1) {
       await user.click(screen.getByRole("button", { name: /^filter/i }));
@@ -1238,6 +1242,10 @@ describe("Browse – filter vocabularies", () => {
     }
 
     expect(apiMock.getFieldsOfScience).toHaveBeenCalledTimes(1);
+    first.unmount();
+    render(<Browse datasets={mockDatasets} title="Browse" subtitle="" />);
+    await user.click(screen.getByRole("button", { name: /^filter/i }));
+    expect(await screen.findByLabelText("MIT")).toBeInTheDocument();
     expect(apiMock.getLicenses).toHaveBeenCalledTimes(1);
   });
 

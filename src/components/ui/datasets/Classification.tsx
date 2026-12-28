@@ -9,12 +9,11 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { processLicenses } from "@/config/filterOptions";
 import { useCollections } from "@/contexts/CollectionsContext";
 import { useApi } from "@/hooks/useApi";
 import type { FieldOfScienceCategory } from "@/lib/fieldsOfScience";
 import { logError } from "@/lib/logger";
-import { loadFieldsOfScience } from "@/lib/vocabularyService";
+import { loadFieldsOfScience, loadLicenses } from "@/lib/vocabularyService";
 import HierarchicalDropdown from "../HierarchicalDropdown";
 import { Input } from "../Input";
 import { InlineNotice } from "../Notice";
@@ -117,7 +116,8 @@ export function Classification({
   fieldsOfScienceOptions,
   existingLicense,
 }: ClassificationProps) {
-  const { hasToken, getFieldsOfScience, getLicenses } = useApi();
+  const { hasToken, sessionPrincipalId, getFieldsOfScience, getLicenses } =
+    useApi();
   const { collections: apiCollections, isLoadingApiCollections } =
     useCollections();
   const [fieldsOfScienceCategories, setFieldsOfScienceCategories] = useState<
@@ -149,31 +149,34 @@ export function Classification({
 
   useEffect(() => {
     if (!hasToken) return;
-    const controller = new AbortController();
-    const { signal } = controller;
+    let active = true;
     setIsLoadingLicenses(true);
-    const request = canAddCustomLicense
-      ? getLicenses()
-      : getLicenses({ signal, retryOn401: false });
-    request
-      .then((data) => {
-        if (signal.aborted) return;
-        const licenseOptions = processLicenses(data);
+    loadLicenses(
+      () =>
+        canAddCustomLicense
+          ? getLicenses()
+          : getLicenses({ retryOn401: false }),
+      sessionPrincipalId,
+    )
+      .then((licenseOptions) => {
+        if (!active) return;
         setLicenses([
           ...licenseOptions,
           { value: "custom", label: "Add Custom License" },
         ]);
       })
       .catch((error) => {
-        if (signal.aborted) return;
+        if (!active) return;
         logError("Error fetching licenses", error);
         setLicenses(canAddCustomLicense ? mockLicensesWithDescriptions : []);
       })
       .finally(() => {
-        if (!signal.aborted) setIsLoadingLicenses(false);
+        if (active) setIsLoadingLicenses(false);
       });
-    return () => controller.abort();
-  }, [canAddCustomLicense, getLicenses, hasToken]);
+    return () => {
+      active = false;
+    };
+  }, [canAddCustomLicense, getLicenses, hasToken, sessionPrincipalId]);
 
   const handleFieldChange = (field: keyof ClassificationData, value: any) => {
     onChange({

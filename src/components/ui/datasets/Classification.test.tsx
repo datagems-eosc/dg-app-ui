@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,6 +14,7 @@ vi.mock("@/contexts/CollectionsContext", () => ({
   useCollections: () => mockUseCollections(),
 }));
 
+import { useDatasetVocabularies } from "@/hooks/useDatasetVocabularies";
 import { clearVocabularyCache } from "@/lib/vocabularyService";
 import { Classification } from "./Classification";
 
@@ -287,4 +288,44 @@ describe("Classification field of science selection", () => {
     expect(engineering).toBeChecked();
     expect(medical).not.toBeChecked();
   });
+});
+
+it("keeps the shared licence request alive for filters when the editor closes", async () => {
+  let finish!: () => void;
+  const getLicenses = vi.fn(
+    (options?: { signal?: AbortSignal }) =>
+      new Promise((resolve, reject) => {
+        options?.signal?.addEventListener("abort", () =>
+          reject(new Error("aborted")),
+        );
+        finish = () => resolve([{ code: "shared", name: "Shared licence" }]);
+      }),
+  );
+  mockUseApi.mockReturnValue({
+    hasToken: true,
+    sessionPrincipalId: "a",
+    getLicenses,
+    getFieldsOfScience: vi.fn().mockResolvedValue([]),
+  });
+  const form = render(
+    <Classification
+      data={data}
+      onChange={vi.fn()}
+      errors={{}}
+      existingLicense=""
+      fieldsOfScienceOptions={[]}
+    />,
+  );
+  const filters = renderHook(useDatasetVocabularies);
+  form.unmount();
+  finish();
+  await waitFor(() =>
+    expect(filters.result.current.licenses).toMatchObject([
+      { value: "shared" },
+    ]),
+  );
+  expect(getLicenses).toHaveBeenCalledTimes(1);
+  expect(getLicenses).toHaveBeenCalledWith(
+    expect.objectContaining({ retryOn401: false }),
+  );
 });
