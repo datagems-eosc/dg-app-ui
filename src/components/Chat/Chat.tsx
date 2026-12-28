@@ -305,7 +305,7 @@ export default function Chat({
     }
   }, [showSelectedPanel, isTablet]);
 
-  const panelRef = useRef<HTMLDivElement>(null);
+  const closePanelRef = useRef<HTMLButtonElement>(null);
   const selectionCountRef = useRef<HTMLButtonElement>(null);
   const movePanelFocusRef = useRef(false);
   useEffect(() => {
@@ -313,7 +313,7 @@ export default function Chat({
     movePanelFocusRef.current = false;
     if (document.activeElement !== document.body) return;
     const target = showSelectedPanel
-      ? panelRef.current?.querySelector("button")
+      ? closePanelRef.current
       : selectionCountRef.current;
     target?.focus({ preventScroll: true });
   }, [showSelectedPanel]);
@@ -1173,10 +1173,7 @@ export default function Chat({
 
       {/* Selected Datasets Panel - Under header, fixed on right side */}
       {(showSelectedPanel || isPanelClosing) && (
-        <div
-          ref={panelRef}
-          className="fixed right-0 bottom-0 top-18 z-40 w-full sm:w-[380px]"
-        >
+        <div className="fixed right-0 bottom-0 top-18 z-40 w-full sm:w-[380px]">
           <div
             className={`h-full transition-transform duration-500 ease-out ${
               isPanelAnimating
@@ -1194,6 +1191,7 @@ export default function Chat({
               onRemoveDataset={handleRemoveSelectedDataset}
               onDeselectAll={selectionReadOnly ? undefined : handleDeselectAll}
               onClose={handleClosePanel}
+              closeButtonRef={closePanelRef}
               selectedDatasetNamesMap={{
                 ...selectedDatasetNames,
                 ...selectedDatasetNamesMap,

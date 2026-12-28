@@ -213,12 +213,7 @@ export function AnswerDataPanel({
             </>
           )}
         </p>
-        {active === "sql" && (
-          <div
-            ref={setActions}
-            className="ml-auto flex flex-wrap items-center gap-2 empty:hidden @max-[30.5rem]:has-[button+button]:w-full @max-[30.5rem]:has-[button+button]:[&>button]:flex-1 @max-[30.5rem]:has-[button+button]:[&>button]:px-2"
-          />
-        )}
+        {active === "sql" && <div ref={setActions} className="contents" />}
         {download && (
           <div className="ml-auto">
             <Tooltip

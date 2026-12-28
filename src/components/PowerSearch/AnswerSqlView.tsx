@@ -105,9 +105,26 @@ function SqlReadWithTables({
 }
 
 /** Actions in the panel's top row when it offers one, else above the SQL. */
-function Actions({ children }: { children: ReactNode }) {
+function Actions({
+  fillNarrowRow,
+  children,
+}: {
+  fillNarrowRow: boolean;
+  children: ReactNode;
+}) {
   const slot = useContext(AnswerPanelActions);
-  if (slot) return createPortal(children, slot);
+  if (slot) {
+    return createPortal(
+      <div
+        className={`ml-auto flex flex-wrap items-center gap-2 ${
+          fillNarrowRow ? "@max-[30.5rem]:w-full" : ""
+        }`}
+      >
+        {children}
+      </div>,
+      slot,
+    );
+  }
   return (
     <div className="flex flex-wrap items-center justify-end gap-2">
       {children}
@@ -221,15 +238,20 @@ export function AnswerSqlView({ sql: original }: AnswerSqlViewProps) {
     }
   };
   const status = powerSearch?.access.status;
+  const canEdit = status === "granted";
+  const actionClassName = canEdit
+    ? "@max-[30.5rem]:flex-1 @max-[30.5rem]:px-2"
+    : undefined;
 
   return (
     <div className="flex flex-col gap-3 pb-1">
-      <Actions>
-        {status === "granted" && (
+      <Actions fillNarrowRow={canEdit}>
+        {canEdit && (
           <Button
             type="button"
             variant="outline"
             size="sm"
+            className={actionClassName}
             onClick={() => {
               setEditing(true);
               setSheetOpen(true);
@@ -243,6 +265,7 @@ export function AnswerSqlView({ sql: original }: AnswerSqlViewProps) {
           type="button"
           variant="outline"
           size="sm"
+          className={actionClassName}
           onClick={copy}
           aria-label={copied ? "Copied" : "Copy SQL"}
         >
