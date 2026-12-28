@@ -125,6 +125,3 @@ export const VALIDATION_CONFIG = {
     min: 0,
   },
 } as const;
-
-// Export vocabulary processing functions (not fetch - use useApi for fetching)
-export { processLicenses } from "../lib/vocabularyService";

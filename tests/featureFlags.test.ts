@@ -11,6 +11,7 @@ import { parseOverrides } from "../src/lib/featureFlags/storage";
 
 const DISABLED_EVERYWHERE = new Set([
   "datasetPackage",
+  "datasetMetadataEdit",
   "notification",
   "pinnedDatasetWeather",
   "pinnedDatasetLanguage",

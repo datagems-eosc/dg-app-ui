@@ -304,6 +304,25 @@ describe("ConfirmationModal", () => {
       }
     });
 
+    it("keeps the close button in the tab order for danger confirmations", async () => {
+      const user = userEvent.setup();
+      render(
+        <ConfirmationModal
+          {...defaultProps}
+          isVisible
+          confirmVariant="danger"
+          focusScope="layered"
+        />,
+      );
+
+      const close = screen.getByRole("button", { name: "Close modal" });
+      expect(close).toHaveFocus();
+      await user.tab();
+      expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+      await user.tab({ shift: true });
+      expect(close).toHaveFocus();
+    });
+
     it("ignores Escape while loading when layered", async () => {
       const user = userEvent.setup();
       const onClose = vi.fn();
