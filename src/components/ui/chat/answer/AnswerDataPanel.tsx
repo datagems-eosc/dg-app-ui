@@ -158,7 +158,7 @@ export function AnswerDataPanel({
 
   return (
     <div className="rounded-xl border border-slate-200 bg-white">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-slate-200 py-2.5 pr-2.5 pl-3">
+      <div className="@container flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-slate-200 py-2.5 pr-2.5 pl-3">
         <div
           role="tablist"
           aria-label="Show as"
@@ -180,7 +180,7 @@ export function AnswerDataPanel({
                 tabIndex={active === id ? 0 : -1}
                 onClick={() => setView(id)}
                 onKeyDown={onTabKeyDown}
-                className={`flex h-8 items-center gap-1.5 px-3 text-body-14-medium focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-500 [&+button]:border-l [&+button]:border-slate-350 ${
+                className={`flex h-8 items-center gap-1.5 px-2 text-body-14-medium @xs:px-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-500 [&+button]:border-l [&+button]:border-slate-350 ${
                   active === id
                     ? "bg-sky-950 text-white"
                     : "bg-white text-gray-750 hover:bg-slate-75"

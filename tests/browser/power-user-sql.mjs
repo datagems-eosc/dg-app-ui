@@ -20,6 +20,7 @@ import {
   ERA5,
   FILES,
   GENERATED_SQL,
+  TIME_SERIES_TABLE,
 } from "./power-user-sql/fixtures.mjs";
 import {
   CHAT_PATH,
@@ -31,6 +32,7 @@ const appRoot = fileURLToPath(new URL("../..", import.meta.url));
 
 const DESKTOP = { width: 1440, height: 900 };
 const NARROW = { width: 390, height: 844 };
+const SMALLEST = { width: 320, height: 800 };
 const out =
   process.env.DG_BROWSER_OUT ??
   mkdtempSync(path.join(tmpdir(), "dg-power-user-sql-browser-"));
@@ -327,6 +329,66 @@ try {
       `${widths.tallest}px`,
     );
     await shot(page, "narrow-result");
+    await context.close();
+  });
+
+  await scenario("Answer views and download on a 320px phone", async () => {
+    const { page, context } = await openChat(
+      { answerTable: TIME_SERIES_TABLE },
+      SMALLEST,
+      true,
+    );
+    const tab = (name) => page.getByRole("tab", { name, exact: true });
+    const isFocused = (locator) =>
+      locator.evaluate((element) => element === document.activeElement);
+    const layout = await page
+      .getByRole("tablist", { name: "Show as" })
+      .evaluate((list) => {
+        const header = list.parentElement;
+        const style = getComputedStyle(header);
+        const box = header.getBoundingClientRect();
+        const left = box.left + Number.parseFloat(style.paddingLeft);
+        const right = box.right - Number.parseFloat(style.paddingRight);
+        return [...header.querySelectorAll("button")].map((button) => {
+          const bounds = button.getBoundingClientRect();
+          return {
+            name: button.getAttribute("aria-label") ?? button.innerText,
+            before: Math.max(0, left - bounds.left),
+            past: Math.max(0, bounds.right - right),
+          };
+        });
+      });
+    check(
+      "every view and the download stay inside the header",
+      layout.length === 4 &&
+        layout.every(({ before, past }) => before <= 0.5 && past <= 0.5),
+      JSON.stringify(layout),
+    );
+    await shot(page, "smallest-table");
+    const download = async (name) => {
+      const [file] = await Promise.all([
+        page.waitForEvent("download"),
+        page.getByRole("button", { name }).tap(),
+      ]);
+      return file.suggestedFilename();
+    };
+    const csv = await download("Download CSV");
+    await tab("Table").press("ArrowRight");
+    const chartFocused = await isFocused(tab("Chart"));
+    const png = await download("Download chart (PNG)");
+    check(
+      "the download follows the view",
+      csv.endsWith(".csv") && png.endsWith(".png"),
+      `${csv}, ${png}`,
+    );
+    await tab("SQL").tap();
+    await editQuery(page).waitFor();
+    await shot(page, "smallest-sql");
+    await tab("SQL").press("ArrowRight");
+    check(
+      "arrow keys move between the views and wrap around",
+      chartFocused && (await isFocused(tab("Table"))),
+    );
     await context.close();
   });
 

@@ -1,6 +1,5 @@
 "use client";
 
-import { Button } from "@ui/Button";
 import ChatInitialView from "@ui/chat/ChatInitialView";
 import { ChatInput, type ChatInputRef } from "@ui/chat/ChatInput";
 import ChatMessages from "@ui/chat/ChatMessages";
@@ -9,7 +8,6 @@ import type { ChatWorkingStep } from "@ui/chat/chatWorkingStatus";
 import DatasetChangeWarning from "@ui/chat/DatasetChangeWarning";
 import { datasetProposalPrompt } from "@ui/chat/DatasetProposalBlock";
 import { InlineNotice } from "@ui/Notice";
-import { Database } from "lucide-react";
 import { useRouter } from "next/navigation";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { ConversationMessage } from "@/app/chat/page";
@@ -54,6 +52,8 @@ interface ChatProps {
   followSelection?: (selected: readonly string[]) => void;
   conversationId?: string | null;
   initialMessages?: ConversationMessage[]; // undefined while loading, [] when loaded and empty
+  /** The conversation continues beyond `initialMessages`. */
+  hasLaterMessages?: boolean;
   showConversationName?: boolean;
   hideCollectionActions?: boolean;
   initialCollectionId?: string | null; // Collection ID from URL parameter
@@ -76,6 +76,11 @@ interface CrossDatasetSearchResult {
   };
 }
 
+const resolveProposal = (message: Message): Message =>
+  message.datasetProposal
+    ? { ...message, datasetProposalResolved: true }
+    : message;
+
 function chatInputPlaceholder(selectedCount: number): string {
   if (selectedCount === 0) {
     return "Ask a question and I'll find datasets to answer it...";
@@ -94,6 +99,7 @@ export default function Chat({
   followSelection,
   conversationId,
   initialMessages,
+  hasLaterMessages = false,
   showConversationName = true,
   hideCollectionActions = false,
   initialCollectionId = null,
@@ -102,6 +108,7 @@ export default function Chat({
 }: ChatProps) {
   // Store only Message[] for UI rendering
   const [messages, setMessages] = useState<Message[]>([]);
+  const askedBeforeHistoryRef = useRef<string | null>(null);
   const [isMessagesLoading, setIsMessagesLoading] = useState(false);
   const [isGeneratingAIResponse, setIsGeneratingAIResponse] = useState(false);
   const [workingStep, setWorkingStep] = useState<ChatWorkingStep>("discovery");
@@ -180,10 +187,17 @@ export default function Chat({
     }
 
     if (Array.isArray(initialMessages)) {
+      const isContinued =
+        hasLaterMessages ||
+        (!!conversationId && askedBeforeHistoryRef.current === conversationId);
+      askedBeforeHistoryRef.current = null;
       if (initialMessages.length > 0) {
         const parsed = initialMessages
           .filter((msg) => msg.kind >= 0 && msg.kind <= 3)
-          .map((msg, idx) => parseConversationMessage(msg, idx));
+          .map((msg, idx) => parseConversationMessage(msg, idx))
+          .map((msg, idx, turns) =>
+            isContinued || idx < turns.length - 1 ? resolveProposal(msg) : msg,
+          );
         historyOpened(parsed);
 
         setMessages((prevMessages) => {
@@ -205,6 +219,7 @@ export default function Chat({
     }
   }, [
     initialMessages,
+    hasLaterMessages,
     conversationId,
     hasInitialized,
     isGeneratingAIResponse,
@@ -289,6 +304,19 @@ export default function Chat({
       window.dispatchEvent(new CustomEvent("requestCloseSidebarForTablet"));
     }
   }, [showSelectedPanel, isTablet]);
+
+  const panelRef = useRef<HTMLDivElement>(null);
+  const selectionCountRef = useRef<HTMLButtonElement>(null);
+  const movePanelFocusRef = useRef(false);
+  useEffect(() => {
+    if (!movePanelFocusRef.current) return;
+    movePanelFocusRef.current = false;
+    if (document.activeElement !== document.body) return;
+    const target = showSelectedPanel
+      ? panelRef.current?.querySelector("button")
+      : selectionCountRef.current;
+    target?.focus({ preventScroll: true });
+  }, [showSelectedPanel]);
 
   const changeSelection = useCallback(
     (ids: string[]) => {
@@ -545,6 +573,13 @@ export default function Chat({
     return searchInData(id, query, datasetIds);
   };
 
+  const appendQuestion = (...turn: Message[]) => {
+    if (!initialMessages) {
+      askedBeforeHistoryRef.current = conversationId ?? null;
+    }
+    setMessages((prev) => [...prev.map(resolveProposal), ...turn]);
+  };
+
   const sendMessage = async (text: string) => {
     if (!text.trim()) return;
     setError(null);
@@ -567,10 +602,7 @@ export default function Chat({
           content: text,
           timestamp: new Date(),
         };
-        setMessages((prev) => {
-          const updated = [...prev, userMessage];
-          return updated;
-        });
+        appendQuestion(userMessage);
 
         setInputValue("");
 
@@ -699,7 +731,7 @@ export default function Chat({
           };
 
           if (conversationId) {
-            setMessages((prev) => [...prev, userMessage, proposalMessage]);
+            appendQuestion(userMessage, proposalMessage);
             answerArrived(proposalMessage.id, text);
           } else {
             setMessages([userMessage, proposalMessage]);
@@ -715,7 +747,7 @@ export default function Chat({
           return;
         } else {
           if (conversationId) {
-            setMessages((prev) => [...prev, userMessage]);
+            appendQuestion(userMessage);
             setInputValue("");
           }
           setError({ text: "No datasets found for your query." });
@@ -788,30 +820,8 @@ export default function Chat({
     router.push(getNavigationUrl(APP_ROUTES.BROWSE));
   };
 
-  const toggleSidebar = () => {
-    // Panel animation
-    if (!showSelectedPanel) {
-      setShowSelectedPanel(true);
-      setIsSourcesPanel(false); // Reset to regular selected datasets panel
-      // Start panel off-screen, then animate in
-      setIsPanelAnimating(true);
-      setTimeout(() => setIsPanelAnimating(false), 50);
-      // On tablets, request closing the sidebar when opening the right panel
-      if (isTablet) {
-        window.dispatchEvent(new CustomEvent("requestCloseSidebarForTablet"));
-      }
-    } else {
-      // Animate panel closing
-      setIsPanelClosing(true);
-      setTimeout(() => {
-        setShowSelectedPanel(false);
-        setIsPanelClosing(false);
-        setIsSourcesPanel(false);
-      }, 500); // Match the CSS transition duration
-    }
-  };
-
   function handleClosePanel() {
+    movePanelFocusRef.current = true;
     setIsPanelClosing(true);
     setTimeout(() => {
       setShowSelectedPanel(false);
@@ -989,6 +999,20 @@ export default function Chat({
     isGeneratingAIResponse ||
     isSelectionLoading ||
     isCollectionLoading;
+  const selectionCount = showSelectedPanel
+    ? undefined
+    : {
+        count:
+          isSelectionLoading || isCollectionLoading
+            ? undefined
+            : selectedDatasets.length,
+        onOpen: () => {
+          movePanelFocusRef.current = true;
+          openSelectionPanel();
+        },
+        buttonRef: selectionCountRef,
+      };
+
   // The working status is the waiting indicator; the input only shows its own while none is up
   const isInputSending = isLoading && !isGeneratingAIResponse;
   const selectionReadOnly = hideCollectionActions || isSourcesPanel;
@@ -1021,20 +1045,6 @@ export default function Chat({
               )}
             </div>
           )}
-          <div className="flex items-center justify-end mx-auto p-4 sm:p-8 h-10">
-            {/* Sidebar toggle button */}
-            {!showSelectedPanel && (
-              <Button
-                variant="outline"
-                size="md"
-                onClick={toggleSidebar}
-                className="flex items-center gap-2 transition-all duration-200"
-              >
-                <Database className="w-4 h-4 text-icon" />
-                {selectedDatasets.length} Selected
-              </Button>
-            )}
-          </div>
         </div>
 
         {/* Messages Area - Scrollable with padding for fixed input */}
@@ -1118,6 +1128,7 @@ export default function Chat({
                 collections={pickerCollections}
                 selectedCollection={selectedCollection}
                 onSelectCollection={handleSelectCollection}
+                selection={selectionCount}
                 isLoading={isInputSending}
                 disabled={isInputDisabled}
                 error={error}
@@ -1149,6 +1160,7 @@ export default function Chat({
               collections={pickerCollections}
               selectedCollection={selectedCollection}
               onSelectCollection={handleSelectCollection}
+              selection={selectionCount}
               isLoading={isInputSending}
               disabled={isInputDisabled}
               error={error}
@@ -1161,7 +1173,10 @@ export default function Chat({
 
       {/* Selected Datasets Panel - Under header, fixed on right side */}
       {(showSelectedPanel || isPanelClosing) && (
-        <div className="fixed right-0 bottom-0 top-18 z-40 w-full sm:w-[380px]">
+        <div
+          ref={panelRef}
+          className="fixed right-0 bottom-0 top-18 z-40 w-full sm:w-[380px]"
+        >
           <div
             className={`h-full transition-transform duration-500 ease-out ${
               isPanelAnimating
