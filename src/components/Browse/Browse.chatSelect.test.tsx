@@ -17,7 +17,6 @@ vi.mock("@/hooks/useApi", () => ({
     hasToken: false,
     sessionPrincipalId: principal.id,
     getPrincipalPermissions: principal.getPrincipalPermissions,
-    getCollectionGrants: vi.fn(),
     getFieldsOfScience: vi.fn(),
     getLicenses: vi.fn(),
   }),

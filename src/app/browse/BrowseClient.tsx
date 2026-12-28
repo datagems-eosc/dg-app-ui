@@ -1,33 +1,39 @@
 "use client";
 
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import {
+  redirect,
+  usePathname,
+  useRouter,
+  useSearchParams,
+} from "next/navigation";
 import React, { useCallback, useState } from "react";
 import Browse from "@/components/Browse";
 import DashboardLayout from "@/components/DashboardLayout";
+import { APP_ROUTES } from "@/config/appUrls";
 import { useCollections } from "@/contexts/CollectionsContext";
 import { useApi } from "@/hooks/useApi";
 import { useChatWithDatasets } from "@/hooks/useChatWithDatasets";
 import { useDatasetSearch } from "@/hooks/useDatasetSearch";
-import type { ApiCollection } from "@/types/collection";
 import { useBrowseHandoff } from "./useBrowseHandoff";
 
 export default function BrowseClient() {
   const { sessionPrincipalId, authAvailability } = useApi();
   const searchParams = useSearchParams();
   const selectedCollection = searchParams.get("collection");
-  const isCustomCollection = searchParams.get("isCustom") === "true";
+  if (selectedCollection && searchParams.get("isCustom") === "true") {
+    return redirect(
+      /^[a-zA-Z0-9_-]+$/.test(selectedCollection)
+        ? APP_ROUTES.COLLECTIONS.CUSTOM(selectedCollection)
+        : APP_ROUTES.COLLECTIONS.ROOT,
+    );
+  }
 
   return (
     <DashboardLayout>
       {sessionPrincipalId ? (
         <BrowseDatasets
-          key={JSON.stringify([
-            sessionPrincipalId,
-            selectedCollection,
-            isCustomCollection,
-          ])}
+          key={JSON.stringify([sessionPrincipalId, selectedCollection])}
           selectedCollection={selectedCollection}
-          isCustomCollection={isCustomCollection}
           handoffId={searchParams.get("handoff")}
         />
       ) : authAvailability === "loading" ? (
@@ -45,11 +51,9 @@ export default function BrowseClient() {
 
 function BrowseDatasets({
   selectedCollection,
-  isCustomCollection,
   handoffId,
 }: {
   selectedCollection: string | null;
-  isCustomCollection: boolean;
   handoffId: string | null;
 }) {
   const router = useRouter();
@@ -59,7 +63,7 @@ function BrowseDatasets({
   const search = useDatasetSearch({
     scope: selectedCollection
       ? {
-          kind: isCustomCollection ? "custom" : "collection",
+          kind: "collection",
           id: selectedCollection,
         }
       : { kind: "all" },
@@ -68,20 +72,15 @@ function BrowseDatasets({
   const [selectedDatasets, setSelectedDatasets] = useState<string[]>([]);
   const [selectedPackageIds, setSelectedPackageIds] = useState<string[]>([]);
   const [showSelectedPanel, setShowSelectedPanel] = useState(false);
-  const { collections, extraCollections } = useCollections();
+  const { collections } = useCollections();
 
   const collectionDisplayName = React.useMemo(() => {
     if (!selectedCollection) return null;
-    const list: ApiCollection[] = isCustomCollection
-      ? extraCollections
-      : collections;
-    const found = list.find(
-      (c: ApiCollection) => String(c.id) === String(selectedCollection),
-    );
+    const found = collections.find((c) => c.id === selectedCollection);
     return found && typeof found.name === "string"
       ? String(found.name).replace(/ Collection$/i, "")
       : null;
-  }, [selectedCollection, isCustomCollection, collections, extraCollections]);
+  }, [selectedCollection, collections]);
 
   const collectionTitle = React.useMemo(() => {
     if (!selectedCollection) return null;
@@ -127,11 +126,7 @@ function BrowseDatasets({
             : "All datasets"
         }
         subtitle={
-          selectedCollection
-            ? isCustomCollection
-              ? "List of your datasets"
-              : `Filtered by collection`
-            : "List of all datasets"
+          selectedCollection ? "Filtered by collection" : "List of all datasets"
         }
         showAddButton={true}
         showSearchAndFilters={!selectedCollection}
@@ -145,13 +140,6 @@ function BrowseDatasets({
         onCloseSidebar={handleCloseSidebar}
         onReopenSidebar={handleReopenSidebar}
         onChatWithData={handleChatWithData}
-        isCustomCollection={isCustomCollection || false}
-        collectionName={
-          selectedCollection && isCustomCollection ? collectionTitle || "" : ""
-        }
-        collectionId={
-          selectedCollection && isCustomCollection ? selectedCollection : ""
-        }
       />
     </div>
   );

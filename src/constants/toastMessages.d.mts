@@ -20,6 +20,4 @@ export const TOAST_MESSAGES: {
     collectionName?: string,
   ) => ToastConfig;
   readonly datasetRemoveFailed: ToastConfig;
-  readonly collectionDeleted: ToastConfig;
-  readonly collectionDeleteFailed: ToastConfig;
 };
