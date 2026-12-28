@@ -52,7 +52,7 @@ export default function RootLayout({
                       {children}
                       {appVersion ? (
                         <div className="pointer-events-none fixed bottom-3 right-4 text-[10px] leading-[150%] text-gray-650 tracking-[0.12px]">
-                          {appVersion}
+                          v{appVersion}
                         </div>
                       ) : null}
                     </FeatureFlagsProvider>

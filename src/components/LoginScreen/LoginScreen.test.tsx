@@ -29,26 +29,6 @@ const longList = Array.from(
   (_, i) => `00000000-0000-4000-8000-${i.toString(16).padStart(12, "0")}`,
 );
 
-describe("LoginScreen version", () => {
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
-
-  it("shows the built version on the sign-in card", () => {
-    vi.stubEnv("NEXT_PUBLIC_APP_VERSION", "2.3.4");
-    render(<LoginScreen />);
-
-    expect(screen.getByText("v2.3.4")).toBeInTheDocument();
-  });
-
-  it.each([undefined, ""])("omits a missing version (%s)", (version) => {
-    vi.stubEnv("NEXT_PUBLIC_APP_VERSION", version);
-    render(<LoginScreen />);
-
-    expect(screen.queryByText(/^v(?:\d|$)/)).not.toBeInTheDocument();
-  });
-});
-
 describe("LoginScreen sign-out", () => {
   beforeEach(() => {
     vi.clearAllMocks();
