@@ -421,6 +421,39 @@ try {
     );
     await tab("SQL").tap();
     await editQuery(page).waitFor();
+    const sql = await page
+      .getByRole("tablist", { name: "Show as" })
+      .evaluate((list) => {
+        const header = list.parentElement;
+        const bounds = (element) => element.getBoundingClientRect().toJSON();
+        const title = header.querySelector(
+          '[data-testid="answer-panel-title"]',
+        );
+        return {
+          list: bounds(list),
+          buttons: [...header.querySelectorAll("button:not([role=tab])")].map(
+            bounds,
+          ),
+          title: bounds(title),
+          titleFits: title.scrollWidth <= title.clientWidth,
+        };
+      });
+    const [edit, copy] = sql.buttons;
+    check(
+      "Edit query and Copy evenly fill the row under the views, above a one-line title",
+      sql.buttons.length === 2 &&
+        edit.top >= sql.list.bottom &&
+        edit.top === copy.top &&
+        Math.abs(edit.width - copy.width) <= 0.5 &&
+        Math.abs(edit.left - sql.list.left) <= 0.5 &&
+        Math.abs(copy.right - sql.list.right) <= 0.5 &&
+        sql.title.top >= copy.bottom &&
+        Math.abs(sql.title.left - sql.list.left) <= 0.5 &&
+        sql.title.height >= 16 &&
+        sql.title.height <= 24 &&
+        sql.titleFits,
+      JSON.stringify(sql),
+    );
     await shot(page, "smallest-sql");
     await tab("SQL").press("ArrowRight");
     check(

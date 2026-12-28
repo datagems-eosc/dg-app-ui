@@ -197,7 +197,9 @@ export function AnswerDataPanel({
         <p
           data-testid="answer-panel-title"
           className={`min-w-0 grow text-descriptions-12-regular text-gray-650 ${
-            active === "sql" ? "" : "basis-3/4 @[30.5rem]:basis-auto"
+            active === "sql"
+              ? "@max-[30.5rem]:order-last @max-[30.5rem]:basis-full"
+              : "basis-3/4 @[30.5rem]:basis-auto"
           }`}
         >
           {active === "sql" ? (
@@ -214,7 +216,7 @@ export function AnswerDataPanel({
         {active === "sql" && (
           <div
             ref={setActions}
-            className="ml-auto flex flex-wrap items-center gap-2 empty:hidden"
+            className="ml-auto flex flex-wrap items-center gap-2 empty:hidden @max-[30.5rem]:has-[button+button]:w-full @max-[30.5rem]:has-[button+button]:[&>button]:flex-1 @max-[30.5rem]:has-[button+button]:[&>button]:px-2"
           />
         )}
         {download && (
