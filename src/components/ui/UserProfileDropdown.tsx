@@ -24,7 +24,7 @@ export function UserProfileDropdown({
     <div
       className={cn(
         "flex items-center gap-3",
-        isMobile ? "shrink-0 py-2 [&>div>button]:p-0" : "min-w-0",
+        isMobile ? "shrink-0 py-2" : "min-w-0",
       )}
     >
       <Bell
@@ -33,6 +33,7 @@ export function UserProfileDropdown({
 
       {/* Profile Dropdown */}
       <Dropdown
+        triggerClassName={isMobile ? "p-0" : undefined}
         trigger={
           <div className="flex min-w-0 items-center gap-2">
             <div className="shrink-0" aria-hidden={isMobile}>
