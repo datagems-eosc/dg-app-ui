@@ -26,6 +26,7 @@ interface SelectedDatasetsPanelProps {
   onChatWithData?: () => void;
   chatLabel?: string;
   onClose?: () => void;
+  closeButtonRef?: React.Ref<HTMLButtonElement>;
   selectedDatasetNamesMap?: Record<string, string>;
   hideRemoveDataset?: boolean;
   isRemoveDisabled?: boolean;
@@ -45,6 +46,7 @@ export default function SelectedDatasetsPanel({
   onChatWithData,
   chatLabel = "Chat with your data",
   onClose,
+  closeButtonRef,
   selectedDatasetNamesMap = {},
   hideRemoveDataset = false,
   isRemoveDisabled = false,
@@ -99,6 +101,7 @@ export default function SelectedDatasetsPanel({
             {/* Close Panel button */}
             {onClose && (
               <button
+                ref={closeButtonRef}
                 type="button"
                 onClick={onClose}
                 aria-label="Close panel"
