@@ -7,6 +7,7 @@ import { AnswerParts } from "@ui/chat/answer/AnswerParts";
 import { ChatRecommendations } from "@ui/chat/ChatRecommendations";
 import DatasetProposalBlock from "@ui/chat/DatasetProposalBlock";
 import { TemperatureMap } from "@ui/chat/TemperatureMap";
+import { ErrorMessage } from "@ui/ErrorMessage";
 import { useFeatureFlag } from "@/contexts/FeatureFlagsContext";
 import { resolveQueryLocation } from "@/lib/answerData/queryLocation";
 import type { Message } from "@/types/chat";
@@ -43,6 +44,7 @@ export function AIMessage({
     isLastAIMessage &&
     (message.recommendationsLoading ||
       (message.recommendations && message.recommendations.length > 0));
+  const failure = message.parts ? undefined : message.error;
   const tableParts =
     message.parts?.filter((part) => part.type === "table") ?? [];
   const hasQueryLocation = tableParts.some(
@@ -78,13 +80,19 @@ export function AIMessage({
               requireTableData={false}
             />
           )}
-          {message.content.trim() !== "" && (
+          {failure && (
+            <p className="break-words text-body-16-regular text-gray-750">
+              <ErrorMessage error={failure} />
+            </p>
+          )}
+          {!failure && message.content.trim() !== "" && (
             <AIMessageContent content={message.content} />
           )}
           {message.parts && (
             <AnswerParts
               parts={message.parts}
               hasMissingPart={message.hasMissingPart}
+              error={message.error}
             />
           )}
           <AIMessageActions

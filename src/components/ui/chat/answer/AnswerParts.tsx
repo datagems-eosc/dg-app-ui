@@ -1,6 +1,9 @@
+import { ErrorMessage, hasDetails } from "@ui/ErrorMessage";
 import Markdown from "@ui/Markdown";
 import { Notice } from "@ui/Notice";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { ApiErrorMessage } from "@/lib/apiErrors";
+import type { ShownError } from "@/lib/gatewayError";
 import type { AnswerPart } from "@/types/chat";
 import { AnswerSection } from "./AnswerSection";
 import { MarkdownTable } from "./MarkdownTable";
@@ -8,6 +11,7 @@ import { MarkdownTable } from "./MarkdownTable";
 interface AnswerPartsProps {
   parts: AnswerPart[];
   hasMissingPart?: boolean;
+  error?: ShownError;
 }
 
 const MARKDOWN_COMPONENTS = { table: MarkdownTable };
@@ -25,6 +29,12 @@ function AnswerPartView({ part }: { part: AnswerPart }) {
           className="break-words rounded-xl border border-slate-200 bg-white p-4 text-body-16-regular text-gray-750 has-[>[data-markdown-table]:only-child]:contents"
         />
       );
+    case "text":
+      return (
+        <p className="whitespace-pre-wrap break-words rounded-xl border border-slate-200 bg-white p-4 text-body-16-regular text-gray-750">
+          {part.text}
+        </p>
+      );
     case "noRows":
       return <Notice tone="neutral" title="No rows returned." />;
     case "unsupported":
@@ -37,19 +47,34 @@ function AnswerPartView({ part }: { part: AnswerPart }) {
   }
 }
 
-const missingPartNote = (
-  <Notice tone="neutral" title="Part of this answer couldn't be loaded." />
-);
+function MissingPartNote({ error }: { error?: ShownError }) {
+  const text = ApiErrorMessage.ANSWER_PART_FAILED;
+  if (!error) return <Notice tone="neutral" title={text} />;
+  const icon = !hasDetails(error);
+  const message = <ErrorMessage error={error} />;
+  return error.text === text ? (
+    <Notice tone="neutral" icon={icon} title={message} />
+  ) : (
+    <Notice tone="neutral" icon={icon} title={text} body={message} />
+  );
+}
 
-export function AnswerParts({ parts, hasMissingPart }: AnswerPartsProps) {
+export function AnswerParts({
+  parts,
+  hasMissingPart,
+  error,
+}: AnswerPartsProps) {
   return (
     <div className="flex flex-col gap-4">
       {parts.map((part, index) => (
-        <ErrorBoundary key={`${part.type}-${index}`} fallback={missingPartNote}>
+        <ErrorBoundary
+          key={`${part.type}-${index}`}
+          fallback={<MissingPartNote />}
+        >
           <AnswerPartView part={part} />
         </ErrorBoundary>
       ))}
-      {hasMissingPart && missingPartNote}
+      {hasMissingPart && <MissingPartNote error={error} />}
     </div>
   );
 }

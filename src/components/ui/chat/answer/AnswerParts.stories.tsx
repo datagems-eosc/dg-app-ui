@@ -54,6 +54,14 @@ const meta: Meta<typeof AnswerParts> = {
 export default meta;
 type Story = StoryObj<typeof AnswerParts>;
 
+export const PlainText: Story = {
+  args: {
+    parts: [
+      { type: "text", text: "The selected datasets hold no rainfall data." },
+    ],
+  },
+};
+
 export const MarkdownAndTable: Story = {
   args: { parts: [timeSeriesText, tableEntry] },
 };
@@ -68,4 +76,20 @@ export const NoRows: Story = {
 
 export const PartlyShown: Story = {
   args: { parts: [tableText, { type: "unsupported" }], hasMissingPart: true },
+};
+
+export const PartlyShownWithServiceMessage: Story = {
+  args: {
+    parts: [tableText],
+    hasMissingPart: true,
+    error: {
+      text: "The question cannot be answered from this dataset.",
+      chain: [
+        {
+          message: "The question cannot be answered from this dataset.",
+          correlationId: "50c7a41b-757f-440d-a4e8-eef5be144cb2",
+        },
+      ],
+    },
+  },
 };
