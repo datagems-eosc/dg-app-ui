@@ -57,21 +57,76 @@ const runEnvScript = (
       encoding: "utf8",
     });
 
-    const output = path.join(dir, "public", "__env.js");
+    const output = path.join(dir, extraEnv.ENVSH_OUTPUT ?? "public/__env.js");
     // Evaluate the generated script as the browser would and read window.__env.
     const context: { window: { __env?: Record<string, string> } } = {
       window: {},
     };
-    if (existsSync(output)) {
-      runInNewContext(readFileSync(output, "utf8"), context);
-    }
-    const values = context.window.__env ?? {};
+    const script = readFileSync(output, "utf8");
+    runInNewContext(script, context);
+    const values = context.window.__env;
+    assert.ok(values);
 
-    return { status: result.status, stderr: result.stderr, values };
+    return { status: result.status, stderr: result.stderr, values, script };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 };
+
+test("env.sh - preserves multiline values as browser data", { skip }, () => {
+  const value = 'first\r\nPUBLIC_EXTRA="</script>"\t\\last\n';
+  const result = runEnvScript(
+    {},
+    { PUBLIC_PROBE: value, NEXT_PUBLIC_END: "ok" },
+  );
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.values.PROBE, value);
+  assert.equal(result.values.EXTRA, undefined);
+  assert.equal(result.values.END, "ok");
+  assert.doesNotMatch(result.script, /<\/script>/i);
+});
+
+test(
+  "env.sh - keeps empty overrides and excludes private values",
+  { skip },
+  () => {
+    const result = runEnvScript(
+      {},
+      {
+        PUBLIC_PROBE: "",
+        NEXT_PUBLIC_PROBE: "fallback",
+        PRIVATE_PROBE: "private-sentinel",
+      },
+    );
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.values.PROBE, "");
+    assert.doesNotMatch(result.script, /private-sentinel/);
+  },
+);
+
+test("env.sh - honors custom filters and output paths", { skip }, () => {
+  for (const [prefixes, expected] of [
+    ["CUSTOM_[[:digit:]]", { CUSTOM_1: "selected" }],
+    ["CUSTOM_[[:digit:]]|NEXT_PUBLIC_CUSTOM_", { CUSTOM_1: "next" }],
+    ["UNMATCHED_PROBE_", {}],
+  ] as const) {
+    const result = runEnvScript(
+      {},
+      {
+        ENVSH_PREFIXES: prefixes,
+        ENVSH_OUTPUT: "custom dir/settings.js",
+        CUSTOM_1: "selected",
+        NEXT_PUBLIC_CUSTOM_1: "next",
+        CUSTOM_OTHER: "excluded",
+      },
+    );
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual({ ...result.values }, expected);
+  }
+});
 
 test("env.sh - loads .env.local under dash", { skip }, () => {
   const result = runEnvScript({ ".env.local": "PUBLIC_PROBE=local\n" });

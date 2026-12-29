@@ -2,17 +2,20 @@
 
 import type React from "react";
 import { useEffect, useRef, useState } from "react";
+import { cn } from "@/lib/utils";
 
 interface DropdownProps {
   trigger: React.ReactNode;
   children: React.ReactNode;
   align?: "left" | "right";
+  triggerClassName?: string;
 }
 
 export function Dropdown({
   trigger,
   children,
   align = "right",
+  triggerClassName,
 }: DropdownProps) {
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -35,7 +38,10 @@ export function Dropdown({
     <div className="relative min-w-0" ref={dropdownRef}>
       <button
         onClick={() => setIsOpen(!isOpen)}
-        className="flex max-w-full min-w-0 items-center gap-2 hover:bg-slate-100 rounded-3xl py-1.25 pl-2.5 pr-6.5 transition-colors cursor-pointer"
+        className={cn(
+          "flex max-w-full min-w-0 items-center gap-2 hover:bg-slate-100 rounded-3xl py-1.25 pl-2.5 pr-6.5 transition-colors cursor-pointer",
+          triggerClassName,
+        )}
       >
         {trigger}
       </button>

@@ -75,7 +75,11 @@ export default function SmartSearch({
     >
       <div className="px-[12px] pr-[16px] py-[12px] flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
-          <SmartSwitch checked={enabled} onChange={onToggle} />
+          <SmartSwitch
+            checked={enabled}
+            onChange={onToggle}
+            className="shrink-0"
+          />
           <div className="flex flex-col min-w-0">
             <span
               className={cn(
