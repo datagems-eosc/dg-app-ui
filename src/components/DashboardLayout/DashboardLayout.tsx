@@ -33,8 +33,16 @@ const widthRangeOf = (width: number): WidthRange => {
   return "wide";
 };
 
-// The layout renders only on the client (behind the session check), so the
-// first width is measured before paint and the navigation does not flash open.
+const COLLAPSED_NAVIGATION = "desktopNavigationCollapsed";
+
+function desktopSidebarOpen() {
+  try {
+    return sessionStorage.getItem(COLLAPSED_NAVIGATION) !== "true";
+  } catch {
+    return true;
+  }
+}
+
 const useIsomorphicLayoutEffect =
   typeof window === "undefined" ? useEffect : useLayoutEffect;
 
@@ -49,6 +57,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
   const openButton = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [hasToggledSidebar, setHasToggledSidebar] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
   const [isTablet, setIsTablet] = useState(false);
   const [isCollectionSettingsOpen, setIsCollectionSettingsOpen] =
@@ -85,9 +94,6 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
     }
   };
 
-  // The navigation follows the default for the width range (open only on
-  // wide screens) and keeps the user's own open/close choice until the width
-  // moves into another range.
   const widthRangeRef = useRef<WidthRange | null>(null);
   useIsomorphicLayoutEffect(() => {
     const handleResize = () => {
@@ -97,7 +103,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
       setIsTablet(width >= TABLET_MIN_WIDTH && width < TABLET_MAX_WIDTH);
       if (range !== widthRangeRef.current) {
         widthRangeRef.current = range;
-        setIsSidebarOpen(range === "wide");
+        setIsSidebarOpen(range === "wide" && desktopSidebarOpen());
       }
     };
 
@@ -166,6 +172,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
   };
 
   const toggleSidebar = () => {
+    setHasToggledSidebar(true);
     const nextOpen = !isSidebarOpen;
     flushSync(() => setIsSidebarOpen(nextOpen));
     const target = nextOpen ? closeButton : openButton;
@@ -173,6 +180,12 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
     // When opening the sidebar on tablets, notify pages to close their right panels
     if (nextOpen && isTablet) {
       window.dispatchEvent(new CustomEvent("sidebarOpenedForTablet"));
+    } else if (widthRangeRef.current === "wide") {
+      try {
+        sessionStorage.setItem(COLLAPSED_NAVIGATION, String(!nextOpen));
+      } catch {
+        // Navigation still works when browser storage is blocked.
+      }
     }
   };
 
@@ -233,7 +246,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
 
   return (
     <div
-      className="min-h-screen bg-gray-50 flex"
+      className={`min-h-screen bg-gray-50 flex ${hasToggledSidebar ? "" : "*:transition-none!"}`}
       style={{ ["--sidebar-offset" as any]: isSidebarOpen ? "20rem" : "0" }}
     >
       <a

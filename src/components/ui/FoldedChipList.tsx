@@ -40,10 +40,11 @@ type FoldedChipListProps = (
   label: string;
   /** Ends the toggle's name: "+3 more permissions". */
   about?: string;
-  /** Lines shown before "+N more". */
-  lines?: number;
   className?: string;
-};
+} & (
+    | { lines?: number; visibleItems?: never }
+    | { visibleItems: number; lines?: never }
+  );
 
 /**
  * Chips kept to whole items on `lines` lines, then "+N more", which expands
@@ -56,13 +57,15 @@ export function FoldedChipList({
   label,
   about = label.toLowerCase(),
   lines = 2,
+  visibleItems,
   className,
 }: FoldedChipListProps) {
   const values =
     keyedItems ?? presentValues(items).map((label) => ({ id: label, label }));
   const measure = useRef<HTMLDivElement>(null);
   const toggle = useRef<HTMLSpanElement>(null);
-  const [count, setCount] = useState(values.length);
+  const [fitted, setFitted] = useState(values.length);
+  const count = visibleItems ?? fitted;
   const [expanded, setExpanded] = useState(false);
   const key = JSON.stringify(values);
 
@@ -75,7 +78,7 @@ export function FoldedChipList({
       const chips = [...node.children].filter(
         (child) => child !== toggle.current,
       );
-      setCount(
+      setFitted(
         chipsThatFit(
           chips.map((chip) =>
             Math.min(chip.getBoundingClientRect().width, width),
@@ -86,7 +89,7 @@ export function FoldedChipList({
         ),
       );
     },
-    [key, lines],
+    [key, lines, visibleItems],
   );
 
   // A new list starts folded.
@@ -102,35 +105,43 @@ export function FoldedChipList({
 
   return (
     <div className={cn("relative min-w-0", className)}>
-      <div
-        ref={measure}
-        aria-hidden="true"
-        inert
-        className="invisible absolute inset-x-0 flex h-0 overflow-hidden"
-      >
-        {values.map(({ id, label }) => (
-          <span key={id} className="shrink-0">
-            {/* The text comes from CSS, so the copy adds nothing to find or read. */}
-            <Chip color="grey" size="xs" className="whitespace-nowrap">
-              <span
-                data-measure-text={label}
-                className="after:content-[attr(data-measure-text)]"
-              />
-            </Chip>
-          </span>
-        ))}
-        {/* The widest "+N more" this list can show. */}
-        <span
-          ref={toggle}
-          className="inline-flex h-6 shrink-0 items-center rounded-full border px-2 text-xs font-medium whitespace-nowrap"
+      {visibleItems === undefined && (
+        <div
+          ref={measure}
+          aria-hidden="true"
+          inert
+          className="invisible absolute inset-x-0 flex h-0 overflow-hidden"
         >
+          {values.map(({ id, label }) => (
+            <span key={id} className="shrink-0">
+              {/* The text comes from CSS, so the copy adds nothing to find or read. */}
+              <Chip color="grey" size="xs" className="whitespace-nowrap">
+                <span
+                  data-measure-text={label}
+                  className="after:content-[attr(data-measure-text)]"
+                />
+              </Chip>
+            </span>
+          ))}
+          {/* The widest "+N more" this list can show. */}
           <span
-            data-measure-text={`+${values.length} more`}
-            className="after:content-[attr(data-measure-text)]"
-          />
-        </span>
-      </div>
-      <ul aria-label={label} className="flex flex-wrap gap-1.5 leading-none">
+            ref={toggle}
+            className="inline-flex h-6 shrink-0 items-center rounded-full border px-2 text-xs font-medium whitespace-nowrap"
+          >
+            <span
+              data-measure-text={`+${values.length} more`}
+              className="after:content-[attr(data-measure-text)]"
+            />
+          </span>
+        </div>
+      )}
+      <ul
+        aria-label={label}
+        className={cn(
+          "flex gap-1.5 leading-none",
+          (visibleItems === undefined || expanded) && "flex-wrap",
+        )}
+      >
         {shown.map(({ id, label }) => (
           <li key={id} className="flex max-w-full min-w-0">
             <LineChip text={label} />

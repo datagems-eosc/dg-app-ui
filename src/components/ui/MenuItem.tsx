@@ -20,8 +20,9 @@ export function MenuItem({
 }: MenuItemProps) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  // Active only on exact path match
-  let isActive = pathname === href;
+  let isActive =
+    pathname === href ||
+    (href === "/collections" && pathname?.startsWith("/collections/custom/"));
   // Special case: for browse, treat as inactive when a collection is selected via query param
   if ((href === "/browse" || href === "/chat") && isActive) {
     const collectionId = searchParams?.get("collection");
@@ -41,6 +42,7 @@ export function MenuItem({
       </div>
       <Link
         href={createUrl(href)}
+        aria-current={isActive ? "page" : undefined}
         className={`flex-1 flex items-center px-3 py-2 text-body-16-medium rounded-lg transition-colors relative text-gray-750 ${
           isActive ? "bg-blue-75" : "hover:bg-slate-75"
         } ${className}`}

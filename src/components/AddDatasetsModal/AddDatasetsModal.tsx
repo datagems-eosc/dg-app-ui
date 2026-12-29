@@ -1,9 +1,11 @@
 "use client";
 
+import { Button } from "@ui/Button";
 import { X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Dataset } from "@/data/dataset";
 import type { useDatasetSearch } from "@/hooks/useDatasetSearch";
+import { useModalFocus } from "@/hooks/useModalFocus";
 import { logDebug } from "@/lib/logger";
 import Browse from "../Browse";
 
@@ -11,6 +13,8 @@ type AddDatasetsModalProps = {
   isVisible: boolean;
   onClose: () => void;
   selectsForChat?: boolean;
+  pending?: boolean;
+  retryLoad?: () => void;
 } & (
   | {
       datasets: Dataset[];
@@ -19,7 +23,9 @@ type AddDatasetsModalProps = {
     }
   | {
       search: ReturnType<typeof useDatasetSearch>;
-      onRecordsSelected: (selectedDatasets: Dataset[]) => void;
+      onRecordsSelected: (
+        selectedDatasets: Dataset[],
+      ) => void | Promise<string[]>;
     }
 );
 
@@ -53,27 +59,56 @@ export default function AddDatasetsModal(props: AddDatasetsModalProps) {
     );
   };
 
-  const handleAddSelected = () => {
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const handleAddSelected = async () => {
+    if (saving || props.pending) return;
     logDebug("Datasets added from modal", {
       count: selectedCount,
     });
-    if (props.search) props.onRecordsSelected(selectedRecords);
-    else props.onSelectedDatasetsChange(selectedIds);
+    if (props.search) {
+      setSaving(true);
+      try {
+        const unresolved = await props.onRecordsSelected(selectedRecords);
+        if (unresolved?.length) {
+          setFailed(true);
+          handleSelectionChange(unresolved);
+          return;
+        }
+      } finally {
+        setSaving(false);
+      }
+    } else props.onSelectedDatasetsChange(selectedIds);
     onClose();
   };
 
   const handleClose = () => {
+    if (saving) return;
+    setFailed(false);
     setSelection(new Map());
     onClose();
   };
 
+  const ref = useRef<HTMLDivElement>(null);
+  useModalFocus({
+    active: isVisible,
+    containerRef: ref,
+    onEscape: handleClose,
+  });
   if (!isVisible) return null;
 
   return (
     <div className="fixed inset-0 bg-gray-900/60 z-50 flex items-center justify-center p-4">
-      <div className="bg-white rounded-lg w-full max-w-6xl max-h-[90vh] flex flex-col shadow-2xl">
+      <div
+        ref={ref}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Add datasets"
+        tabIndex={-1}
+        className={`bg-white rounded-lg w-full max-w-6xl max-h-[90vh] flex flex-col shadow-2xl ${selectsForChat ? "" : "h-[90vh]"}`}
+      >
         {/* Modal Header */}
-        <div className="flex items-center justify-between p-6 border-b border-gray-200">
+        <div className="flex items-center justify-between p-4 sm:px-6 border-b border-gray-200">
           <div>
             <h2 className="text-H2-20-semibold text-gray-900">Add Datasets</h2>
             <p className="text-descriptions-12-regular text-gray-600 mt-1">
@@ -81,49 +116,74 @@ export default function AddDatasetsModal(props: AddDatasetsModalProps) {
             </p>
           </div>
           <button
+            disabled={saving}
             onClick={handleClose}
             className="p-2 hover:bg-gray-100 rounded-md transition-colors"
           >
+            <span className="sr-only">Close</span>
             <X className="w-5 h-5 text-icon" />
           </button>
         </div>
 
         {/* Modal Content */}
-        <div className="flex-1 overflow-y-auto p-6">
+        <div
+          className={
+            selectsForChat
+              ? "flex-1 overflow-y-auto p-6"
+              : "flex-1 overflow-y-auto"
+          }
+        >
           <Browse
             {...search}
             datasets={datasets}
             title=""
             subtitle=""
-            showSelectAll={true}
             selectedDatasets={selectedIds}
-            onSelectedDatasetsChange={handleSelectionChange}
+            onSelectedDatasetsChange={(ids) => {
+              if (!saving) {
+                setFailed(false);
+                handleSelectionChange(ids);
+              }
+            }}
             isModal={true}
             selectsForChat={selectsForChat}
           />
         </div>
 
         {/* Modal Footer */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between p-6 border-t border-gray-200 gap-4">
-          <div className="text-descriptions-12-regular text-gray-600">
-            {selectedCount} dataset{selectedCount !== 1 ? "s" : ""} selected
-          </div>
-
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-            <button
-              onClick={handleClose}
-              className="px-4 py-2 text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50 transition-colors"
+        <div className="flex flex-wrap justify-end p-4 sm:px-6 border-t border-gray-200 gap-3">
+          {failed && (
+            <p
+              role="status"
+              className="flex-1 self-center basis-48 text-sm text-red-700 max-h-16 overflow-auto wrap-anywhere"
             >
-              Cancel
-            </button>
-            <button
+              Couldn’t add {selectedRecords.map((r) => r.title).join(", ")}
+            </p>
+          )}
+          <Button variant="outline" disabled={saving} onClick={handleClose}>
+            {failed ? "Close" : "Cancel"}
+          </Button>
+          {props.retryLoad ? (
+            <Button onClick={props.retryLoad} disabled={props.pending}>
+              Retry loading datasets
+            </Button>
+          ) : (
+            <Button
               onClick={handleAddSelected}
-              disabled={selectedCount === 0 || search?.isLoading}
-              className="px-4 py-2 bg-blue-500 text-white rounded-md hover:bg-blue-600 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors"
+              disabled={
+                saving ||
+                props.pending ||
+                selectedCount === 0 ||
+                search?.isLoading
+              }
             >
-              Add Selected ({selectedCount})
-            </button>
-          </div>
+              {saving
+                ? "Adding…"
+                : failed
+                  ? "Try again"
+                  : `Add Selected (${selectedCount})`}
+            </Button>
+          )}
         </div>
       </div>
     </div>

@@ -261,12 +261,36 @@ describe("useDatasetSearch", () => {
       );
     });
 
+    it("loads each managed member once without counting fixed batches", async () => {
+      const members = Array.from({ length: 101 }, (_, i) => ({
+        id: String(i),
+      }));
+      api.queryUserCollections.mockResolvedValue({
+        items: [
+          { id: "mine", name: "Books", datasets: [...members, members[0]] },
+        ],
+      });
+      api.queryDatasets.mockImplementation(
+        async ({ ids }: { ids: string[] }) => ({
+          items: ids.map((id) => ({ id, name: id })),
+        }),
+      );
+
+      const { result } = renderSearch({ kind: "managed", id: "mine" });
+      await waitFor(() => expect(result.current.datasets).toHaveLength(101));
+      const batches = api.queryDatasets.mock.calls.map(([query]) => query);
+      expect(batches.map((query) => query.ids.length)).toEqual([100, 1]);
+      for (const query of batches) {
+        expect(query).not.toHaveProperty("Metadata.CountAll");
+      }
+    });
+
     it("lists a custom collection once whatever the search controls say", async () => {
       api.queryUserCollections.mockResolvedValue({
-        items: [{ id: "mine", datasets: [{ id: "a" }] }],
+        items: [{ id: "mine", name: "Mine", datasets: [{ id: "a" }] }],
       });
       api.queryDatasets.mockResolvedValue({ items: [{ id: "a", name: "A" }] });
-      const { result } = renderSearch({ kind: "custom", id: "mine" });
+      const { result } = renderSearch({ kind: "managed", id: "mine" });
       await waitFor(() => expect(result.current.datasets).toHaveLength(1));
 
       act(() => result.current.onSearchTermChange("rain in Crete"));
@@ -483,7 +507,7 @@ describe("useDatasetSearch", () => {
       api.queryUserCollections.mockRejectedValue(
         new Error("Server error (500): stack trace"),
       );
-      const { result } = renderSearch({ kind: "custom", id: "mine" });
+      const { result } = renderSearch({ kind: "managed", id: "mine" });
 
       await waitFor(() =>
         expect(result.current.error).toEqual({
@@ -498,10 +522,10 @@ describe("useDatasetSearch", () => {
         upstreamFailureBody(503, "DataManagement"),
       );
       api.queryUserCollections.mockResolvedValue({
-        items: [{ id: "mine", datasets: [{ id: "a" }] }],
+        items: [{ id: "mine", name: "Mine", datasets: [{ id: "a" }] }],
       });
       api.queryDatasets.mockRejectedValue(outage);
-      const { result } = renderSearch({ kind: "custom", id: "mine" });
+      const { result } = renderSearch({ kind: "managed", id: "mine" });
 
       await waitFor(() =>
         expect(result.current.error).toEqual({
@@ -513,10 +537,10 @@ describe("useDatasetSearch", () => {
 
     it("says which step failed when a custom collection's details fail", async () => {
       api.queryUserCollections.mockResolvedValue({
-        items: [{ id: "mine", datasets: [{ id: "a" }] }],
+        items: [{ id: "mine", name: "Mine", datasets: [{ id: "a" }] }],
       });
       api.queryDatasets.mockRejectedValue(new Error("500"));
-      const { result } = renderSearch({ kind: "custom", id: "mine" });
+      const { result } = renderSearch({ kind: "managed", id: "mine" });
 
       await waitFor(() =>
         expect(result.current.error).toEqual({
@@ -731,6 +755,7 @@ describe("useDatasetSearch", () => {
       await act(async () => {});
 
       expect(result.current.datasets.map((d) => d.id)).toEqual(["a"]);
+      expect(lastCatalogue().Metadata.CountAll).toBe(true);
       expect(result.current.hasMore).toBe(true);
     });
 

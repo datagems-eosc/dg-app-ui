@@ -3,6 +3,7 @@ import {
   cachedFieldsOfScience,
   clearVocabularyCache,
   loadFieldsOfScience,
+  loadLicenses,
   processFieldsOfScience,
 } from "./vocabularyService";
 
@@ -126,4 +127,28 @@ describe("loadFieldsOfScience", () => {
     expect(request).toHaveBeenCalledTimes(2);
     expect(categories[0].code).toBe("1");
   });
+});
+
+it("keeps the new session's licences when an earlier request finishes late", async () => {
+  let finish!: (data: string[]) => void;
+  const previous = loadLicenses(
+    () =>
+      new Promise<string[]>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  clearVocabularyCache();
+  const request = vi
+    .fn()
+    .mockResolvedValue([
+      { code: "MIT", name: "MIT License", url: "https://example.org/mit" },
+    ]);
+  await loadLicenses(request);
+  finish([]);
+  await previous;
+
+  expect(await loadLicenses(request)).toEqual([
+    { value: "MIT", label: "MIT License", urls: ["https://example.org/mit"] },
+  ]);
+  expect(request).toHaveBeenCalledTimes(1);
 });

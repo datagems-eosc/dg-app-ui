@@ -2,10 +2,11 @@
 
 import { X } from "lucide-react";
 import type React from "react";
-import { type KeyboardEvent, useId, useState } from "react";
+import { type KeyboardEvent, useEffect, useId, useState } from "react";
 import { cn } from "@/lib/utils";
 
 interface KeywordInputProps {
+  onPendingChange?: (pending: boolean) => void;
   value: string[];
   onChange: (keywords: string[]) => void;
   placeholder?: string;
@@ -18,6 +19,7 @@ interface KeywordInputProps {
 }
 
 export function KeywordInput({
+  onPendingChange,
   value = [],
   onChange,
   placeholder = "Separate with commas e.g. encyclopedia, historical texts, knowledge graph",
@@ -29,6 +31,10 @@ export function KeywordInput({
   maxItems,
 }: KeywordInputProps) {
   const [inputValue, setInputValue] = useState("");
+  const pending = inputValue.trim().length > 0;
+  useEffect(() => {
+    onPendingChange?.(pending);
+  }, [pending, onPendingChange]);
   const [limitError, setLimitError] = useState("");
   const errorId = useId();
   const atLimit = maxItems !== undefined && value.length >= maxItems;

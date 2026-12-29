@@ -98,5 +98,7 @@ describe("SidebarContent chat availability", () => {
 
     expect(browseIndex).toBeLessThan(askIndex);
     expect(askIndex).toBeLessThan(favouritesIndex);
+    expect(labels[favouritesIndex + 1]).toBe("My collections");
+    expect(links[favouritesIndex + 1]).toHaveAttribute("href", "/collections");
   });
 });

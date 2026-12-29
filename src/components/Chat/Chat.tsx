@@ -108,8 +108,29 @@ export default function Chat({
   const [hasInitialized, setHasInitialized] = useState(false);
 
   // Collections state
-  const { apiCollections, extraCollections, isLoadingApiCollections } =
-    useCollections();
+  const {
+    apiCollections,
+    extraCollections,
+    isLoadingApiCollections,
+    apiCollectionsError,
+    managedError,
+    refreshAllCollections,
+  } = useCollections();
+  const pickerCollections: React.ComponentProps<
+    typeof ChatInput
+  >["collections"] = {
+    apiCollections: apiCollectionsError ? [] : apiCollections,
+    extraCollections,
+    collections: [],
+    isLoading: isLoadingApiCollections,
+    failure: apiCollectionsError
+      ? {
+          error: apiCollectionsError,
+          scope: managedError ? "all" : "platform",
+          retry: refreshAllCollections,
+        }
+      : undefined,
+  };
   const [selectedCollection, setSelectedCollection] =
     useState<Collection | null>(null);
 
@@ -1094,12 +1115,7 @@ export default function Chat({
                 onChange={setInputValue}
                 onSend={handleSendMessage}
                 onAddDatasets={() => setShowAddDatasetsModal(true)}
-                collections={{
-                  apiCollections,
-                  collections: [],
-                  extraCollections,
-                  isLoading: isLoadingApiCollections,
-                }}
+                collections={pickerCollections}
                 selectedCollection={selectedCollection}
                 onSelectCollection={handleSelectCollection}
                 isLoading={isInputSending}
@@ -1130,12 +1146,7 @@ export default function Chat({
               onChange={setInputValue}
               onSend={handleSendMessage}
               onAddDatasets={() => setShowAddDatasetsModal(true)}
-              collections={{
-                apiCollections,
-                collections: [],
-                extraCollections,
-                isLoading: isLoadingApiCollections,
-              }}
+              collections={pickerCollections}
               selectedCollection={selectedCollection}
               onSelectCollection={handleSelectCollection}
               isLoading={isInputSending}

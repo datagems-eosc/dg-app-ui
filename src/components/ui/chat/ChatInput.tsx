@@ -4,7 +4,7 @@ import { ArrowUpRight, CloudSun } from "lucide-react";
 import React, { useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { ShownError } from "@/lib/gatewayError";
 import { cn } from "@/lib/utils";
-import type { ApiCollection, Collection } from "@/types/collection";
+import type { Collection } from "@/types/collection";
 import { Button } from "../Button";
 import { CollectionsDropdown } from "../CollectionsDropdown";
 import { ErrorMessage } from "../ErrorMessage";
@@ -15,12 +15,7 @@ interface ChatInputProps {
   onSend: () => void;
   onAddDatasets: () => void;
   staticCollectionLabel?: string;
-  collections?: {
-    apiCollections: Collection[];
-    collections: Collection[];
-    extraCollections: ApiCollection[];
-    isLoading: boolean;
-  };
+  collections?: React.ComponentProps<typeof CollectionsDropdown>["collections"];
   selectedCollection?: Collection | null;
   onSelectCollection?: (collection: Collection | null) => void;
   isLoading?: boolean;

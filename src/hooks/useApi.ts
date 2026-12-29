@@ -1,7 +1,7 @@
 "use client";
 
 import { useSession } from "next-auth/react";
-import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ApiErrorMessage } from "@/lib/apiErrors";
 import type {
   ConversationDatasetLink,
@@ -14,6 +14,7 @@ import {
   featuresFromBody,
   featuresUnread,
 } from "@/lib/datasetFeatures";
+import { createDatasetMetadataGateway } from "@/lib/datasetMetadata/gateway";
 import {
   createDatasetAccessReader,
   type DatasetAccessReader,
@@ -131,6 +132,7 @@ export interface DatasetPermissionsBinding {
   readonly auth: OnboardingAuthAvailability;
   /** Non-null only when `auth === "available"`. */
   readonly scope: DatasetPermissionsPrincipalScope | null;
+  readonly credentialVersion: number;
   /**
    * The accepted `lib/datasetPermissions` adapter bound to this session's
    * transport. It exposes operations, never the token, and it is memoised on
@@ -139,6 +141,8 @@ export interface DatasetPermissionsBinding {
    */
   readonly gateway: DatasetPermissionsGateway;
 }
+
+type VocabularyReadOptions = AuthRetryPolicy & { signal?: AbortSignal };
 
 /**
  * The configured API base is the environment identity — the whole base, not
@@ -181,6 +185,11 @@ export function useApi() {
 
   const sessionError = session?.error;
   const principalId = readablePrincipalId(session?.user?.id);
+  const [credentials, setCredentials] = useState({ token, version: 0 });
+  if (credentials.token !== token) {
+    setCredentials({ token, version: credentials.version + 1 });
+  }
+  const credentialVersion = credentials.version;
 
   // Publish refreshed credentials before request effects run. A callback
   // retained by an earlier account must never send the new account's token.
@@ -287,6 +296,15 @@ export function useApi() {
     [baseUrl],
   );
 
+  const datasetMetadata = useMemo(
+    () =>
+      createDatasetMetadataGateway(
+        makeRequest,
+        authAvailability === "available" ? principalId : null,
+      ),
+    [authAvailability, makeRequest, principalId],
+  );
+
   const datasetOnboarding = useMemo<DatasetOnboardingBinding>(() => {
     const scope: OnboardingScope | null =
       authAvailability === "available" && principalId !== null
@@ -361,7 +379,9 @@ export function useApi() {
   //    mutation case, because that is the direction that cannot cause an
   //    unintended second write.
 
-  const datasetPermissions = useMemo<DatasetPermissionsBinding>(() => {
+  const datasetPermissionScope = useMemo<
+    Omit<DatasetPermissionsBinding, "credentialVersion">
+  >(() => {
     const scope: DatasetPermissionsPrincipalScope | null =
       authAvailability === "available" && principalId !== null
         ? { principalId, gatewayOrigin }
@@ -388,6 +408,10 @@ export function useApi() {
       ),
     };
   }, [makeRequest, authAvailability, principalId, gatewayOrigin]);
+  const datasetPermissions = useMemo(
+    () => ({ ...datasetPermissionScope, credentialVersion }),
+    [datasetPermissionScope, credentialVersion],
+  );
 
   const profileApi = useMemo(
     () =>
@@ -426,18 +450,26 @@ export function useApi() {
   );
 
   const queryDatasets = useCallback(
-    async (payload: any): Promise<any> => {
+    async (
+      payload: any,
+      read?: { signal: AbortSignal; principalId: string },
+    ): Promise<any> => {
       logApiRequest("queryDatasets", {
         endpoint: "/dataset/query",
       });
 
-      const response = await makeRequest("/dataset/query", {
-        method: "POST",
-        body: JSON.stringify(payload),
-        headers: {
-          "X-Request-Type": "queryDatasets",
+      const response = await makeRequest(
+        "/dataset/query",
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+          headers: {
+            "X-Request-Type": "queryDatasets",
+          },
+          signal: read?.signal,
         },
-      });
+        read && { expectedPrincipalId: read.principalId },
+      );
 
       if (!response.ok) {
         throw await failedRequest("queryDatasets", response);
@@ -509,37 +541,47 @@ export function useApi() {
     [makeRequest],
   );
 
-  const createUserCollection = useCallback(
-    async (name: string): Promise<any> => {
-      const code = name
-        .toLowerCase()
-        .replace(/\s+/g, "-")
-        .replace(/[^a-z0-9-]/g, "");
-
-      logApiRequest("createUserCollection", {
-        endpoint: "/collection/persist",
-      });
-
+  const persistCollection = useCallback(
+    async (name: string, existing?: { id: string; code: string }) => {
+      const code =
+        existing?.code ??
+        (name
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .slice(0, 50)
+          .replace(/^-|-$/g, "") ||
+          crypto.randomUUID());
+      const action = existing ? "renameCollection" : "createUserCollection";
+      logApiRequest(action, { endpoint: "/collection/persist" });
       const response = await makeRequest(
-        "/collection/persist?f=id&f=name&f=code&f=datasets.id&f=datasets.name",
+        "/collection/persist?f=id&f=name&f=code",
         {
           method: "POST",
-          body: JSON.stringify({ name, code }),
+          body: JSON.stringify({ id: existing?.id, name, code }),
           headers: {
-            "X-Request-Type": "createCollection",
+            "X-Request-Type": existing
+              ? "renameCollection"
+              : "createCollection",
           },
         },
       );
-
-      if (!response.ok) {
-        throw await failedRequest("createUserCollection", response);
-      }
-
+      if (!response.ok) throw await failedRequest(action, response);
       const result = await response.json();
-      logApiResponse("createUserCollection", { collectionId: result.id });
+      if (!result?.id || (existing && result.id !== existing.id))
+        throw new Error("Invalid saved collection");
+      logApiResponse(action, { collectionId: result.id });
       return result;
     },
     [makeRequest],
+  );
+  const createUserCollection = useCallback(
+    (name: string) => persistCollection(name),
+    [persistCollection],
+  );
+  const renameCollection = useCallback(
+    (id: string, name: string, code: string) =>
+      persistCollection(name, { id, code }),
+    [persistCollection],
   );
 
   const addDatasetToUserCollection = useCallback(
@@ -548,6 +590,7 @@ export function useApi() {
       datasetId: string,
       signal?: AbortSignal,
     ): Promise<any> => {
+      signal?.throwIfAborted();
       logApiRequest("addDatasetToCollection", {
         endpoint: `/collection/${collectionId}/dataset/${datasetId}`,
         collectionId,
@@ -558,7 +601,6 @@ export function useApi() {
         `/collection/${collectionId}/dataset/${datasetId}?f=id&f=name&f=datasets.id&f=datasets.name`,
         {
           method: "POST",
-          signal,
           headers: {
             "X-Request-Type": "addDatasetToCollection",
           },
@@ -615,50 +657,6 @@ export function useApi() {
     [makeRequest],
   );
 
-  const getCollectionGrants = useCallback(
-    async (collectionId: string): Promise<string[]> => {
-      logApiRequest("getCollectionGrants", {
-        endpoint: `/principal/me/context-grants/collection?id=${collectionId}`,
-        collectionId,
-      });
-
-      try {
-        const response = await makeRequest(
-          `/principal/me/context-grants/collection?id=${collectionId}`,
-          {
-            method: "GET",
-          },
-        );
-
-        if (!response.ok) {
-          const errorData = await response.json().catch(() => ({}));
-          logApiError("getCollectionGrants", errorData, { collectionId });
-          return [];
-        }
-
-        const data: Record<string, unknown> | null = await response.json();
-        const value =
-          data && typeof data === "object" && !Array.isArray(data)
-            ? data[collectionId]
-            : undefined;
-        const grants =
-          Array.isArray(value) &&
-          value.every((role) => typeof role === "string")
-            ? value
-            : [];
-        logApiResponse("getCollectionGrants", {
-          collectionId,
-          grants,
-        });
-        return grants;
-      } catch (error) {
-        logApiError("getCollectionGrants", error, { collectionId });
-        return [];
-      }
-    },
-    [makeRequest],
-  );
-
   const getUserDatasetGrants = useCallback(
     async (
       userId: string,
@@ -696,50 +694,6 @@ export function useApi() {
 
       if (!response.ok) {
         throw await failedRequest("getGroupDatasetGrants", response);
-      }
-
-      return response.json();
-    },
-    [makeRequest],
-  );
-
-  const getUserCollectionGrants = useCallback(
-    async (
-      userId: string,
-      collectionIds: string[],
-    ): Promise<Record<string, string[]>> => {
-      const params = collectionIds
-        .map((id) => `id=${encodeURIComponent(id)}`)
-        .join("&");
-      const response = await makeRequest(
-        `/principal/user/${userId}/context-grants/collection?${params}`,
-        { method: "GET" },
-      );
-
-      if (!response.ok) {
-        throw await failedRequest("getUserCollectionGrants", response);
-      }
-
-      return response.json();
-    },
-    [makeRequest],
-  );
-
-  const getGroupCollectionGrants = useCallback(
-    async (
-      groupId: string,
-      collectionIds: string[],
-    ): Promise<Record<string, string[]>> => {
-      const params = collectionIds
-        .map((id) => `id=${encodeURIComponent(id)}`)
-        .join("&");
-      const response = await makeRequest(
-        `/principal/group/${groupId}/context-grants/collection?${params}`,
-        { method: "GET" },
-      );
-
-      if (!response.ok) {
-        throw await failedRequest("getGroupCollectionGrants", response);
       }
 
       return response.json();
@@ -803,78 +757,6 @@ export function useApi() {
     [makeRequest],
   );
 
-  const assignUserCollectionGrant = useCallback(
-    async (
-      userId: string,
-      collectionId: string,
-      role: string,
-    ): Promise<void> => {
-      const response = await makeRequest(
-        `/principal/context-grants/user/${userId}/collection/${collectionId}/role/${role}`,
-        { method: "POST" },
-      );
-
-      if (!response.ok) {
-        throw await failedRequest("assignUserCollectionGrant", response);
-      }
-    },
-    [makeRequest],
-  );
-
-  const unassignUserCollectionGrant = useCallback(
-    async (
-      userId: string,
-      collectionId: string,
-      role: string,
-    ): Promise<void> => {
-      const response = await makeRequest(
-        `/principal/context-grants/user/${userId}/collection/${collectionId}/role/${role}`,
-        { method: "DELETE" },
-      );
-
-      if (!response.ok) {
-        throw await failedRequest("unassignUserCollectionGrant", response);
-      }
-    },
-    [makeRequest],
-  );
-
-  const assignGroupCollectionGrant = useCallback(
-    async (
-      groupId: string,
-      collectionId: string,
-      role: string,
-    ): Promise<void> => {
-      const response = await makeRequest(
-        `/principal/context-grants/group/${groupId}/collection/${collectionId}/role/${role}`,
-        { method: "POST" },
-      );
-
-      if (!response.ok) {
-        throw await failedRequest("assignGroupCollectionGrant", response);
-      }
-    },
-    [makeRequest],
-  );
-
-  const unassignGroupCollectionGrant = useCallback(
-    async (
-      groupId: string,
-      collectionId: string,
-      role: string,
-    ): Promise<void> => {
-      const response = await makeRequest(
-        `/principal/context-grants/group/${groupId}/collection/${collectionId}/role/${role}`,
-        { method: "DELETE" },
-      );
-
-      if (!response.ok) {
-        throw await failedRequest("unassignGroupCollectionGrant", response);
-      }
-    },
-    [makeRequest],
-  );
-
   const getCurrentUserContextGrants = useCallback(async (): Promise<
     ContextGrant[]
   > => {
@@ -912,29 +794,6 @@ export function useApi() {
     logApiResponse("getPrincipalPermissions", { count: permissions.length });
     return permissions.filter((p): p is string => typeof p === "string");
   }, [makeRequest]);
-
-  const grantCollectionPermission = useCallback(
-    async (
-      userId: string,
-      collectionId: string,
-      role: string,
-    ): Promise<void> => {
-      const response = await makeRequest(
-        `/principal/context-grants/user/${userId}/collection/${collectionId}/role/${role}`,
-        {
-          method: "POST",
-          headers: {
-            "X-Request-Type": "grantPermission",
-          },
-        },
-      );
-
-      if (!response.ok) {
-        throw await failedRequest("grantCollectionPermission", response);
-      }
-    },
-    [makeRequest],
-  );
 
   const deleteCollection = useCallback(
     async (collectionId: string): Promise<any> => {
@@ -1201,29 +1060,39 @@ export function useApi() {
     [makeRequest],
   );
 
-  const getFieldsOfScience = useCallback(async (): Promise<any> => {
-    const response = await makeRequest("/vocabulary/fields-of-science", {
-      method: "GET",
-    });
+  const getFieldsOfScience = useCallback(
+    async (options?: VocabularyReadOptions): Promise<any> => {
+      const response = await makeRequest(
+        "/vocabulary/fields-of-science",
+        { method: "GET", signal: options?.signal },
+        options,
+      );
 
-    if (!response.ok) {
-      throw await failedRequest("getFieldsOfScience", response);
-    }
+      if (!response.ok) {
+        throw await failedRequest("getFieldsOfScience", response);
+      }
 
-    return response.json();
-  }, [makeRequest]);
+      return response.json();
+    },
+    [makeRequest],
+  );
 
-  const getLicenses = useCallback(async (): Promise<any> => {
-    const response = await makeRequest("/vocabulary/license", {
-      method: "GET",
-    });
+  const getLicenses = useCallback(
+    async (options?: VocabularyReadOptions): Promise<any> => {
+      const response = await makeRequest(
+        "/vocabulary/license",
+        { method: "GET", signal: options?.signal },
+        options,
+      );
 
-    if (!response.ok) {
-      throw await failedRequest("getLicenses", response);
-    }
+      if (!response.ok) {
+        throw await failedRequest("getLicenses", response);
+      }
 
-    return response.json();
-  }, [makeRequest]);
+      return response.json();
+    },
+    [makeRequest],
+  );
 
   const queryUsers = useCallback(
     async (payload: UserLookup): Promise<UserQueryResult> => {
@@ -2005,9 +1874,11 @@ export function useApi() {
     powerSearchGateway,
     classifyIntent,
     queryDatasets,
+    datasetMetadata,
     queryCollections,
     queryUserCollections,
     createUserCollection,
+    renameCollection,
     addDatasetToUserCollection,
     removeDatasetFromUserCollection,
     getDatasetById,
@@ -2017,23 +1888,15 @@ export function useApi() {
     getUserFavorites,
     addFavoriteDataset,
     removeFavoriteDataset,
-    getCollectionGrants,
-    grantCollectionPermission,
     deleteCollection,
     getCurrentUserContextGrants,
     getPrincipalPermissions,
     getUserDatasetGrants,
     getGroupDatasetGrants,
-    getUserCollectionGrants,
-    getGroupCollectionGrants,
     assignUserDatasetGrant,
     unassignUserDatasetGrant,
     assignGroupDatasetGrant,
     unassignGroupDatasetGrant,
-    assignUserCollectionGrant,
-    unassignUserCollectionGrant,
-    assignGroupCollectionGrant,
-    unassignGroupCollectionGrant,
     searchInDataExplore,
     searchCrossDataset,
     getConversation,

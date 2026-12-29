@@ -5,6 +5,7 @@ import CreateCollectionModal from "@/components/CreateCollectionModal";
 import type { Dataset, DatasetPlus } from "@/data/dataset";
 import type { DatasetSharingState } from "@/lib/datasetPermissions/types";
 import DatasetCollectionSection from "./DatasetCollectionSection";
+import DatasetMetadataSection from "./DatasetMetadataSection";
 import DatasetPermissionsSection from "./DatasetPermissionsSection";
 
 interface DatasetSidebarProps {
@@ -16,6 +17,7 @@ interface DatasetSidebarProps {
   hasEditPermission: boolean;
   hasDownloadPermission: boolean;
   hasManagePermission: boolean;
+  onRefreshMetadata?: () => void;
 }
 
 export default function DatasetSidebar({
@@ -25,13 +27,20 @@ export default function DatasetSidebar({
   hasEditPermission,
   hasDownloadPermission,
   hasManagePermission,
+  onRefreshMetadata,
 }: DatasetSidebarProps) {
   const [showCreateCollectionModal, setShowCreateCollectionModal] =
     useState(false);
+  const collections = (
+    <DatasetCollectionSection
+      collections={dataset.collections ?? []}
+      onAddClick={() => setShowCreateCollectionModal(true)}
+    />
+  );
 
   return (
     <aside
-      aria-label="Permissions and collections"
+      aria-label="Dataset permissions and actions"
       className="grid min-w-0 grid-cols-1 @xl/overview:grid-cols-2 @4xl/overview:grid-cols-1 @4xl/overview:grid-rows-[auto_1fr] [&>*+*]:border-t [&>*+*]:border-slate-200 @xl/overview:[&>*+*]:border-t-0 @xl/overview:[&>*+*]:border-l @4xl/overview:[&>*+*]:border-t @4xl/overview:[&>*+*]:border-l-0"
     >
       <DatasetPermissionsSection
@@ -44,10 +53,17 @@ export default function DatasetSidebar({
         permissions={permissions}
       />
 
-      <DatasetCollectionSection
-        collections={dataset.collections ?? []}
-        onAddClick={() => setShowCreateCollectionModal(true)}
-      />
+      {dataset.id && onRefreshMetadata ? (
+        <div className="min-w-0 divide-y divide-slate-200">
+          {collections}
+          <DatasetMetadataSection
+            datasetId={dataset.id}
+            onRefresh={onRefreshMetadata}
+          />
+        </div>
+      ) : (
+        collections
+      )}
 
       <CreateCollectionModal
         isVisible={showCreateCollectionModal}

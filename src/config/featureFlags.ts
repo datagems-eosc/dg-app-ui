@@ -3,7 +3,6 @@ export type DeploymentEnv = "playground" | "staging" | "production";
 export type FeatureFlagId =
   | "datasetRecommendation"
   | "questionRecommendation"
-  | "customCollection"
   | "expertMode"
   | "datasetPackage"
   | "useCaseWeather"
@@ -12,6 +11,7 @@ export type FeatureFlagId =
   | "useCaseLanguage"
   | "datasetOnboarding"
   | "datasetOnboardingMonitoring"
+  | "datasetMetadataEdit"
   | "datasetGroupAccess"
   | "notification"
   | "pinnedDatasetWeather"
@@ -47,11 +47,6 @@ export const FEATURE_FLAGS: readonly FeatureFlagDefinition[] = [
     id: "questionRecommendation",
     label: "Question recommendation",
     defaults: enabledEverywhere(),
-  },
-  {
-    id: "customCollection",
-    label: "Custom collection",
-    defaults: disabledEverywhere(),
   },
   {
     id: "expertMode",
@@ -101,6 +96,11 @@ export const FEATURE_FLAGS: readonly FeatureFlagDefinition[] = [
     id: "datasetOnboardingMonitoring",
     label: "Dataset onboarding – managed process",
     defaults: enabledEverywhere(),
+  },
+  {
+    id: "datasetMetadataEdit",
+    label: "Dataset metadata editing",
+    defaults: disabledEverywhere(),
   },
   {
     // Enabled by default for branch deployment testing. Persisted overrides

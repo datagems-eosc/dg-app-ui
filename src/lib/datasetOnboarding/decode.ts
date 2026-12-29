@@ -28,6 +28,7 @@ import {
   isKnownDefinitionKind,
   isKnownProcessKind,
   isKnownStatusCode,
+  METADATA_DEFINITION_KIND_NAMES,
   type OnboardingConfig,
   PROCESS_KIND_NAMES,
   PROCESS_STATUS_NAMES,
@@ -100,17 +101,21 @@ const decodeProcessKind = (
 const decodeDefinitionKind = (
   value: unknown,
   path: string,
+  processKind: ProcessKind,
 ): DecodeResult<DefinitionKind> => {
   if (isAbsent(value)) return decodeFailed("missing-required", path);
   if (typeof value !== "number" || !Number.isInteger(value)) {
     return decodeFailed("invalid-kind", path);
   }
-  // 6–10 are the `_test` definition variants and are entirely valid here.
+  const name =
+    processKind.kind === "known" && processKind.name === "DatasetMetadataUpdate"
+      ? METADATA_DEFINITION_KIND_NAMES[value]
+      : undefined;
   return isKnownDefinitionKind(value)
     ? decodeOk({
         kind: "known",
         code: value,
-        name: DEFINITION_KIND_NAMES[value],
+        name: name ?? DEFINITION_KIND_NAMES[value],
       })
     : decodeOk({ kind: "unknown", code: value });
 };
@@ -232,6 +237,7 @@ export const decodeStartResponse = (
 const decodeConfigStep = (
   value: unknown,
   path: string,
+  processKind: ProcessKind,
 ): DecodeResult<ConfigStep> => {
   if (!isRecord(value)) return decodeFailed("not-an-object", path);
   const dto = value as WorkflowProcessConfigStepDto;
@@ -246,7 +252,7 @@ const decodeConfigStep = (
     return decodeFailed("invalid-order", `${path}.order`);
   }
 
-  const kind = decodeDefinitionKind(dto.kind, `${path}.kind`);
+  const kind = decodeDefinitionKind(dto.kind, `${path}.kind`, processKind);
   if (!kind.ok) return kind;
 
   return decodeOk({
@@ -279,6 +285,7 @@ const decodeConfigItem = (
       const decoded = decodeConfigStep(
         dto.steps[index],
         `${path}.steps[${index}]`,
+        kind.value,
       );
       if (!decoded.ok) return decoded;
       steps.push(decoded.value);
