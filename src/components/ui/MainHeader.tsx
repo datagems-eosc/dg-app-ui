@@ -1,7 +1,6 @@
 "use client";
 
 import { Menu, PanelLeftOpen, Plus } from "lucide-react";
-import Link from "next/link";
 import { useFeatureFlag } from "@/contexts/FeatureFlagsContext";
 import { Button } from "./Button";
 import { Logo } from "./Logo";
@@ -57,21 +56,19 @@ export function MainHeader({
         {/* Right side - Onboard Dataset button and User info */}
         <div className="flex min-w-0 items-center gap-4">
           {datasetOnboardingEnabled && (
-            <Link href="/datasets/add" className="shrink-0">
-              <Button
-                variant="primary"
-                size="md"
-                className="flex items-center gap-2"
-              >
-                <Plus
-                  strokeWidth={1.25}
-                  className="w-4 h-4 !stroke-slate-450"
-                />
-                {!isMobile && (
-                  <span className="whitespace-nowrap">Onboard Dataset</span>
-                )}
-              </Button>
-            </Link>
+            <Button
+              href="/datasets/add"
+              size={isMobile ? "icon" : "md"}
+              className={isMobile ? "h-9 w-9 shrink-0" : "shrink-0 gap-2"}
+            >
+              <Plus
+                strokeWidth={isMobile ? 1.5 : 1.25}
+                className={isMobile ? "w-5 h-5" : "w-4 h-4 !stroke-slate-450"}
+              />
+              <span className={isMobile ? "sr-only" : "whitespace-nowrap"}>
+                Onboard Dataset
+              </span>
+            </Button>
           )}
 
           <UserProfileDropdown

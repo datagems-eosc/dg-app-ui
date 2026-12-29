@@ -23,14 +23,14 @@ function TopicCard({ title, description, icon, iconBg, href }: TopicCardProps) {
   return (
     <Link
       href={href}
-      className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-col gap-4 min-w-0 hover:shadow-s2 transition-shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-850 focus-visible:ring-offset-1"
+      className="bg-white border border-slate-200 rounded-2xl p-5 flex items-center @sm:flex-col @sm:items-stretch gap-4 min-w-0 hover:shadow-s2 transition-shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-850 focus-visible:ring-offset-1"
     >
       <div
-        className={`${iconBg} rounded-lg p-2 w-11 h-11 flex items-center justify-center`}
+        className={`${iconBg} rounded-lg p-2 w-11 h-11 shrink-0 flex items-center justify-center`}
       >
         {icon}
       </div>
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-1 @sm:gap-2 min-w-0">
         <p className="text-body-16-semibold text-gray-800">{title}</p>
         <p className="text-body-14-regular text-gray-500">{description}</p>
       </div>
@@ -84,7 +84,7 @@ export default function DashboardClient() {
 
   return (
     <DashboardLayout>
-      <div className="flex flex-col gap-6 py-10 px-4 sm:px-8 max-w-[900px] mx-auto w-full">
+      <div className="flex flex-col gap-6 py-6 sm:py-10 px-4 sm:px-8 max-w-[900px] mx-auto w-full">
         <div className="flex flex-col">
           <h1 className="text-H2-32-semibold text-gray-700">
             Hello, {firstName}!
@@ -99,7 +99,7 @@ export default function DashboardClient() {
         {visibleTopics.length > 0 && (
           <section
             aria-labelledby="home-topics-title"
-            className="@container flex flex-col gap-5"
+            className="@container flex flex-col gap-3 sm:gap-5"
           >
             <h2
               id="home-topics-title"
@@ -107,7 +107,7 @@ export default function DashboardClient() {
             >
               Explore by topic
             </h2>
-            <div className="grid grid-cols-1 @sm:grid-cols-2 @3xl:grid-cols-4 gap-5">
+            <div className="grid grid-cols-1 @sm:grid-cols-2 @3xl:grid-cols-4 gap-3 sm:gap-5">
               {visibleTopics.map((card) => (
                 <TopicCard key={card.title} {...card} />
               ))}

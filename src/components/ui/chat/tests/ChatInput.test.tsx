@@ -251,6 +251,24 @@ describe("ChatInput", () => {
     expect(sendButton).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["the input is disabled", { disabled: true }],
+    ["a question is sending", { disabled: true, isLoading: true }],
+  ])("keeps the selected count usable while %s", async (_, state) => {
+    const onOpen = vi.fn();
+    render(
+      <ChatInput
+        {...defaultProps}
+        {...state}
+        selection={{ count: 3, onOpen }}
+      />,
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "3 datasets selected" }),
+    );
+    expect(onOpen).toHaveBeenCalledOnce();
+  });
+
   it("should render CollectionsDropdown when collections and onSelectCollection are provided", () => {
     const mockOnSelectCollection = vi.fn();
     const mockSelectedCollection: Collection = {

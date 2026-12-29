@@ -158,11 +158,13 @@ export function AnswerDataPanel({
 
   return (
     <div className="rounded-xl border border-slate-200 bg-white">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-slate-200 py-2.5 pr-2.5 pl-3">
+      <div className="@container flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-slate-200 px-3 py-2.5 sm:pr-2.5">
         <div
           role="tablist"
           aria-label="Show as"
-          className="flex shrink-0 overflow-hidden rounded-lg border border-slate-350"
+          className={`flex shrink-0 overflow-hidden rounded-lg border border-slate-350 ${
+            views.length > 1 ? "w-full @answer-toolbar:w-auto" : ""
+          }`}
         >
           {views.map((id, index) => {
             const { label, Icon } = VIEW_META[id];
@@ -180,7 +182,7 @@ export function AnswerDataPanel({
                 tabIndex={active === id ? 0 : -1}
                 onClick={() => setView(id)}
                 onKeyDown={onTabKeyDown}
-                className={`flex h-8 items-center gap-1.5 px-3 text-body-14-medium focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-500 [&+button]:border-l [&+button]:border-slate-350 ${
+                className={`flex h-8 flex-1 items-center justify-center gap-1.5 px-2 text-body-14-medium @xs:px-3 @answer-toolbar:flex-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-500 [&+button]:border-l [&+button]:border-slate-350 ${
                   active === id
                     ? "bg-sky-950 text-white"
                     : "bg-white text-gray-750 hover:bg-slate-75"
@@ -194,7 +196,11 @@ export function AnswerDataPanel({
         </div>
         <p
           data-testid="answer-panel-title"
-          className="order-3 min-w-0 basis-full text-descriptions-12-regular text-gray-650 sm:order-none sm:flex-1 sm:basis-auto"
+          className={`min-w-0 grow text-descriptions-12-regular text-gray-650 ${
+            active === "sql"
+              ? "@max-answer-toolbar:order-last @max-answer-toolbar:basis-full"
+              : "basis-3/4 @answer-toolbar:basis-auto"
+          }`}
         >
           {active === "sql" ? (
             <b className="text-body-14-medium text-gray-750">
@@ -207,12 +213,7 @@ export function AnswerDataPanel({
             </>
           )}
         </p>
-        {active === "sql" && (
-          <div
-            ref={setActions}
-            className="ml-auto flex flex-wrap items-center gap-2 empty:hidden"
-          />
-        )}
+        {active === "sql" && <div ref={setActions} className="contents" />}
         {download && (
           <div className="ml-auto">
             <Tooltip
@@ -239,14 +240,10 @@ export function AnswerDataPanel({
         id={panelId}
         role="tabpanel"
         aria-labelledby={`${panelId}-${active}`}
-        // Only the table needs its corners cut; lists opened in the other
-        // views may reach past the bottom of the panel.
-        className={
-          active === "table" ? "overflow-hidden rounded-b-xl" : "px-3 pt-3 pb-2"
-        }
+        className="grid grid-cols-1"
       >
         {active === "value" && data?.single && (
-          <p className="py-1 text-H2-24-semibold text-slate-850 tabular-nums">
+          <p className="px-3 pt-4 pb-3 text-H2-24-semibold text-slate-850 tabular-nums">
             {writtenCells?.[0][0] ??
               (formatValue(data.single.column, data.single.value) || "—")}{" "}
             <span className="text-body-14-regular text-gray-650">
@@ -254,11 +251,17 @@ export function AnswerDataPanel({
             </span>
           </p>
         )}
-        {active === "table" && data && (
-          <AnswerTable data={data} writtenCells={writtenCells} />
+        {(active === "table" || active === "chart") && data && (
+          <div
+            className={`col-start-1 row-start-1 overflow-hidden rounded-b-xl ${
+              active === "chart" ? "invisible" : ""
+            }`}
+          >
+            <AnswerTable data={data} writtenCells={writtenCells} />
+          </div>
         )}
         {active === "chart" && data && (
-          <div className="flex flex-col gap-2">
+          <div className="col-start-1 row-start-1 flex min-w-0 flex-col gap-2 px-3 pt-3 pb-2">
             <SeriesPicker
               columns={data.columns}
               drawn={drawn}
@@ -274,7 +277,7 @@ export function AnswerDataPanel({
           </div>
         )}
         {sqlVisited && (
-          <div hidden={active !== "sql"}>
+          <div hidden={active !== "sql"} className="min-w-0 px-3 pt-3 pb-2">
             <AnswerPanelActions.Provider
               value={active === "sql" ? actions : null}
             >

@@ -20,6 +20,7 @@ import {
   ERA5,
   FILES,
   GENERATED_SQL,
+  TIME_SERIES_TABLE,
 } from "./power-user-sql/fixtures.mjs";
 import {
   CHAT_PATH,
@@ -31,6 +32,7 @@ const appRoot = fileURLToPath(new URL("../..", import.meta.url));
 
 const DESKTOP = { width: 1440, height: 900 };
 const NARROW = { width: 390, height: 844 };
+const SMALLEST = { width: 320, height: 800 };
 const out =
   process.env.DG_BROWSER_OUT ??
   mkdtempSync(path.join(tmpdir(), "dg-power-user-sql-browser-"));
@@ -327,6 +329,147 @@ try {
       `${widths.tallest}px`,
     );
     await shot(page, "narrow-result");
+    await context.close();
+  });
+
+  await scenario("Answer views and download on a 320px phone", async () => {
+    const { page, context } = await openChat(
+      { answerTable: TIME_SERIES_TABLE },
+      SMALLEST,
+      true,
+    );
+    const tab = (name) => page.getByRole("tab", { name, exact: true });
+    const isFocused = (locator) =>
+      locator.evaluate((element) => element === document.activeElement);
+    const layout = await page
+      .getByRole("tablist", { name: "Show as" })
+      .evaluate((list) => {
+        const header = list.parentElement;
+        const style = getComputedStyle(header);
+        const box = header.getBoundingClientRect();
+        const left = box.left + Number.parseFloat(style.paddingLeft);
+        const right = box.right - Number.parseFloat(style.paddingRight);
+        return [...header.querySelectorAll("button")].map((button) => {
+          const bounds = button.getBoundingClientRect();
+          return {
+            name: button.getAttribute("aria-label") ?? button.innerText,
+            before: Math.max(0, left - bounds.left),
+            past: Math.max(0, bounds.right - right),
+          };
+        });
+      });
+    check(
+      "every view and the download stay inside the header",
+      layout.length === 4 &&
+        layout.every(({ before, past }) => before <= 0.5 && past <= 0.5),
+      JSON.stringify(layout),
+    );
+    const rows = await page
+      .getByRole("tablist", { name: "Show as" })
+      .evaluate((list) => {
+        const header = list.parentElement;
+        const bounds = (element) => {
+          const { left, right, top, bottom, width } =
+            element.getBoundingClientRect();
+          return { left, right, top, bottom, width };
+        };
+        return {
+          card: bounds(header),
+          list: bounds(list),
+          tabs: [...list.querySelectorAll('[role="tab"]')].map(bounds),
+          summary: bounds(
+            header.querySelector('[data-testid="answer-panel-title"]'),
+          ),
+          download: bounds(header.querySelector('[aria-label="Download CSV"]')),
+        };
+      });
+    const { card, list, tabs, summary, download: icon } = rows;
+    const tabWidths = tabs.map((bounds) => bounds.width);
+    check(
+      "the views fill the first row evenly, equally far from both card edges",
+      Math.abs(list.left - card.left - (card.right - list.right)) <= 0.5 &&
+        list.left - card.left <= 16 &&
+        Math.max(...tabWidths) - Math.min(...tabWidths) <= 1.5,
+      JSON.stringify({ card, list, tabWidths }),
+    );
+    check(
+      "the summary and the download share the second row",
+      Math.min(summary.top, icon.top) >= list.bottom &&
+        summary.right <= icon.left &&
+        Math.abs(
+          (summary.top + summary.bottom) / 2 - (icon.top + icon.bottom) / 2,
+        ) <= 1 &&
+        Math.abs(icon.right - list.right) <= 0.5,
+      JSON.stringify({ list, summary, icon }),
+    );
+    await shot(page, "smallest-table");
+    const download = async (name) => {
+      const [file] = await Promise.all([
+        page.waitForEvent("download"),
+        page.getByRole("button", { name }).tap(),
+      ]);
+      return file.suggestedFilename();
+    };
+    const csv = await download("Download CSV");
+    const tabTop = () =>
+      tab("Chart").evaluate((element) => element.getBoundingClientRect().top);
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    const topOnTable = await tabTop();
+    await tab("Table").press("ArrowRight");
+    const chartFocused = await isFocused(tab("Chart"));
+    const topOnChart = await tabTop();
+    check(
+      "opening the chart at the end of the page keeps the views in place",
+      Math.abs(topOnChart - topOnTable) <= 1,
+      `${topOnTable}px, ${topOnChart}px`,
+    );
+    const png = await download("Download chart (PNG)");
+    check(
+      "the download follows the view",
+      csv.endsWith(".csv") && png.endsWith(".png"),
+      `${csv}, ${png}`,
+    );
+    await tab("SQL").tap();
+    await editQuery(page).waitFor();
+    const sql = await page
+      .getByRole("tablist", { name: "Show as" })
+      .evaluate((list) => {
+        const header = list.parentElement;
+        const bounds = (element) => element.getBoundingClientRect().toJSON();
+        const title = header.querySelector(
+          '[data-testid="answer-panel-title"]',
+        );
+        return {
+          list: bounds(list),
+          buttons: [...header.querySelectorAll("button:not([role=tab])")].map(
+            bounds,
+          ),
+          title: bounds(title),
+          titleFits: title.scrollWidth <= title.clientWidth,
+        };
+      });
+    const [edit, copy] = sql.buttons;
+    check(
+      "Edit query and Copy evenly fill the row under the views, above a one-line title",
+      sql.buttons.length === 2 &&
+        edit.top >= sql.list.bottom &&
+        edit.top === copy.top &&
+        Math.abs(edit.width - copy.width) <= 0.5 &&
+        Math.abs(edit.left - sql.list.left) <= 0.5 &&
+        Math.abs(copy.right - sql.list.right) <= 0.5 &&
+        sql.title.top >= copy.bottom &&
+        Math.abs(sql.title.left - sql.list.left) <= 0.5 &&
+        sql.title.height >= 16 &&
+        sql.title.height <= 24 &&
+        sql.titleFits,
+      JSON.stringify(sql),
+    );
+    await shot(page, "smallest-sql");
+    await tab("SQL").press("ArrowRight");
+    check(
+      "arrow keys move between the views and wrap around",
+      chartFocused && (await isFocused(tab("Table"))),
+    );
     await context.close();
   });
 

@@ -1,6 +1,5 @@
 "use client";
 
-import { Button } from "@ui/Button";
 import ChatInitialView from "@ui/chat/ChatInitialView";
 import { ChatInput, type ChatInputRef } from "@ui/chat/ChatInput";
 import ChatMessages from "@ui/chat/ChatMessages";
@@ -8,7 +7,6 @@ import { ChatMessagesSkeleton } from "@ui/chat/ChatMessagesSkeleton";
 import type { ChatWorkingStep } from "@ui/chat/chatWorkingStatus";
 import { datasetProposalPrompt } from "@ui/chat/DatasetProposalBlock";
 import { InlineNotice } from "@ui/Notice";
-import { Database } from "lucide-react";
 import { useRouter } from "next/navigation";
 import React, {
   useCallback,
@@ -60,6 +58,8 @@ interface ChatProps {
   followSelection?: (selected: readonly string[]) => void;
   conversationId?: string | null;
   initialMessages?: ConversationMessage[]; // undefined while loading, [] when loaded and empty
+  /** The conversation continues beyond `initialMessages`. */
+  hasLaterMessages?: boolean;
   showConversationName?: boolean;
   hideCollectionActions?: boolean;
   initialCollectionId?: string | null; // Collection ID from URL parameter
@@ -82,6 +82,11 @@ interface CrossDatasetSearchResult {
   };
 }
 
+const resolveProposal = (message: Message): Message =>
+  message.datasetProposal
+    ? { ...message, datasetProposalResolved: true }
+    : message;
+
 function chatInputPlaceholder(selectedCount: number): string {
   if (selectedCount === 0) {
     return "Ask a question and I'll find datasets to answer it...";
@@ -103,6 +108,7 @@ export default function Chat({
   followSelection,
   conversationId,
   initialMessages,
+  hasLaterMessages = false,
   showConversationName = true,
   hideCollectionActions = false,
   initialCollectionId = null,
@@ -111,6 +117,7 @@ export default function Chat({
 }: ChatProps) {
   // Store only Message[] for UI rendering
   const [messages, setMessages] = useState<Message[]>([]);
+  const askedBeforeHistoryRef = useRef<string | null>(null);
   const [isMessagesLoading, setIsMessagesLoading] = useState(false);
   const [isGeneratingAIResponse, setIsGeneratingAIResponse] = useState(false);
   const [workingStep, setWorkingStep] = useState<ChatWorkingStep>("discovery");
@@ -182,10 +189,17 @@ export default function Chat({
     }
 
     if (Array.isArray(initialMessages)) {
+      const isContinued =
+        hasLaterMessages ||
+        (!!conversationId && askedBeforeHistoryRef.current === conversationId);
+      askedBeforeHistoryRef.current = null;
       if (initialMessages.length > 0) {
         const parsed = initialMessages
           .filter((msg) => msg.kind >= 0 && msg.kind <= 3)
-          .map((msg, idx) => parseConversationMessage(msg, idx));
+          .map((msg, idx) => parseConversationMessage(msg, idx))
+          .map((msg, idx, turns) =>
+            isContinued || idx < turns.length - 1 ? resolveProposal(msg) : msg,
+          );
         historyOpened(parsed);
 
         setMessages((prevMessages) => {
@@ -207,6 +221,7 @@ export default function Chat({
     }
   }, [
     initialMessages,
+    hasLaterMessages,
     conversationId,
     hasInitialized,
     isGeneratingAIResponse,
@@ -306,6 +321,20 @@ export default function Chat({
       PANEL_SLIDE_MS,
     );
   }, []);
+
+  const closePanelRef = useRef<HTMLButtonElement>(null);
+  const selectionCountRef = useRef<HTMLButtonElement>(null);
+  const movePanelFocusRef = useRef(false);
+  useEffect(() => {
+    if (!movePanelFocusRef.current) return;
+    movePanelFocusRef.current = false;
+    const focused = document.activeElement;
+    if (focused !== document.body && focused !== closePanelRef.current) return;
+    const target = showSelectedPanel
+      ? closePanelRef.current
+      : selectionCountRef.current;
+    target?.focus({ preventScroll: true });
+  }, [showSelectedPanel]);
 
   const changeSelection = useCallback(
     (ids: string[]) => {
@@ -537,6 +566,16 @@ export default function Chat({
     return searchInData(id, query, datasetIds);
   };
 
+  const appendQuestion = (...turn: Message[]) => {
+    if (!initialMessages) {
+      const hasNewProposal = turn.some((message) => message.datasetProposal);
+      askedBeforeHistoryRef.current = hasNewProposal
+        ? null
+        : (conversationId ?? null);
+    }
+    setMessages((prev) => [...prev.map(resolveProposal), ...turn]);
+  };
+
   const sendMessage = async (text: string) => {
     if (!text.trim()) return;
     setError(null);
@@ -554,10 +593,7 @@ export default function Chat({
           content: text,
           timestamp: new Date(),
         };
-        setMessages((prev) => {
-          const updated = [...prev, userMessage];
-          return updated;
-        });
+        appendQuestion(userMessage);
 
         setInputValue("");
 
@@ -686,7 +722,7 @@ export default function Chat({
           };
 
           if (conversationId) {
-            setMessages((prev) => [...prev, userMessage, proposalMessage]);
+            appendQuestion(userMessage, proposalMessage);
             answerArrived(proposalMessage.id, text);
           } else {
             setMessages([userMessage, proposalMessage]);
@@ -702,7 +738,7 @@ export default function Chat({
           return;
         } else {
           if (conversationId) {
-            setMessages((prev) => [...prev, userMessage]);
+            appendQuestion(userMessage);
             setInputValue("");
           }
           setError({ text: "No datasets found for your query." });
@@ -773,6 +809,11 @@ export default function Chat({
 
   const _handleBackToBrowse = () => {
     router.push(getNavigationUrl(APP_ROUTES.BROWSE));
+  };
+
+  const handleClosePanel = () => {
+    movePanelFocusRef.current = true;
+    closePanel();
   };
 
   // Handler for sources button click
@@ -949,6 +990,20 @@ export default function Chat({
     isGeneratingAIResponse ||
     isSelectionLoading ||
     isCollectionLoading;
+  const selectionCount = showSelectedPanel
+    ? undefined
+    : {
+        count:
+          isSelectionLoading || isCollectionLoading
+            ? undefined
+            : selectedDatasets.length,
+        onOpen: () => {
+          movePanelFocusRef.current = true;
+          openSelectionPanel();
+        },
+        buttonRef: selectionCountRef,
+      };
+
   // The working status is the waiting indicator; the input only shows its own while none is up
   const isInputSending = isLoading && !isGeneratingAIResponse;
   const selectionReadOnly = hideCollectionActions || isSourcesPanel;
@@ -980,20 +1035,6 @@ export default function Chat({
               )}
             </div>
           )}
-          <div className="flex items-center justify-end mx-auto p-4 sm:p-8 h-10">
-            {/* Sidebar toggle button */}
-            {!showSelectedPanel && (
-              <Button
-                variant="outline"
-                size="md"
-                onClick={openSelectionPanel}
-                className="flex items-center gap-2 transition-all duration-200"
-              >
-                <Database className="w-4 h-4 text-icon" />
-                {selectedDatasets.length} Selected
-              </Button>
-            )}
-          </div>
         </div>
 
         {/* Messages Area - Scrollable with padding for fixed input */}
@@ -1037,7 +1078,7 @@ export default function Chat({
         !isMessagesLoading &&
         !isGeneratingAIResponse && (
           <div
-            className={`fixed inset-0 flex flex-col items-center justify-center z-10 pointer-events-none transition-[padding,left] ${PANEL_MOTION} ${showSelectedPanel ? "sm:pr-[404px]" : "pr-4 sm:pr-6"}`}
+            className={`fixed inset-0 flex flex-col items-center justify-center z-10 pl-4 sm:pl-6 pointer-events-none transition-[padding,left] ${PANEL_MOTION} ${showSelectedPanel ? "sm:pr-[404px]" : "pr-4 sm:pr-6"}`}
             style={{
               left: "var(--sidebar-offset)",
               top: "100px",
@@ -1070,6 +1111,7 @@ export default function Chat({
                 collections={pickerCollections}
                 selectedCollection={selectedCollection}
                 onSelectCollection={handleSelectCollection}
+                selection={selectionCount}
                 isLoading={isInputSending}
                 disabled={isInputDisabled}
                 error={error}
@@ -1096,6 +1138,7 @@ export default function Chat({
               collections={pickerCollections}
               selectedCollection={selectedCollection}
               onSelectCollection={handleSelectCollection}
+              selection={selectionCount}
               isLoading={isInputSending}
               disabled={isInputDisabled}
               error={error}
@@ -1108,7 +1151,7 @@ export default function Chat({
       {/* Selected Datasets Panel - Under header, fixed on right side */}
       <div
         inert={!showSelectedPanel}
-        className={`fixed right-0 bottom-0 top-18 z-40 w-full sm:w-[380px] transition-[translate,visibility] ${PANEL_MOTION} ${showSelectedPanel ? "translate-x-0" : "translate-x-full invisible"}`}
+        className={`fixed right-0 bottom-0 top-18 z-40 w-full sm:w-[380px] ${PANEL_MOTION} ${showSelectedPanel ? "translate-x-0 transition-[translate]" : "translate-x-full invisible transition-[translate,visibility]"}`}
       >
         <SelectedDatasetsPanel
           selectedDatasetIds={
@@ -1117,7 +1160,8 @@ export default function Chat({
           datasets={datasets}
           onRemoveDataset={handleRemoveSelectedDataset}
           onDeselectAll={selectionReadOnly ? undefined : handleDeselectAll}
-          onClose={closePanel}
+          onClose={handleClosePanel}
+          closeButtonRef={closePanelRef}
           selectedDatasetNamesMap={{
             ...selectedDatasetNames,
             ...selectedDatasetNamesMap,

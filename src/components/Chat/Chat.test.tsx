@@ -73,6 +73,7 @@ vi.mock("@ui/chat/ChatInput", () => ({
     error?: { text: string; reference?: string } | null;
     isLoading?: boolean;
     disabled?: boolean;
+    selection?: { count: number | undefined; onOpen: () => void };
   }) => (
     <div>
       {props.error ? <p>{props.error.text}</p> : null}
@@ -90,6 +91,11 @@ vi.mock("@ui/chat/ChatInput", () => ({
       >
         Pick collection
       </button>
+      {props.selection ? (
+        <button type="button" onClick={props.selection.onOpen}>
+          {`${props.selection.count} selected in chat`}
+        </button>
+      ) : null}
       <input
         aria-label="Message"
         placeholder={props.placeholder}
@@ -1925,7 +1931,8 @@ describe("Chat – clearing the selection", () => {
   describe("opening and closing the Selected Datasets panel", () => {
     const isUsable = (element: HTMLElement) =>
       element.closest("[inert]") === null;
-    const openButton = () => screen.queryByText("1 Selected");
+    const openButton = () =>
+      screen.queryByRole("button", { name: "1 selected in chat" });
     const panel = () =>
       screen.getByRole("list", { name: "Selected datasets panel" });
     const afterEveryAnimation = () =>
@@ -1940,7 +1947,7 @@ describe("Chat – clearing the selection", () => {
       expect(isUsable(panel())).toBe(false);
       expect(openButton()).toBeInTheDocument();
 
-      await click("1 Selected");
+      await click("1 selected in chat");
       expect(isUsable(panel())).toBe(true);
       expect(openButton()).not.toBeInTheDocument();
     });
@@ -1949,7 +1956,7 @@ describe("Chat – clearing the selection", () => {
       render(<StatefulChat selectedDatasets={["ds-a"]} />);
 
       await click("Close panel");
-      await click("1 Selected");
+      await click("1 selected in chat");
       await afterEveryAnimation();
 
       expect(isUsable(panel())).toBe(true);

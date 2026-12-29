@@ -64,6 +64,14 @@ export interface ConversationMessage {
   createdAt: string;
 }
 
+const CHAT_TURN_KINDS = [0, 1, 2, 3];
+
+interface HistoryPage {
+  conversationId: string | null;
+  items: ConversationMessage[];
+  hasLaterMessages: boolean;
+}
+
 interface ReopenedSelectionState {
   conversationId: string;
   outcome: "applied" | "failed" | "forced";
@@ -94,9 +102,7 @@ export function ChatPageContent({
   );
   const api = useApi();
   const [isMounted, setIsMounted] = useState(false);
-  const [chatInitialMessages, setChatInitialMessages] = useState<
-    ConversationMessage[] | undefined
-  >(undefined);
+  const [historyPage, setHistoryPage] = useState<HistoryPage>();
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [initialCollectionId, setInitialCollectionId] = useState<string | null>(
     null,
@@ -224,7 +230,11 @@ export function ChatPageContent({
       });
     } else if (!id && conversationId !== null) {
       setConversationId(null);
-      setChatInitialMessages([]);
+      setHistoryPage({
+        conversationId: null,
+        items: [],
+        hasLaterMessages: false,
+      });
       lastConversationIdRef.current = null;
       isInitializedRef.current = true;
 
@@ -249,7 +259,8 @@ export function ChatPageContent({
 
   useEffect(() => {
     if (!conversationId) return;
-    setChatInitialMessages(undefined);
+    let isCurrent = true;
+    setHistoryPage(undefined);
     const fetchMessages = async () => {
       if (!api.hasToken) return;
       const payload = {
@@ -264,28 +275,33 @@ export function ChatPageContent({
           ],
         },
         conversationIds: [conversationId],
+        kinds: CHAT_TURN_KINDS,
         page: { Offset: 0, Size: 100 },
-        Order: { Items: ["+createdAt"] },
+        Order: { Items: ["+createdAt", "+kind"] },
         Metadata: { CountAll: true },
       };
       const data = await api.queryMessages(payload);
-      if (Array.isArray(data.items)) {
-        setChatInitialMessages(data.items);
-      } else {
-        setChatInitialMessages([]);
-      }
+      if (!isCurrent) return;
+      const items = Array.isArray(data.items) ? data.items : [];
+      setHistoryPage({
+        conversationId,
+        items,
+        hasLaterMessages:
+          Number.isInteger(data.count) && data.count > items.length,
+      });
     };
     fetchMessages();
+    return () => {
+      isCurrent = false;
+    };
   }, [conversationId, api.hasToken]);
 
   const historyMessages = useMemo(() => {
-    if (!chatInitialMessages || !conversationId) return chatInitialMessages;
+    if (historyPage?.conversationId !== conversationId) return undefined;
+    if (!conversationId) return historyPage.items;
     if (reopened?.conversationId !== conversationId) return undefined;
-    return keepSearchableStoredResults(
-      chatInitialMessages,
-      reopened.searchable,
-    );
-  }, [chatInitialMessages, conversationId, reopened]);
+    return keepSearchableStoredResults(historyPage.items, reopened.searchable);
+  }, [historyPage, conversationId, reopened]);
 
   const chat = (
     <Chat
@@ -319,7 +335,8 @@ export function ChatPageContent({
         }
       }}
       conversationId={conversationId}
-      initialMessages={historyMessages ?? undefined}
+      initialMessages={historyMessages}
+      hasLaterMessages={historyPage?.hasLaterMessages}
       showConversationName={showConversationName}
       hideCollectionActions={hideCollectionActions}
       initialCollectionId={initialCollectionId}
