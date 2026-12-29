@@ -959,7 +959,20 @@ export default function Chat({
               )}
             </div>
           )}
-          <div className="h-10" />
+          <div className="flex items-center justify-end mx-auto p-4 sm:p-8 h-10">
+            {/* Sidebar toggle button */}
+            {!showSelectedPanel && (
+              <Button
+                variant="outline"
+                size="md"
+                onClick={openSelectionPanel}
+                className="flex items-center gap-2 transition-all duration-200"
+              >
+                <Database className="w-4 h-4 text-icon" />
+                {selectedDatasets.length} Selected
+              </Button>
+            )}
+          </div>
         </div>
 
         {/* Messages Area - Scrollable with padding for fixed input */}
@@ -1082,20 +1095,6 @@ export default function Chat({
       )}
 
       {/* Selected Datasets Panel - Under header, fixed on right side */}
-      <div
-        inert={showSelectedPanel}
-        className="fixed top-23 right-4 sm:right-8 z-10"
-      >
-        <Button
-          variant="outline"
-          size="md"
-          onClick={openSelectionPanel}
-          className="flex items-center gap-2"
-        >
-          <Database className="w-4 h-4 text-icon" />
-          {selectedDatasets.length} Selected
-        </Button>
-      </div>
       <div
         inert={!showSelectedPanel}
         className={`fixed right-0 bottom-0 top-18 z-40 w-full sm:w-[380px] transition-[translate,visibility] ${PANEL_MOTION} ${showSelectedPanel ? "translate-x-0" : "translate-x-full invisible"}`}

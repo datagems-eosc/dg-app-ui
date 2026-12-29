@@ -1925,24 +1925,24 @@ describe("Chat – clearing the selection", () => {
   describe("opening and closing the Selected Datasets panel", () => {
     const isUsable = (element: HTMLElement) =>
       element.closest("[inert]") === null;
-    const chip = () => screen.getByText("1 Selected");
+    const openButton = () => screen.queryByText("1 Selected");
     const panel = () =>
       screen.getByRole("list", { name: "Selected datasets panel" });
     const afterEveryAnimation = () =>
       act(() => new Promise((resolve) => setTimeout(resolve, 700)));
 
-    it("offers either the panel or the chip that opens it", async () => {
+    it("offers either the panel or the button that opens it", async () => {
       render(<StatefulChat selectedDatasets={["ds-a"]} />);
       expect(isUsable(panel())).toBe(true);
-      expect(isUsable(chip())).toBe(false);
+      expect(openButton()).not.toBeInTheDocument();
 
       await click("Close panel");
       expect(isUsable(panel())).toBe(false);
-      expect(isUsable(chip())).toBe(true);
+      expect(openButton()).toBeInTheDocument();
 
       await click("1 Selected");
       expect(isUsable(panel())).toBe(true);
-      expect(isUsable(chip())).toBe(false);
+      expect(openButton()).not.toBeInTheDocument();
     });
 
     it("stays open when reopened while it is still closing", async () => {
