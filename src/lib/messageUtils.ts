@@ -1,24 +1,28 @@
 import type { ConversationMessage } from "@/app/chat/page";
-import {
-  type AnswerEntry,
-  isFailedStatus,
-  type ReadAnswer,
-  readAnswer,
-} from "@/lib/answerParts/readAnswer";
+import type { ReadAnswer } from "@/lib/answerParts/parts";
+import { readAnswer } from "@/lib/answerParts/readAnswer";
+import { type OutputsAnswer, readOutputs } from "@/lib/answerParts/readOutputs";
 import { ApiErrorMessage } from "@/lib/apiErrors";
+import { type GatewayError, ownCopy } from "@/lib/gatewayError";
 import { logWarn } from "@/lib/logger";
 import { toProposedDatasets } from "@/lib/proposedDataset";
 import type { Message, ProposedDataset } from "@/types/chat";
 
-/** A failed answer shows only the cannot-answer copy: no SQL, table or map. */
+const errorField = (
+  error: GatewayError | null,
+  text: ApiErrorMessage,
+): Pick<Message, "error"> => (error ? { error: ownCopy(error, text) } : {});
+
 const failedAnswerMessage = (
   id: string,
   timestamp: Message["timestamp"],
   datasetIds: string[],
+  error: GatewayError | null,
 ): Message => ({
   id,
   type: "ai",
   content: ApiErrorMessage.ANSWER_FAILED,
+  ...errorField(error, ApiErrorMessage.ANSWER_FAILED),
   timestamp,
   sources: datasetIds.length,
   relatedDatasetIds: datasetIds,
@@ -26,10 +30,21 @@ const failedAnswerMessage = (
 
 type Coordinates = Pick<Message, "latitude" | "longitude">;
 
-interface AnswerPayload {
-  status?: unknown;
+interface AnswerPayload extends OutputsAnswer {
   data?: { InputParams?: unknown };
   entries?: unknown;
+}
+
+const hasOutputsShape = ({ outputs, errors }: AnswerPayload): boolean =>
+  outputs != null || errors != null;
+
+function readPayload(
+  payload: AnswerPayload,
+  askedDatasetIds: string[],
+): ReadAnswer {
+  return hasOutputsShape(payload)
+    ? readOutputs(payload, askedDatasetIds)
+    : readAnswer(payload, askedDatasetIds);
 }
 
 function answerMessage(
@@ -39,9 +54,9 @@ function answerMessage(
   askedDatasetIds: string[],
   coordinates: Coordinates,
 ): Message {
-  const { parts, hasMissingPart, sourceIds } = answer;
+  const { parts, hasMissingPart, sourceIds, error } = answer;
   if (parts.length === 0) {
-    return failedAnswerMessage(id, timestamp, askedDatasetIds);
+    return failedAnswerMessage(id, timestamp, askedDatasetIds, error);
   }
   const hasTable = parts.some((part) => part.type === "table");
   return {
@@ -51,6 +66,7 @@ function answerMessage(
     timestamp,
     parts,
     hasMissingPart,
+    ...errorField(error, ApiErrorMessage.ANSWER_PART_FAILED),
     sources: sourceIds.length,
     relatedDatasetIds: sourceIds,
     ...(hasTable && coordinates),
@@ -83,21 +99,23 @@ function newCoordinates(payload: AnswerPayload): Coordinates {
   };
 }
 
-function logNewAnswer(payload: AnswerPayload, answer: ReadAnswer): void {
-  const { parts, hasMissingPart } = answer;
+function logNewAnswer({
+  parts,
+  hasMissingPart,
+  hasFailed,
+  error,
+  logDetails,
+}: ReadAnswer): void {
+  const tracedError = error?.correlationId ? { error: error.details } : null;
   if (parts.length === 0) {
     logWarn(
-      isFailedStatus(payload.status)
-        ? "In-data answer failed"
-        : "In-data answer had no result",
+      hasFailed ? "In-data answer failed" : "In-data answer had no result",
+      ...(tracedError ? [tracedError] : []),
     );
     return;
   }
   if (hasMissingPart || parts.some((part) => part.type === "unsupported")) {
-    const kinds = (payload.entries as Array<AnswerEntry | null>)
-      .map((entry) => entry?.result?.kind)
-      .filter((kind) => typeof kind === "number");
-    logWarn("In-data answer shown in part", { kinds });
+    logWarn("In-data answer shown in part", { ...logDetails, ...tracedError });
   }
 }
 
@@ -205,7 +223,7 @@ export function parseConversationMessage(
     return answerMessage(
       msg.id || getMessageId(msg, idx),
       msg.createdAt,
-      readAnswer(payload, []),
+      readPayload(payload, []),
       [],
       savedCoordinates(payload),
     );
@@ -235,8 +253,8 @@ export function parseSearchInDataExploreResponse(
     return null;
   }
 
-  const answer = readAnswer(payload, datasetIds);
-  logNewAnswer(payload, answer);
+  const answer = readPayload(payload, datasetIds);
+  logNewAnswer(answer);
   return answerMessage(
     temporaryMessageId(),
     new Date(),

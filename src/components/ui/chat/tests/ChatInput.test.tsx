@@ -17,7 +17,8 @@ describe("ChatInput", () => {
     value: "",
     onChange: vi.fn(),
     onSend: vi.fn(),
-    onAddDatasets: vi.fn(),
+    collections: mockCollections,
+    onSelectCollection: vi.fn(),
   };
 
   beforeEach(() => {
@@ -25,10 +26,9 @@ describe("ChatInput", () => {
   });
 
   it("keeps collection controls available and offers no Expert mode toggle", async () => {
-    const onAddDatasets = vi.fn();
-    render(<ChatInput {...defaultProps} onAddDatasets={onAddDatasets} />);
+    render(<ChatInput {...defaultProps} />);
     await userEvent.click(screen.getByRole("button", { name: /Collections/ }));
-    expect(onAddDatasets).toHaveBeenCalledOnce();
+    expect(screen.getByText("No collection")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Expert mode/i })).toBeNull();
   });
 
@@ -44,14 +44,7 @@ describe("ChatInput", () => {
     ).toBeInTheDocument();
   });
 
-  it("honours a caller that disables the fallback collection control", () => {
-    render(<ChatInput {...defaultProps} showCollectionsButton={false} />);
-    expect(
-      screen.queryByRole("button", { name: /Collections/ }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("uses the collection picker before the fallback and keeps its selection callback", async () => {
+  it("passes on the choice made in the collection picker", async () => {
     const collection: Collection = { id: "chosen", name: "Climate Collection" };
     const onSelectCollection = vi.fn();
     render(
@@ -60,7 +53,6 @@ describe("ChatInput", () => {
         collections={{ ...mockCollections, apiCollections: [collection] }}
         selectedCollection={collection}
         onSelectCollection={onSelectCollection}
-        showCollectionsButton={false}
       />,
     );
     await userEvent.click(
@@ -68,7 +60,6 @@ describe("ChatInput", () => {
     );
     await userEvent.click(screen.getByText("No collection"));
     expect(onSelectCollection).toHaveBeenCalledWith(null);
-    expect(defaultProps.onAddDatasets).not.toHaveBeenCalled();
   });
 
   it("keeps the collection picker disabled when the input is disabled", async () => {
@@ -260,6 +251,24 @@ describe("ChatInput", () => {
     expect(sendButton).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["the input is disabled", { disabled: true }],
+    ["a question is sending", { disabled: true, isLoading: true }],
+  ])("keeps the selected count usable while %s", async (_, state) => {
+    const onOpen = vi.fn();
+    render(
+      <ChatInput
+        {...defaultProps}
+        {...state}
+        selection={{ count: 3, onOpen }}
+      />,
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "3 datasets selected" }),
+    );
+    expect(onOpen).toHaveBeenCalledOnce();
+  });
+
   it("should render CollectionsDropdown when collections and onSelectCollection are provided", () => {
     const mockOnSelectCollection = vi.fn();
     const mockSelectedCollection: Collection = {
@@ -308,19 +317,7 @@ describe("ChatInput", () => {
     expect(collectionsButton).toBeInTheDocument();
   });
 
-  it("should call onAddDatasets when Collections button is clicked", async () => {
-    const user = userEvent.setup();
-    const onAddDatasets = vi.fn();
-
-    render(<ChatInput {...defaultProps} onAddDatasets={onAddDatasets} />);
-
-    const collectionsButton = screen.getByText("Collections");
-    await user.click(collectionsButton);
-
-    expect(onAddDatasets).toHaveBeenCalledTimes(1);
-  });
-
-  it("should remove ' Collection' suffix from collection name in button", () => {
+  it("shows the full name of the chosen collection", () => {
     const mockSelectedCollection: Collection = {
       id: "1",
       name: "Test Collection",
@@ -333,7 +330,7 @@ describe("ChatInput", () => {
       />,
     );
 
-    const collectionsButton = screen.getByText("Test");
+    const collectionsButton = screen.getByText("Test Collection");
     expect(collectionsButton).toBeInTheDocument();
   });
 
@@ -386,13 +383,6 @@ describe("ChatInput", () => {
 
     const sendButton = screen.getByRole("button", { name: "" });
     expect(sendButton).toBeDisabled();
-  });
-
-  it("should disable Collections button when disabled prop is true", () => {
-    render(<ChatInput {...defaultProps} disabled />);
-
-    const collectionsButton = screen.getByText("Collections");
-    expect(collectionsButton.closest("button")).toBeDisabled();
   });
 
   it("should have proper name attribute on textarea", () => {

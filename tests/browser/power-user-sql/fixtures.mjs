@@ -163,19 +163,24 @@ function observationsCsv(limit) {
   return `${[OBSERVATION_COLUMNS, ...rows].map((row) => row.join(",")).join("\n")}\n`;
 }
 
-export const ANSWER_TABLE = {
-  columns: ["date", "lat", "lon", "t2m_mean", "t2m_min"].map((name, i) => ({
-    columnNumber: i + 1,
-    name,
-  })),
-  rows: gridRows(2).map((row, rowIndex) => ({
+const ANSWER_COLUMNS = ["date", "lat", "lon", "t2m_mean", "t2m_min"];
+
+const answerTable = (rows) => ({
+  columns: ANSWER_COLUMNS.map((name, i) => ({ columnNumber: i + 1, name })),
+  rows: rows.map((row, rowIndex) => ({
     rowNumber: rowIndex + 1,
-    cells: row.map((value, i) => ({
-      column: ["date", "lat", "lon", "t2m_mean", "t2m_min"][i],
-      value,
-    })),
+    cells: row.map((value, i) => ({ column: ANSWER_COLUMNS[i], value })),
   })),
-};
+});
+
+export const ANSWER_TABLE = answerTable(gridRows(2));
+
+/** One grid point with typed numbers, so the answer can be charted. */
+export const TIME_SERIES_TABLE = answerTable(
+  gridRows(7)
+    .filter((_, index) => index % GRID.length === 0)
+    .map(([date, ...numbers]) => [date, ...numbers.map(Number)]),
+);
 
 const STATIONS = [
   ["VR01", "Verona Villafranca", "45.40", "10.87"],

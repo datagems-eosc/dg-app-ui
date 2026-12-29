@@ -313,6 +313,22 @@ export function gatewayErrorFromResponse(
   });
 }
 
+const ANSWERED = 200;
+
+export function gatewayErrorFromAnswer(errors: unknown): GatewayError | null {
+  if (!Array.isArray(errors)) return null;
+  const read = errors
+    .map(asRecord)
+    .filter((entry) => entry !== null)
+    .map((entry) => fromCommonBody(ANSWERED, entry));
+  return (
+    read.find((error) => error.fromService) ??
+    read.find((error) => error.reference !== null) ??
+    read[0] ??
+    null
+  );
+}
+
 /**
  * True when a validation error names the `DataLocations` field: in
  * `context.errors[].field` (common format) or `message[].Key` (old format).

@@ -11,6 +11,7 @@ import {
   ChevronUp,
   Database,
   PackagePlus,
+  Plus,
   X,
 } from "lucide-react";
 import React from "react";
@@ -26,11 +27,14 @@ interface SelectedDatasetsPanelProps {
   onChatWithData?: () => void;
   chatLabel?: string;
   onClose?: () => void;
+  closeButtonRef?: React.Ref<HTMLButtonElement>;
   selectedDatasetNamesMap?: Record<string, string>;
   hideRemoveDataset?: boolean;
   isRemoveDisabled?: boolean;
   customHeaderTitle?: string;
   onDeselectAll?: () => void;
+  onAddDatasets?: () => void;
+  isAddDisabled?: boolean;
   selectedPackageIds?: string[];
   packages?: DatasetPackage[];
   notice?: React.ReactNode;
@@ -45,11 +49,14 @@ export default function SelectedDatasetsPanel({
   onChatWithData,
   chatLabel = "Chat with your data",
   onClose,
+  closeButtonRef,
   selectedDatasetNamesMap = {},
   hideRemoveDataset = false,
   isRemoveDisabled = false,
   customHeaderTitle,
   onDeselectAll,
+  onAddDatasets,
+  isAddDisabled = false,
   selectedPackageIds = [],
   packages = [],
   notice,
@@ -99,6 +106,7 @@ export default function SelectedDatasetsPanel({
             {/* Close Panel button */}
             {onClose && (
               <button
+                ref={closeButtonRef}
                 type="button"
                 onClick={onClose}
                 aria-label="Close panel"
@@ -208,7 +216,10 @@ export default function SelectedDatasetsPanel({
         )}
       </div>
 
-      {(onDeselectAll || onChatWithData || onAddToCollection) && (
+      {(onDeselectAll ||
+        onChatWithData ||
+        onAddToCollection ||
+        onAddDatasets) && (
         <div className="p-4 bg-white flex-shrink-0">
           <div className="flex flex-col gap-4">
             {onChatWithData && (
@@ -239,6 +250,22 @@ export default function SelectedDatasetsPanel({
                   }`}
                 />
                 Add to collection
+              </Button>
+            )}
+            {onAddDatasets && (
+              <Button
+                disabled={isAddDisabled}
+                disabledTone="dark"
+                variant="primary"
+                className="flex-1 flex items-center gap-2"
+                onClick={onAddDatasets}
+              >
+                <Plus
+                  className={`w-4 h-4 !stroke-icon ${
+                    isAddDisabled ? "!stroke-white/60" : ""
+                  }`}
+                />
+                Add datasets
               </Button>
             )}
             {onDeselectAll && (

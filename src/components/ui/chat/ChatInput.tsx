@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUpRight, CloudSun } from "lucide-react";
+import { ArrowUpRight, CloudSun, Database } from "lucide-react";
 import React, { useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { ShownError } from "@/lib/gatewayError";
 import { cn } from "@/lib/utils";
@@ -9,20 +9,24 @@ import { Button } from "../Button";
 import { CollectionsDropdown } from "../CollectionsDropdown";
 import { ErrorMessage } from "../ErrorMessage";
 
+interface SelectionCountProps {
+  count: number | undefined;
+  onOpen: () => void;
+  buttonRef?: React.Ref<HTMLButtonElement>;
+}
+
 interface ChatInputProps {
   value: string;
   onChange: (value: string) => void;
   onSend: () => void;
-  onAddDatasets: () => void;
   staticCollectionLabel?: string;
   collections?: React.ComponentProps<typeof CollectionsDropdown>["collections"];
   selectedCollection?: Collection | null;
   onSelectCollection?: (collection: Collection | null) => void;
+  selection?: SelectionCountProps;
   isLoading?: boolean;
   disabled?: boolean;
   error?: ShownError | null;
-  showAddDatasetsModal?: boolean;
-  showCollectionsButton?: boolean;
   placeholder?: string;
 }
 
@@ -31,22 +35,45 @@ export interface ChatInputRef {
   setCursorToEnd: () => void;
 }
 
+function SelectionCountButton({
+  count,
+  onOpen,
+  buttonRef,
+}: SelectionCountProps) {
+  const isUnknown = count === undefined;
+  return (
+    <Button
+      ref={buttonRef}
+      variant="outline"
+      busy={isUnknown}
+      onClick={onOpen}
+      aria-label={
+        isUnknown
+          ? "Selected datasets, loading"
+          : `${count} ${count === 1 ? "dataset" : "datasets"} selected`
+      }
+      className="shrink-0 gap-2"
+    >
+      <Database aria-hidden className="w-4 h-4 text-icon" />
+      {count ?? "…"}
+    </Button>
+  );
+}
+
 export const ChatInput = React.forwardRef<ChatInputRef, ChatInputProps>(
   (
     {
       value,
       onChange,
       onSend,
-      onAddDatasets,
       staticCollectionLabel,
       collections,
       selectedCollection,
       onSelectCollection,
+      selection,
       isLoading = false,
       disabled = false,
       error = null,
-      showAddDatasetsModal = false,
-      showCollectionsButton = true,
       placeholder = "Ask me anything...",
     },
     ref,
@@ -169,10 +196,11 @@ export const ChatInput = React.forwardRef<ChatInputRef, ChatInputProps>(
               <div className="flex items-center gap-2">
                 <div className="w-5 h-5 border-2 border-blue-200 border-t-blue-500 rounded-full animate-spin" />
                 <span className="text-blue-500 text-sm">Sending...</span>
+                {selection && <SelectionCountButton {...selection} />}
               </div>
             ) : (
               <>
-                <div className="flex items-center gap-2 flex-wrap">
+                <div className="flex min-w-0 items-center gap-2">
                   {staticCollectionLabel ? (
                     <div
                       className={cn(
@@ -194,23 +222,13 @@ export const ChatInput = React.forwardRef<ChatInputRef, ChatInputProps>(
                       onSelectCollection={onSelectCollection}
                       disabled={disabled}
                     />
-                  ) : showCollectionsButton ? (
-                    <Button
-                      variant="outline"
-                      onClick={onAddDatasets}
-                      disabled={disabled}
-                    >
-                      <span className="w-4 h-4 mr-2">📁</span>
-                      {selectedCollection
-                        ? selectedCollection.name.replace(/ Collection$/i, "")
-                        : "Collections"}
-                    </Button>
                   ) : null}
+                  {selection && <SelectionCountButton {...selection} />}
                 </div>
 
                 <Button
                   variant="primary"
-                  className="p-1"
+                  className="p-1 shrink-0"
                   size="icon"
                   onClick={onSend}
                   disabled={!value.trim() || disabled}
