@@ -17,9 +17,15 @@ interface VocabularyResponse {
 // the categories it produced once they are usable.
 let fieldsOfScienceRequest: Promise<FieldOfScienceCategory[]> | null = null;
 let fieldsOfScienceLoaded: FieldOfScienceCategory[] | null = null;
-let licensesCache:
-  | { value: string; label: string; description?: string; urls?: string[] }[]
-  | null = null;
+let licensePrincipal: string | null = null;
+let licensesRequest: Promise<LicenseOption[]> | null = null;
+
+type LicenseOption = {
+  value: string;
+  label: string;
+  description?: string;
+  urls?: string[];
+};
 
 // Convert API response to FieldOfScienceCategory format
 function convertToHierarchicalCategories(
@@ -98,81 +104,51 @@ export function cachedFieldsOfScience(): FieldOfScienceCategory[] | null {
   return fieldsOfScienceLoaded;
 }
 
-export function processLicenses(
-  data: any,
-): { value: string; label: string; description?: string; urls?: string[] }[] {
-  // Return cached data if available
-  if (licensesCache) {
-    return licensesCache;
+export function loadLicenses(
+  request: () => Promise<unknown>,
+  principalId: string | null = null,
+): Promise<LicenseOption[]> {
+  if (!licensesRequest || licensePrincipal !== principalId) {
+    licensePrincipal = principalId;
+    const pending = request().then(processLicenses);
+    licensesRequest = pending;
+    const discard = () => {
+      if (licensesRequest === pending) licensesRequest = null;
+    };
+    pending.then((options) => {
+      if (!options.length) discard();
+    }, discard);
   }
+  return licensesRequest;
+}
 
+function processLicenses(data: any): LicenseOption[] {
   try {
-    // Transform the API response to the expected format
-    // Handle different possible response formats
-    let licenses: {
-      value: string;
-      label: string;
-      description?: string;
-      urls?: string[];
-    }[] = [];
-
-    if (Array.isArray(data)) {
-      // Direct array format
-      licenses = data.map((license: any) => ({
-        value: license.code || license.value || license.id || license,
-        label: license.name || license.label || license.description || license,
-        description:
-          typeof license.description === "string"
-            ? license.description
-            : undefined,
-        urls: Array.isArray(license.url)
-          ? license.url
-          : license.url
-            ? [license.url]
-            : undefined,
+    if (!data || typeof data !== "object") return [];
+    const items = Array.isArray(data)
+      ? data
+      : [data.items, data.licenses, data.data, data.results, data.content].find(
+          Array.isArray,
+        );
+    if (!items) {
+      return Object.entries(data).map(([key, value]) => ({
+        value: key,
+        label: typeof value === "string" ? value : key,
       }));
-    } else if (data && typeof data === "object") {
-      // Check if it's wrapped in a property (like data.items, data.licenses, etc.)
-      const possibleArrayProps = [
-        "items",
-        "licenses",
-        "data",
-        "results",
-        "content",
-      ];
-      for (const prop of possibleArrayProps) {
-        if (Array.isArray(data[prop])) {
-          licenses = data[prop].map((license: any) => ({
-            value: license.code || license.value || license.id || license,
-            label:
-              license.name || license.label || license.description || license,
-            description:
-              typeof license.description === "string"
-                ? license.description
-                : undefined,
-            urls: Array.isArray(license.url)
-              ? license.url
-              : license.url
-                ? [license.url]
-                : undefined,
-          }));
-          break;
-        }
-      }
-
-      // If still no array found, try to convert the object itself
-      if (licenses.length === 0 && Object.keys(data).length > 0) {
-        licenses = Object.entries(data).map(([key, value]) => ({
-          value: key,
-          label: typeof value === "string" ? value : key,
-        }));
-      }
     }
-
-    // Cache the result
-    licensesCache = licenses;
-
-    return licenses;
+    return items.map((license: any) => ({
+      value: license.code || license.value || license.id || license,
+      label: license.name || license.label || license.description || license,
+      description:
+        typeof license.description === "string"
+          ? license.description
+          : undefined,
+      urls: Array.isArray(license.url)
+        ? license.url
+        : license.url
+          ? [license.url]
+          : undefined,
+    }));
   } catch (error) {
     logError("Error fetching licenses", error);
 
@@ -185,5 +161,6 @@ export function processLicenses(
 export function clearVocabularyCache() {
   fieldsOfScienceRequest = null;
   fieldsOfScienceLoaded = null;
-  licensesCache = null;
+  licensesRequest = null;
+  licensePrincipal = null;
 }

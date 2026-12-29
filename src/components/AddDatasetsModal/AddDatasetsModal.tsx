@@ -13,9 +13,10 @@ type AddDatasetsModalProps = {
   isVisible: boolean;
   onClose: () => void;
   alreadyInChat?: readonly string[];
-  isAddDisabled?: boolean;
+  pending?: boolean;
+  retryLoad?: () => void;
   search: ReturnType<typeof useDatasetSearch>;
-  onRecordsSelected: (selectedDatasets: Dataset[]) => void;
+  onRecordsSelected: (selectedDatasets: Dataset[]) => void | Promise<string[]>;
 };
 
 export default function AddDatasetsModal({
@@ -24,7 +25,8 @@ export default function AddDatasetsModal({
   search,
   onRecordsSelected,
   alreadyInChat,
-  isAddDisabled = false,
+  pending = false,
+  retryLoad,
 }: AddDatasetsModalProps) {
   const { datasets } = search;
   const addsToChat = alreadyInChat !== undefined;
@@ -48,15 +50,30 @@ export default function AddDatasetsModal({
     setPicks(ids.flatMap((id) => recordsById.get(id) ?? []));
   };
 
-  const handleAddSelected = () => {
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const handleAddSelected = async () => {
+    if (saving || pending) return;
     logDebug("Datasets added from modal", {
       count: selectedCount,
     });
-    onRecordsSelected(selection);
+    setSaving(true);
+    try {
+      const unresolved = await onRecordsSelected(selection);
+      if (unresolved?.length) {
+        setFailed(true);
+        handleSelectionChange(unresolved);
+        return;
+      }
+    } finally {
+      setSaving(false);
+    }
     onClose();
   };
 
   const handleClose = () => {
+    if (saving) return;
+    setFailed(false);
     setPicks([]);
     onClose();
   };
@@ -83,7 +100,7 @@ export default function AddDatasetsModal({
         aria-modal="true"
         aria-label="Add datasets"
         tabIndex={-1}
-        className={`bg-white rounded-lg w-full max-w-6xl max-h-[90vh] flex flex-col shadow-2xl focus:outline-none ${addsToChat ? "h-[90vh]" : ""}`}
+        className="bg-white rounded-lg w-full max-w-6xl h-[90vh] max-h-[90vh] flex flex-col shadow-2xl focus:outline-none"
       >
         {/* Modal Header */}
         <div className="flex items-center justify-between p-4 sm:px-6 border-b border-gray-200">
@@ -95,6 +112,7 @@ export default function AddDatasetsModal({
             </p>
           </div>
           <button
+            disabled={saving}
             onClick={handleClose}
             className="p-2 hover:bg-gray-100 rounded-md transition-colors"
           >
@@ -104,33 +122,56 @@ export default function AddDatasetsModal({
         </div>
 
         {/* Modal Content */}
-        <div className={`flex-1 overflow-y-auto ${addsToChat ? "" : "p-6"}`}>
+        <div className="flex-1 overflow-y-auto">
           <Browse
             {...search}
             title=""
             subtitle=""
-            showSelectAll={true}
             selectedDatasets={selectedIds}
-            onSelectedDatasetsChange={handleSelectionChange}
+            onSelectedDatasetsChange={(ids) => {
+              if (!saving) {
+                setFailed(false);
+                handleSelectionChange(ids);
+              }
+            }}
             isModal={true}
             selectsForChat={addsToChat}
             alreadyInChat={alreadyInChat}
             onRetry={addsToChat ? search.reload : undefined}
-            showAddButton={!addsToChat}
           />
         </div>
 
         {/* Modal Footer */}
         <div className="flex flex-wrap justify-end p-4 sm:px-6 border-t border-gray-200 gap-3">
-          <Button variant="outline" onClick={handleClose}>
-            Cancel
+          {failed && (
+            <p
+              role="status"
+              className="flex-1 self-center basis-48 text-sm text-red-700 max-h-16 overflow-auto wrap-anywhere"
+            >
+              Couldn’t add {selection.map((r) => r.title).join(", ")}
+            </p>
+          )}
+          <Button variant="outline" disabled={saving} onClick={handleClose}>
+            {failed ? "Close" : "Cancel"}
           </Button>
-          <Button
-            onClick={handleAddSelected}
-            disabled={selectedCount === 0 || isListLoading || isAddDisabled}
-          >
-            Add Selected ({selectedCount})
-          </Button>
+          {retryLoad ? (
+            <Button onClick={retryLoad} disabled={pending}>
+              Retry loading datasets
+            </Button>
+          ) : (
+            <Button
+              onClick={handleAddSelected}
+              disabled={
+                saving || pending || selectedCount === 0 || isListLoading
+              }
+            >
+              {saving
+                ? "Adding…"
+                : failed
+                  ? "Try again"
+                  : `Add Selected (${selectedCount})`}
+            </Button>
+          )}
         </div>
       </div>
     </div>

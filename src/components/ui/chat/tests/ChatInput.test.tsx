@@ -55,7 +55,9 @@ describe("ChatInput", () => {
         onSelectCollection={onSelectCollection}
       />,
     );
-    await userEvent.click(screen.getByRole("button", { name: "Climate" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Climate Collection" }),
+    );
     await userEvent.click(screen.getByText("No collection"));
     expect(onSelectCollection).toHaveBeenCalledWith(null);
   });
@@ -297,7 +299,7 @@ describe("ChatInput", () => {
     expect(collectionsButton).toBeInTheDocument();
   });
 
-  it("should remove ' Collection' suffix from collection name in button", () => {
+  it("shows the full name of the chosen collection", () => {
     const mockSelectedCollection: Collection = {
       id: "1",
       name: "Test Collection",
@@ -310,7 +312,7 @@ describe("ChatInput", () => {
       />,
     );
 
-    const collectionsButton = screen.getByText("Test");
+    const collectionsButton = screen.getByText("Test Collection");
     expect(collectionsButton).toBeInTheDocument();
   });
 

@@ -86,7 +86,6 @@ interface DatasetCardProps {
   isMultiSelected?: boolean;
   onSelect?: (isSelected: boolean) => void;
   showSelectButton?: boolean;
-  isEditMode?: boolean;
   onRemove?: () => void;
   viewMode?: "grid" | "list";
   onAddToCollection?: (dataset: Dataset) => void;
@@ -107,7 +106,6 @@ export default function DatasetCard({
   isMultiSelected = false,
   onSelect,
   showSelectButton = false,
-  isEditMode = false,
   onRemove,
   viewMode = "grid",
   onAddToCollection,
@@ -197,21 +195,9 @@ export default function DatasetCard({
       }`}
       onClick={onClick}
     >
-      {/* Edit mode remove button */}
-      {isEditMode && onRemove && (
-        <Tooltip content="Remove from collection" position="top" delay={300}>
-          <button
-            onClick={handleRemoveClick}
-            className="absolute top-2 right-2 p-1 bg-red-100 hover:bg-red-200 rounded-full text-red-600 hover:text-red-700 transition-colors z-10"
-          >
-            <X className="w-4 h-4 text-icon" />
-          </button>
-        </Tooltip>
-      )}
-
       {/* Header with title and star */}
       <div className="flex items-start justify-between mb-4">
-        <div className="flex-1">
+        <div className="flex-1 min-w-0">
           <h2 className="text-H6-18-semibold text-slate-850 mb-3 line-clamp-1">
             {getDatasetName(dataset)}
           </h2>
@@ -253,7 +239,7 @@ export default function DatasetCard({
               {dataset.maxSimilarity?.toFixed(2)} % Match
             </Chip>
           )}
-          {!isEditMode && showFavoriteButton && (
+          {showFavoriteButton && (
             <button
               onClick={handleStarClick}
               disabled={isFavoriteLoading}
@@ -276,6 +262,25 @@ export default function DatasetCard({
                 />
               )}
             </button>
+          )}
+          {onRemove && (
+            <Tooltip
+              content="Remove from collection"
+              position="top"
+              delay={300}
+              showOnFocus
+            >
+              <Button
+                variant="ghost"
+                size="icon"
+                type="button"
+                onClick={handleRemoveClick}
+                aria-label={`Remove ${getDatasetName(dataset)} from collection`}
+                className="shadow-none hover:bg-red-50 [&>svg]:stroke-icon hover:[&>svg]:stroke-red-700"
+              >
+                <X className="size-5" />
+              </Button>
+            </Tooltip>
           )}
           {/* Expand arrow for smart search */}
           {isSmartSearchEnabled && (
@@ -342,55 +347,52 @@ export default function DatasetCard({
         }
       >
         {/* Action buttons */}
-        {!isEditMode && (
-          <div className="flex items-center gap-2">
-            {showSelectButton &&
-              onSelect &&
-              (isSelectionLocked ? (
-                <Button variant="outline" size="sm" disabled>
-                  Selected
-                </Button>
-              ) : selectDisabledReason && !isMultiSelected ? (
-                <Tooltip content={selectDisabledReason} position="top">
-                  <span
-                    data-testid="select-disabled-reason"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled
-                      aria-describedby={selectReasonId}
-                    >
-                      Select
-                    </Button>
-                    <span id={selectReasonId} className="sr-only">
-                      {selectDisabledReason}
-                    </span>
-                  </span>
-                </Tooltip>
-              ) : (
-                <Button variant="outline" size="sm" onClick={handleSelectClick}>
-                  {isMultiSelected ? "Deselect" : "Select"}
-                </Button>
-              ))}
-            {showAddButton && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleAddToCollectionClick}
-              >
-                {isAddedToCollection ? (
-                  <PackageCheck className="w-4 h-4 mr-1 text-icon" />
-                ) : (
-                  <PackagePlus className="w-4 h-4 mr-1 text-icon" />
-                )}
-                {isAddedToCollection ? "Added" : "Add"}
+        <div className="flex items-center gap-2">
+          {showSelectButton &&
+            onSelect &&
+            (isSelectionLocked ? (
+              <Button variant="outline" size="sm" disabled>
+                Selected
               </Button>
-            )}
-          </div>
-        )}
-
+            ) : selectDisabledReason && !isMultiSelected ? (
+              <Tooltip content={selectDisabledReason} position="top">
+                <span
+                  data-testid="select-disabled-reason"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled
+                    aria-describedby={selectReasonId}
+                  >
+                    Select
+                  </Button>
+                  <span id={selectReasonId} className="sr-only">
+                    {selectDisabledReason}
+                  </span>
+                </span>
+              </Tooltip>
+            ) : (
+              <Button variant="outline" size="sm" onClick={handleSelectClick}>
+                {isMultiSelected ? "Deselect" : "Select"}
+              </Button>
+            ))}
+          {showAddButton && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleAddToCollectionClick}
+            >
+              {isAddedToCollection ? (
+                <PackageCheck className="w-4 h-4 mr-1 text-icon" />
+              ) : (
+                <PackagePlus className="w-4 h-4 mr-1 text-icon" />
+              )}
+              {isAddedToCollection ? "Added" : "Add"}
+            </Button>
+          )}
+        </div>
         {/* Metadata */}
         <div
           className={

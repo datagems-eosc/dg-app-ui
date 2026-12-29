@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { tabbableWithin } from "@/hooks/useModalFocus";
 import { SESSION_RECORD_KEY } from "@/lib/datasetOnboarding/recovery";
+import { clearVocabularyCache, loadLicenses } from "@/lib/vocabularyService";
 import DashboardLayout from "./DashboardLayout";
 
 let session: { user: { name: string } } | null = { user: { name: "Test" } };
@@ -63,6 +64,23 @@ describe("DashboardLayout", () => {
     afterEach(() => {
       vi.restoreAllMocks();
       sessionStorage.clear();
+      clearVocabularyCache();
+    });
+
+    it("shares licences until sign-out and fetches fresh ones afterwards", async () => {
+      const request = vi
+        .fn()
+        .mockResolvedValueOnce(["MIT"])
+        .mockResolvedValueOnce(["CC0"]);
+      await loadLicenses(request);
+      expect(await loadLicenses(request)).toMatchObject([{ value: "MIT" }]);
+      expect(request).toHaveBeenCalledTimes(1);
+
+      render(<DashboardLayout>page</DashboardLayout>);
+      fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+
+      expect(await loadLicenses(request)).toMatchObject([{ value: "CC0" }]);
+      expect(request).toHaveBeenCalledTimes(2);
     });
 
     it("removes the stored Language run before the session ends", () => {
@@ -150,6 +168,7 @@ describe("DashboardLayout", () => {
 
     afterEach(() => {
       setWidth(initialWidth);
+      sessionStorage.clear();
     });
 
     it.each([
@@ -297,6 +316,16 @@ describe("DashboardLayout", () => {
 
       fireEvent.click(navigation());
       expect(tabOrder()).toEqual(["Skip to main content", "Navigation"]);
+    });
+
+    it("keeps a collapsed desktop sidebar when navigating to another page", () => {
+      setWidth(1440);
+      const first = render(<DashboardLayout>Collections</DashboardLayout>);
+      fireEvent.click(navigation());
+      first.unmount();
+
+      render(<DashboardLayout>Collection details</DashboardLayout>);
+      expect(navigation()).toHaveAttribute("aria-expanded", "false");
     });
 
     it("keeps the user's choice while the width stays in the same range", () => {

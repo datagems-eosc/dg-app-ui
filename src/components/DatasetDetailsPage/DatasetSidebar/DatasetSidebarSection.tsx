@@ -26,15 +26,15 @@ const width = (node: Element | null | undefined) =>
 export default function DatasetSidebarSection({
   title,
   action,
-  items,
+  items = [],
   empty,
   about,
   children,
 }: {
   title: string;
   action?: ReactNode;
-  items: readonly FoldedChipItem[];
-  empty: string;
+  items?: readonly FoldedChipItem[];
+  empty?: string;
   /** Ends the "+N more" toggle's name. */
   about?: string;
   /** Rendered after the section's content, such as a dialog. */
@@ -69,9 +69,9 @@ export default function DatasetSidebarSection({
   const state =
     items.length > 0 ? (
       <FoldedChipList keyedItems={items} label={title} about={about} />
-    ) : (
+    ) : empty ? (
       <p className={sidebarNoteClass}>{empty}</p>
-    );
+    ) : null;
 
   return (
     <div

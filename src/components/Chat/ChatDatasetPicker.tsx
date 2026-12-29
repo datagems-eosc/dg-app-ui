@@ -26,7 +26,7 @@ export default function ChatDatasetPicker({
       search={search}
       onRecordsSelected={onAdd}
       alreadyInChat={alreadyInChat}
-      isAddDisabled={isAddDisabled}
+      pending={isAddDisabled}
     />
   );
 }

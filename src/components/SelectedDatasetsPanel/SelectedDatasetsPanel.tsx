@@ -25,6 +25,7 @@ interface SelectedDatasetsPanelProps {
   onRemoveDataset: (id: string) => void;
   onAddToCollection?: () => void;
   onChatWithData?: () => void;
+  chatLabel?: string;
   onClose?: () => void;
   selectedDatasetNamesMap?: Record<string, string>;
   hideRemoveDataset?: boolean;
@@ -45,6 +46,7 @@ export default function SelectedDatasetsPanel({
   onRemoveDataset,
   onAddToCollection,
   onChatWithData,
+  chatLabel = "Chat with your data",
   onClose,
   selectedDatasetNamesMap = {},
   hideRemoveDataset = false,
@@ -229,7 +231,7 @@ export default function SelectedDatasetsPanel({
                     selectedDatasetIds.length === 0 ? "!stroke-slate-350" : ""
                   }`}
                 />
-                Chat with your data
+                {chatLabel}
               </Button>
             )}
             {onAddToCollection && (

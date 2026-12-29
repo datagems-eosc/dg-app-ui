@@ -11,6 +11,7 @@ import {
   useCataloguePaging,
 } from "@/hooks/useCataloguePaging";
 import { ApiErrorMessage } from "@/lib/apiErrors";
+import { managedDetailFields, managedScope } from "@/lib/collections";
 import {
   asRecord,
   mapApiDatasetToDataset,
@@ -27,6 +28,7 @@ import {
 } from "@/lib/gatewayError";
 import { logError } from "@/lib/logger";
 import { loadFieldsOfScience } from "@/lib/vocabularyService";
+import type { ApiCollection } from "@/types/collection";
 
 export const DEFAULT_SORT = "name-asc";
 
@@ -34,7 +36,7 @@ export const DEFAULT_SORT = "name-asc";
 export type DatasetSearchScope =
   | { kind: "all" }
   | { kind: "collection"; id: string }
-  | { kind: "custom"; id: string };
+  | { kind: "managed"; id: string };
 
 /** A Home handoff's hold on the first search (`useBrowseHandoff`). */
 export interface DatasetSearchHandoff {
@@ -75,13 +77,6 @@ const CATALOGUE_PAYLOAD = {
   project: { fields: DATASET_FIELDS },
   page: { Offset: 0, Size: CATALOGUE_PAGE_SIZE },
   Order: { Items: ["+code"] },
-  Metadata: { CountAll: true },
-};
-
-const USER_COLLECTION_PAYLOAD = {
-  project: { fields: ["id", "name", "datasets.id"] },
-  page: { Offset: 0, Size: 100 },
-  Order: { Items: ["-createdAt"] },
   Metadata: { CountAll: true },
 };
 
@@ -166,13 +161,15 @@ type SearchApi = Pick<
   | "getFieldsOfScience"
 >;
 
+type ListError = ShownError & { collectionMissing?: boolean };
+
 /** A list request that failed, with the message the page shows for it. */
 class ListFailure extends Error {
-  readonly shown: ShownError;
+  readonly shown: ListError;
   readonly logAs?: string;
   readonly reason?: unknown;
 
-  constructor(shown: ShownError, logAs?: string, reason?: unknown) {
+  constructor(shown: ListError, logAs?: string, reason?: unknown) {
     super(shown.text);
     this.shown = shown;
     this.logAs = logAs;
@@ -210,6 +207,7 @@ async function orFail<T>(
 }
 
 interface ListResult {
+  collection?: ApiCollection;
   datasets: DatasetPlus[];
   /** Present for the catalogue, which pages with "Load more". */
   page?: {
@@ -250,19 +248,33 @@ async function loadSmart(
 }
 
 /** One of the user's collections: its dataset ids, then their details. */
-async function loadCustom(
+async function loadManagedCollection(
   api: SearchApi,
   collectionId: string,
 ): Promise<ListResult> {
   const data = await api.queryUserCollections({
-    ...USER_COLLECTION_PAYLOAD,
+    ...managedScope,
+    project: {
+      fields: managedDetailFields,
+    },
+    page: { Offset: 0, Size: 1 },
+    Order: { Items: ["+id"] },
     ids: [collectionId],
   });
   const items = Array.isArray(data.items) ? data.items : [];
   const collection = items.find(
     (item: unknown) => asRecord(item)?.id === collectionId,
   );
-  const datasetIds = [...new Set(idsOf(collection?.datasets))].filter(Boolean);
+  if (
+    !collection ||
+    !collection.name ||
+    (collection.datasets != null && !Array.isArray(collection.datasets))
+  )
+    throw new ListFailure({
+      text: "This collection is unavailable.",
+      collectionMissing: Array.isArray(data.items) && !collection,
+    });
+  const datasetIds = [...new Set(idsOf(collection.datasets))].filter(Boolean);
   const datasets: DatasetPlus[] = [];
   // The Gateway limits a dataset response to 100 records per request.
   const batchSize = 100;
@@ -270,7 +282,8 @@ async function loadCustom(
     const ids = datasetIds.slice(offset, offset + batchSize);
     const details = await orFail(
       api.queryDatasets({
-        ...CATALOGUE_PAYLOAD,
+        project: CATALOGUE_PAYLOAD.project,
+        Order: CATALOGUE_PAYLOAD.Order,
         ids,
         page: { Offset: 0, Size: batchSize },
       }),
@@ -285,7 +298,7 @@ async function loadCustom(
         .filter((dataset) => members.has(dataset.id)),
     );
   }
-  return { datasets: uniqueById(datasets) };
+  return { collection, datasets: uniqueById(datasets) };
 }
 
 /**
@@ -364,7 +377,8 @@ export function useDatasetSearch({
   const scopeKey = scope ? `${scope.kind}:${scopeId ?? ""}` : null;
 
   const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<ShownError | null>(null);
+  const [error, setError] = useState<ListError | null>(null);
+  const [collection, setCollection] = useState<ApiCollection>();
   const [datasets, setDatasets] = useState<DatasetPlus[]>([]);
   const [searchTerm, setSearchTerm] = useState(handoff.initialText);
   const [pendingSearchTerm, setPendingSearchTerm] = useState(
@@ -431,8 +445,8 @@ export function useDatasetSearch({
       builtInCollectionId,
     );
     const path =
-      scopeKind === "custom" && scopeId
-        ? "custom"
+      scopeKind === "managed" && scopeId
+        ? "managed"
         : isSmartSearchEnabled && smartQuery.trim().length >= 3
           ? "smart"
           : "catalogue";
@@ -468,10 +482,11 @@ export function useDatasetSearch({
         const result =
           path === "smart"
             ? await loadSmart(api, smartQuery, builtInCollectionId)
-            : path === "custom" && scopeId
-              ? await loadCustom(api, scopeId)
+            : path === "managed" && scopeId
+              ? await loadManagedCollection(api, scopeId)
               : await loadCatalogue(api, payload, listSort);
         if (!isLatest()) return;
+        setCollection(result.collection);
         setDatasets(result.datasets);
         if (result.page) {
           const { payload: sent, itemCount, count } = result.page;
@@ -533,6 +548,7 @@ export function useDatasetSearch({
   );
 
   return {
+    collection,
     datasets,
     isLoading,
     error,

@@ -40,6 +40,9 @@ type Story = StoryObj<typeof FoldedChipList>;
 
 export const Few: Story = { args: { items: ["algebra", "rationales"] } };
 export const Many: Story = { args: { items: keywords } };
+export const TwoItemPreview: Story = {
+  args: { items: keywords, visibleItems: 2 },
+};
 export const VeryLongItem: Story = {
   args: {
     items: [

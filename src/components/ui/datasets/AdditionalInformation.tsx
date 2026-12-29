@@ -1,5 +1,6 @@
 "use client";
 
+import { DATASET_TEXT_LIMITS } from "@/lib/datasetMetadata/limits";
 import { Input } from "../Input";
 import { Textarea } from "../Textarea";
 
@@ -36,16 +37,17 @@ export function AdditionalInformation({
     <div className="space-y-4 sm:space-y-6">
       <div>
         <Textarea
+          name="citation"
           label="Reference String (Citation)"
           value={data.referenceString}
           onChange={(e) => handleFieldChange("referenceString", e.target.value)}
           placeholder="How should this dataset be cited?"
           rows={3}
           error={errors.referenceString}
-          maxLength={3000}
+          maxLength={DATASET_TEXT_LIMITS.citation}
         />
         <div className="mt-1 text-xs text-gray-650 text-right">
-          {data.referenceString.length}/3000
+          {data.referenceString.length}/{DATASET_TEXT_LIMITS.citation}
         </div>
       </div>
 
