@@ -115,6 +115,9 @@ function getMessageId(msg: unknown, idx: number): string {
 
 type MessageType = "user" | "ai";
 
+export const NO_DATASETS_MATCHED =
+  "No datasets matched your question. Try rephrasing it or ask about another topic.";
+
 export function parseConversationMessage(
   msg: ConversationMessage,
   idx: number,
@@ -154,8 +157,7 @@ export function parseConversationMessage(
             .join("\n")}`;
         }
       } else {
-        content =
-          "Given your question, some datasets might be useful, but no names were found.";
+        content = NO_DATASETS_MATCHED;
       }
     } else {
       content =

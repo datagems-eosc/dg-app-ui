@@ -8,6 +8,7 @@ import {
 
 interface StoredMessage {
   data?: { payload?: unknown };
+  createdAt?: string;
 }
 
 type DatasetQueryApi = Parameters<typeof queryDatasetsByIds>[0];
@@ -30,6 +31,17 @@ function storedResultIds(messages: readonly StoredMessage[]): string[] {
   return ids;
 }
 
+function latestProposalIds(messages: readonly StoredMessage[]): string[] {
+  const latest = messages
+    .filter((message) => storedResultIds([message]).length > 0)
+    .reduce<StoredMessage | undefined>(
+      (last, message) =>
+        (message.createdAt ?? "") >= (last?.createdAt ?? "") ? message : last,
+      undefined,
+    );
+  return latest ? storedResultIds([latest]) : [];
+}
+
 const unique = (ids: readonly string[]) => [...new Set(ids)];
 
 export interface ReopenSources {
@@ -50,7 +62,9 @@ export async function reopenedSelection(
   globalPermissions?: GlobalPermissions,
 ): Promise<ReopenedSelection> {
   const proposed = unique(storedResultIds(messages));
-  const source = unique(tab ?? (saved.length > 0 ? saved : proposed));
+  const source = unique(
+    tab ?? (saved.length > 0 ? saved : latestProposalIds(messages)),
+  );
   const candidates = unique([...(tab ?? []), ...saved, ...proposed]);
   if (candidates.length === 0) return { ids: [], dropped: 0, searchable: [] };
   const items = await queryDatasetsByIds<HandoverDataset>(

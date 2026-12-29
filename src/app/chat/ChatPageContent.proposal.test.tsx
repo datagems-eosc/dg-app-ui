@@ -1,9 +1,12 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps, ReactNode } from "react";
+import { renderToString } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type ChatMessages from "@/components/ui/chat/ChatMessages";
 import { storeConversationSelection } from "@/lib/chatSelection/conversationSelection";
+import { gatewayErrorFromResponse } from "@/lib/gatewayError";
+import { NO_DATASETS_MATCHED } from "@/lib/messageUtils";
 
 type StoredMessage = {
   id: string;
@@ -24,7 +27,8 @@ const DATASETS = [
 ];
 const QUESTION = "average rainfall in Basel";
 
-let params = { conversationId: "conv-1" };
+let params: { conversationId?: string } = { conversationId: "conv-1" };
+let flags = new Set(["datasetRecommendation"]);
 let conversations: Record<string, StoredMessage[]> = {};
 let isTotalKnown = true;
 let confirmProposal: ((id: string) => void) | undefined;
@@ -66,6 +70,9 @@ const api = {
   queryMessages: vi.fn(),
   searchInDataExplore: vi.fn(),
   searchCrossDataset: vi.fn(),
+  persistConversation: vi.fn(),
+  persistConversationDeep: vi.fn(),
+  getRecommendNextQueries: vi.fn(),
   getConversationDatasetLinks: async () => ({ eTag: "tag-1", links: [] }),
   patchConversationDatasets: async () => undefined,
 };
@@ -86,7 +93,7 @@ vi.mock("@/contexts/CollectionsContext", () => ({
   useCollections: () => collections,
 }));
 vi.mock("@/contexts/FeatureFlagsContext", () => ({
-  useFeatureFlag: (name: string) => name === "datasetRecommendation",
+  useFeatureFlag: (name: string) => flags.has(name),
 }));
 vi.mock("@/lib/scrollUtils", () => ({ scrollToBottom: vi.fn() }));
 vi.mock("@/components/DashboardLayout", () => ({
@@ -94,6 +101,9 @@ vi.mock("@/components/DashboardLayout", () => ({
 }));
 vi.mock("@/components/ProtectedPage", () => ({
   default: ({ children }: { children: ReactNode }) => <>{children}</>,
+}));
+vi.mock("@ui/chat/ChatMessagesSkeleton", () => ({
+  ChatMessagesSkeleton: () => <p>Loading messages</p>,
 }));
 vi.mock("@ui/chat/ChatMessages", async (importOriginal) => {
   const { default: Messages } = await importOriginal<{
@@ -148,6 +158,9 @@ const fullPage = [
   proposal(99),
 ];
 
+const READ_FAILED =
+  "We couldn't load this conversation. Reload the page to try again.";
+
 const proposalButton = () =>
   screen.findByRole("button", { name: /^Answer from/ });
 
@@ -160,6 +173,7 @@ beforeEach(() => {
     removeEventListener: vi.fn(),
   });
   params = { conversationId: "conv-1" };
+  flags = new Set(["datasetRecommendation"]);
   conversations = {};
   isTotalKnown = true;
   api.queryMessages.mockImplementation(async (query) => storedPage(query));
@@ -379,5 +393,260 @@ describe("ChatPageContent – a proposal in an open conversation", () => {
 
     await waitFor(async () => expect(await proposalButton()).toBeDisabled());
     expect(api.searchInDataExplore).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("ChatPageContent – the first turn while its conversation opens", () => {
+  const ANSWER = "Rainfall is 842 mm a year.";
+  const inDataResponse = {
+    result: {
+      question: QUESTION,
+      status: 0,
+      entries: [{ status: 0, result: { kind: 2, markdown: ANSWER } }],
+    },
+  };
+  const LATE = 30;
+  const storedProposal = [
+    { ...discoveryQuestion(LATE), createdAt: at(LATE) },
+    proposal(LATE),
+  ];
+
+  beforeEach(() => {
+    params = {};
+    api.persistConversation.mockResolvedValue({ id: "conv-1" });
+    api.persistConversationDeep.mockResolvedValue({ id: "conv-1" });
+    api.getRecommendNextQueries.mockResolvedValue({ result: [] });
+    api.searchCrossDataset.mockResolvedValue({
+      result: DATASETS.map((dataset) => ({
+        dataset: { ...dataset, permissions: ["searchdataset"] },
+      })),
+    });
+  });
+
+  const askFirst = async (forcedDatasetIds?: string[]) => {
+    const view = render(
+      <ChatPageContent forcedDatasetIds={forcedDatasetIds} />,
+    );
+    await userEvent.type(screen.getByRole("textbox"), `${QUESTION}{Enter}`);
+    await waitFor(() =>
+      expect(router.push).toHaveBeenCalledExactlyOnceWith("/chat/conv-1"),
+    );
+    view.unmount();
+    params = { conversationId: "conv-1" };
+  };
+  const holdHistory = () => {
+    let settle = { answer: () => {}, fail: (_error: unknown) => {} };
+    api.queryMessages.mockImplementationOnce(
+      (query) =>
+        new Promise((resolve, reject) => {
+          settle = { answer: () => resolve(storedPage(query)), fail: reject };
+        }),
+    );
+    return {
+      answer: () => act(async () => settle.answer()),
+      fail: (error: unknown) => act(async () => settle.fail(error)),
+    };
+  };
+  const bubbles = () =>
+    screen.queryAllByText(QUESTION, { ignore: "h1, h2, [role=textbox] *" });
+  const expectNoGap = () => {
+    expect(screen.queryByText("Loading messages")).toBeNull();
+    expect(screen.queryByText("New Chat")).toBeNull();
+  };
+
+  it.each<[string, string[] | undefined, () => void, string]>([
+    ["a proposal", undefined, () => {}, "These 2 datasets look relevant"],
+    [
+      "an answer",
+      ["ds-1"],
+      () => api.searchInDataExplore.mockResolvedValue(inDataResponse),
+      ANSWER,
+    ],
+    [
+      "an empty search",
+      undefined,
+      () => api.searchCrossDataset.mockResolvedValue({ result: [] }),
+      NO_DATASETS_MATCHED,
+    ],
+  ])("shows %s from the first render", async (_name, forced, given, reply) => {
+    given();
+    await askFirst(forced);
+
+    const firstRender = renderToString(<ChatPageContent />);
+    expect(firstRender).toContain(QUESTION);
+    expect(firstRender).toContain(reply);
+
+    holdHistory();
+    render(<ChatPageContent />);
+    await act(async () => {});
+    expect(bubbles()).toHaveLength(1);
+    expect(screen.getByText(new RegExp(reply))).toBeVisible();
+    expectNoGap();
+  });
+
+  it("is replaced by the stored conversation, however long discovery took", async () => {
+    await askFirst();
+    conversations = { "conv-1": storedProposal };
+    const history = holdHistory();
+    render(<ChatPageContent />);
+    await act(async () => {});
+
+    expect(await proposalButton()).toBeDisabled();
+    expect(screen.getAllByRole("checkbox")[0]).toBeChecked();
+    await act(async () => confirmProposal?.("proposal"));
+    await history.answer();
+
+    expect(bubbles()).toHaveLength(1);
+    expect(screen.getAllByText(/^These 2 datasets look/)).toHaveLength(1);
+    await waitFor(async () => expect(await proposalButton()).toBeEnabled());
+    expectNoGap();
+  });
+
+  it("stays, and can be answered, when the stored conversation is still empty", async () => {
+    await askFirst();
+    render(<ChatPageContent />);
+    await waitFor(async () => expect(await proposalButton()).toBeEnabled());
+
+    expect(bubbles()).toHaveLength(1);
+    expectNoGap();
+  });
+
+  it("keeps a question added before the stored conversation arrives", async () => {
+    await askFirst();
+    conversations = { "conv-1": storedProposal };
+    api.searchInDataExplore.mockResolvedValue(inDataResponse);
+    const history = holdHistory();
+    render(<ChatPageContent />);
+    await waitFor(() => expect(screen.getByRole("textbox")).toBeEnabled());
+    await userEvent.type(screen.getByRole("textbox"), "and in Bern?{Enter}");
+    await screen.findByText(ANSWER);
+    await history.answer();
+
+    expect(bubbles()).toHaveLength(1);
+    const added = screen.getByText("and in Bern?");
+    expect(
+      bubbles()[0].compareDocumentPosition(added) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.getByText(ANSWER)).toBeVisible();
+  });
+
+  it("is not shown in another conversation, nor kept for later", async () => {
+    await askFirst();
+    params = { conversationId: "conv-2" };
+    holdHistory();
+    const other = render(<ChatPageContent />);
+    await act(async () => {});
+    expect(bubbles()).toHaveLength(0);
+    expect(screen.getByText("Loading messages")).toBeVisible();
+    other.unmount();
+
+    params = { conversationId: "conv-1" };
+    holdHistory();
+    render(<ChatPageContent />);
+    await act(async () => {});
+    expect(bubbles()).toHaveLength(0);
+    expect(screen.getByText("Loading messages")).toBeVisible();
+  });
+
+  it("asks for suggestions once", async () => {
+    flags = new Set(["datasetRecommendation", "questionRecommendation"]);
+    await askFirst();
+    conversations = { "conv-1": storedProposal };
+    const history = holdHistory();
+    render(<ChatPageContent />);
+    await act(async () => {});
+    await history.answer();
+
+    await waitFor(() =>
+      expect(api.getRecommendNextQueries).toHaveBeenCalledTimes(1),
+    );
+  });
+
+  it("stays usable, with the error under it, when the stored conversation cannot be read", async () => {
+    await askFirst();
+    const history = holdHistory();
+    render(<ChatPageContent />);
+    await act(async () => {});
+    await history.fail(gatewayErrorFromResponse(500, undefined));
+
+    expect(bubbles()).toHaveLength(1);
+    expect(screen.getByRole("alert")).toHaveTextContent(READ_FAILED);
+    expect(await proposalButton()).toBeEnabled();
+    expectNoGap();
+  });
+});
+
+describe("ChatPageContent – a conversation that cannot be read", () => {
+  const failRead = (error: unknown) =>
+    api.queryMessages.mockRejectedValueOnce(error);
+  const commonBody = (visibility: string) => ({
+    code: 123,
+    message: "Conversations are closed for maintenance.",
+    visibility,
+    correlationId: "1f8ceb2a-5599-4583-ae69-4bd497afbe0c",
+  });
+
+  it("shows the fixed copy with the reference in place of the skeleton", async () => {
+    failRead(gatewayErrorFromResponse(500, commonBody("system")));
+    render(<ChatPageContent />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(READ_FAILED);
+    expect(screen.queryByText("Loading messages")).toBeNull();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Show error details" }),
+    );
+    expect(screen.getByRole("dialog")).toHaveTextContent(
+      "1f8ceb2a-5599-4583-ae69-4bd497afbe0c",
+    );
+  });
+
+  it.each([
+    [
+      "the Gateway's message for users",
+      gatewayErrorFromResponse(500, commonBody("user")),
+      "Conversations are closed for maintenance.",
+    ],
+    [
+      "the fixed copy without a response",
+      new TypeError("fetch failed"),
+      READ_FAILED,
+    ],
+  ])("shows %s", async (_name, error, text) => {
+    failRead(error);
+    render(<ChatPageContent />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(text);
+  });
+
+  it("ignores a late failure of the conversation left behind", async () => {
+    conversations = { "conv-2": openProposal };
+    let failFirst = () => {};
+    api.queryMessages.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          failFirst = () => reject(new Error("502"));
+        }),
+    );
+    const { rerender } = render(<ChatPageContent />);
+    await waitFor(() => expect(api.queryMessages).toHaveBeenCalledTimes(1));
+    params = { conversationId: "conv-2" };
+    rerender(<ChatPageContent />);
+    await proposalButton();
+    await act(async () => failFirst());
+
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("clears the error once another conversation is read", async () => {
+    conversations = { "conv-2": openProposal };
+    failRead(new Error("502"));
+    const { rerender } = render(<ChatPageContent />);
+    await screen.findByRole("alert");
+    params = { conversationId: "conv-2" };
+    rerender(<ChatPageContent />);
+
+    await proposalButton();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

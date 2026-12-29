@@ -18,6 +18,8 @@ import {
   keepSearchableStoredResults,
   reopenedSelection,
 } from "@/lib/chatSelection/stored";
+import { firstTurns } from "@/lib/firstTurns";
+import { ownCopy, type ShownError } from "@/lib/gatewayError";
 import { handoffStore } from "@/lib/intentRouting/handoffStore";
 import { logWarn } from "@/lib/logger";
 
@@ -66,6 +68,9 @@ export interface ConversationMessage {
 
 const CHAT_TURN_KINDS = [0, 1, 2, 3];
 
+const READ_FAILED =
+  "We couldn't load this conversation. Reload the page to try again.";
+
 interface HistoryPage {
   conversationId: string | null;
   items: ConversationMessage[];
@@ -97,13 +102,20 @@ export function ChatPageContent({
   const params = useParams();
   const routeConversationId = params?.conversationId as string | undefined;
   const searchParams = useSearchParams();
+  const [firstTurn] = useState(() =>
+    routeConversationId ? firstTurns.peek(routeConversationId) : undefined,
+  );
+  useEffect(() => firstTurns.clear(), []);
   const [selectedDatasets, setSelectedDatasets] = useState<string[]>(
-    forcedDatasetIds ?? [],
+    forcedDatasetIds ?? firstTurn?.datasetIds ?? [],
   );
   const api = useApi();
   const [isMounted, setIsMounted] = useState(false);
   const [historyPage, setHistoryPage] = useState<HistoryPage>();
-  const [conversationId, setConversationId] = useState<string | null>(null);
+  const [historyError, setHistoryError] = useState<ShownError>();
+  const [conversationId, setConversationId] = useState<string | null>(
+    routeConversationId ?? null,
+  );
   const [initialCollectionId, setInitialCollectionId] = useState<string | null>(
     null,
   );
@@ -167,7 +179,7 @@ export function ChatPageContent({
     const lastConversationId = sessionStorage.getItem("lastConversationId");
     const isTransitioningFromConversation = lastConversationId !== null && !id;
 
-    if (id && id !== conversationId) {
+    if (id && id !== lastConversationIdRef.current) {
       sessionStorage.setItem("lastConversationId", id);
       setConversationId(id);
       lastConversationIdRef.current = id;
@@ -258,6 +270,7 @@ export function ChatPageContent({
   }, [routeConversationId]);
 
   useEffect(() => {
+    setHistoryError(undefined);
     if (!conversationId) return;
     let isCurrent = true;
     setHistoryPage(undefined);
@@ -290,7 +303,11 @@ export function ChatPageContent({
           Number.isInteger(data.count) && data.count > items.length,
       });
     };
-    fetchMessages();
+    fetchMessages().catch((error: unknown) => {
+      if (!isCurrent) return;
+      logWarn("Conversation messages could not be loaded");
+      setHistoryError(ownCopy(error, READ_FAILED));
+    });
     return () => {
       isCurrent = false;
     };
@@ -335,7 +352,9 @@ export function ChatPageContent({
         }
       }}
       conversationId={conversationId}
+      firstTurn={firstTurn?.messages}
       initialMessages={historyMessages}
+      historyError={historyError}
       hasLaterMessages={historyPage?.hasLaterMessages}
       showConversationName={showConversationName}
       hideCollectionActions={hideCollectionActions}
@@ -345,7 +364,7 @@ export function ChatPageContent({
         forcedDatasetIds
           ? undefined
           : (id, datasetIds) =>
-              isApplied(id)
+              isApplied(id) || !conversationId
                 ? saveConversationSelection(api, id, datasetIds)
                 : Promise.resolve(false)
       }

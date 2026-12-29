@@ -2,14 +2,21 @@
 
 import ChatInitialView from "@ui/chat/ChatInitialView";
 import { ChatInput, type ChatInputRef } from "@ui/chat/ChatInput";
-import ChatMessages from "@ui/chat/ChatMessages";
+import ChatMessages, { type FailedQuestion } from "@ui/chat/ChatMessages";
 import { ChatMessagesSkeleton } from "@ui/chat/ChatMessagesSkeleton";
 import type { ChatWorkingStep } from "@ui/chat/chatWorkingStatus";
 import DatasetChangeWarning from "@ui/chat/DatasetChangeWarning";
 import { datasetProposalPrompt } from "@ui/chat/DatasetProposalBlock";
+import { ErrorMessage } from "@ui/ErrorMessage";
 import { InlineNotice } from "@ui/Notice";
 import { useRouter } from "next/navigation";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { ConversationMessage } from "@/app/chat/page";
 import { APP_ROUTES } from "@/config/appUrls";
 import { useCollections } from "@/contexts/CollectionsContext";
@@ -25,11 +32,13 @@ import {
   dropNotice,
   type ResolvedHandover,
 } from "@/lib/chatSelection/resolve";
+import { firstTurns } from "@/lib/firstTurns";
 import { type ShownError, shownError } from "@/lib/gatewayError";
 import { handoffStore } from "@/lib/intentRouting/handoffStore";
 import { logError } from "@/lib/logger";
-import { detectNewAIMessages, mergeMessages } from "@/lib/messageMergeUtils";
+import { mergeMessages } from "@/lib/messageMergeUtils";
 import {
+  NO_DATASETS_MATCHED,
   parseConversationMessage,
   parseSearchInDataExploreResponse,
 } from "@/lib/messageUtils";
@@ -51,7 +60,9 @@ interface ChatProps {
   onSelectedDatasetsChange: (selected: string[]) => void;
   followSelection?: (selected: readonly string[]) => void;
   conversationId?: string | null;
+  firstTurn?: Message[];
   initialMessages?: ConversationMessage[]; // undefined while loading, [] when loaded and empty
+  historyError?: ShownError;
   /** The conversation continues beyond `initialMessages`. */
   hasLaterMessages?: boolean;
   showConversationName?: boolean;
@@ -98,7 +109,9 @@ export default function Chat({
   onSelectedDatasetsChange,
   followSelection,
   conversationId,
+  firstTurn = [],
   initialMessages,
+  historyError,
   hasLaterMessages = false,
   showConversationName = true,
   hideCollectionActions = false,
@@ -107,12 +120,19 @@ export default function Chat({
   saveSelection,
 }: ChatProps) {
   // Store only Message[] for UI rendering
-  const [messages, setMessages] = useState<Message[]>([]);
+  const [messages, setMessages] = useState<Message[]>(firstTurn);
+  const [firstTurnIds] = useState(
+    () => new Set(firstTurn.map((message) => message.id)),
+  );
   const askedBeforeHistoryRef = useRef<string | null>(null);
-  const [isMessagesLoading, setIsMessagesLoading] = useState(false);
+  const [failedQuestion, setFailedQuestion] = useState<FailedQuestion>();
+  const createdConversationRef = useRef<string | null>(null);
+  const [isHistoryPending, setIsHistoryPending] = useState(
+    Boolean(conversationId),
+  );
+  const isMessagesLoading = isHistoryPending && !historyError;
   const [isGeneratingAIResponse, setIsGeneratingAIResponse] = useState(false);
   const [workingStep, setWorkingStep] = useState<ChatWorkingStep>("discovery");
-  const [hasInitialized, setHasInitialized] = useState(false);
 
   // Collections state
   const {
@@ -171,21 +191,30 @@ export default function Chat({
     },
   );
 
-  // Reset initialization state when conversationId changes
+  const openedConversationRef = useRef(conversationId ?? null);
   useEffect(() => {
-    if (conversationId) {
-      setHasInitialized(false);
-      setIsMessagesLoading(true);
-    }
+    const opened = conversationId ?? null;
+    if (openedConversationRef.current === opened) return;
+    openedConversationRef.current = opened;
+    createdConversationRef.current = null;
+    setMessages([]);
+    setFailedQuestion(undefined);
+    setIsHistoryPending(opened !== null);
   }, [conversationId]);
+
+  useEffect(() => {
+    if (conversationId || !failedQuestion) return;
+    const startNewChat = () => {
+      createdConversationRef.current = null;
+      setMessages([]);
+      setFailedQuestion(undefined);
+    };
+    window.addEventListener("newChatRequested", startNewChat);
+    return () => window.removeEventListener("newChatRequested", startNewChat);
+  }, [conversationId, failedQuestion]);
 
   // Sync messages with initialMessages when it changes
   useEffect(() => {
-    // Set loading to true when we have a conversationId but haven't initialized yet
-    if (conversationId && !hasInitialized) {
-      setIsMessagesLoading(true);
-    }
-
     if (Array.isArray(initialMessages)) {
       const isContinued =
         hasLaterMessages ||
@@ -200,31 +229,26 @@ export default function Chat({
           );
         historyOpened(parsed);
 
-        setMessages((prevMessages) => {
-          const newAIMessages = detectNewAIMessages(parsed, prevMessages);
-
-          if (newAIMessages.length > 0 && isGeneratingAIResponse) {
-            setIsGeneratingAIResponse(false);
-          }
-
-          const merged = mergeMessages(parsed, prevMessages);
-
-          return merged;
-        });
-      } else {
-        setMessages([]);
+        setMessages((prevMessages) =>
+          mergeMessages(
+            parsed,
+            prevMessages.filter((message) => !firstTurnIds.has(message.id)),
+          ),
+        );
       }
-      setIsMessagesLoading(false);
-      setHasInitialized(true);
+      setIsHistoryPending(false);
     }
-  }, [
-    initialMessages,
-    hasLaterMessages,
-    conversationId,
-    hasInitialized,
-    isGeneratingAIResponse,
-    messages.length,
-  ]);
+  }, [initialMessages, hasLaterMessages, conversationId]);
+
+  const shownMessages = useMemo(
+    () =>
+      initialMessages || historyError
+        ? messages
+        : messages.map((message) =>
+            firstTurnIds.has(message.id) ? resolveProposal(message) : message,
+          ),
+    [initialMessages, historyError, messages, firstTurnIds],
+  );
 
   const [inputValue, setInputValue] = useState("");
   const [showAddDatasetsModal, setShowAddDatasetsModal] = useState(false);
@@ -573,233 +597,194 @@ export default function Chat({
     return searchInData(id, query, datasetIds);
   };
 
-  const appendQuestion = (...turn: Message[]) => {
+  const dropFailedQuestion = () => {
+    if (!failedQuestion) return;
+    setFailedQuestion(undefined);
+    setMessages((prev) => prev.filter(({ id }) => id !== failedQuestion.id));
+  };
+
+  const appendQuestion = (question: Message) => {
+    dropFailedQuestion();
     if (!initialMessages) {
-      const hasNewProposal = turn.some((message) => message.datasetProposal);
-      askedBeforeHistoryRef.current = hasNewProposal
-        ? null
-        : (conversationId ?? null);
+      askedBeforeHistoryRef.current = conversationId ?? null;
     }
-    setMessages((prev) => [...prev.map(resolveProposal), ...turn]);
+    setMessages((prev) => [...prev.map(resolveProposal), question]);
+  };
+
+  const appendReply = (asked: Message, reply: Message) => {
+    if (reply.datasetProposal) askedBeforeHistoryRef.current = null;
+    setMessages((prev) => [
+      ...prev.map((message) => (message.id === asked.id ? asked : message)),
+      reply,
+    ]);
+  };
+
+  const createConversation = async (name: string, datasetIds: string[]) => {
+    const { id } =
+      datasetIds.length > 0
+        ? await api.persistConversationDeep(
+            {
+              name,
+              conversationDatasets: datasetIds.map((datasetId) => ({
+                datasetId,
+              })),
+            },
+            "?f=id&f=etag",
+          )
+        : await api.persistConversation({ name }, "?f=id&f=etag");
+    if (!id) throw new Error(ApiErrorMessage.NO_CONVERSATION_ID);
+    return id as string;
+  };
+
+  const discoverDatasets = async (id: string, query: string) => {
+    const [data, globalPermissions] = await Promise.all([
+      api.searchCrossDataset({
+        conversationOptions: {
+          conversationId: id,
+          autoCreateConversation: false,
+        },
+        project: {
+          fields: [
+            "conversationId",
+            "content",
+            "useCase",
+            "dataset.id",
+            "dataset.code",
+            "dataset.name",
+            "dataset.headline",
+            "dataset.permissions.searchDataset",
+            "sourceId",
+            "chunkId",
+            "language",
+            "distance",
+          ],
+        },
+        query,
+        resultCount: 100,
+      }),
+      loadGlobalPermissions(api, api.sessionPrincipalId),
+    ]);
+    const found = Array.isArray(data.result)
+      ? (data.result as CrossDatasetSearchResult[])
+      : [];
+    const results = found.filter((item) =>
+      canChatWithDataset(
+        { permissions: item.dataset?.permissions },
+        globalPermissions,
+      ),
+    );
+    const kept = new Set(results.map((item) => item.dataset?.id));
+    const leftOut = new Set(
+      found
+        .map((item) => item.dataset?.id)
+        .filter((id) => typeof id === "string" && !kept.has(id)),
+    );
+    return {
+      proposal: toProposedDatasets(results.map((item) => item.dataset)),
+      leftOutCount: leftOut.size,
+    };
+  };
+
+  const replyWithDatasets = async (
+    id: string,
+    query: string,
+  ): Promise<Message> => {
+    const { proposal, leftOutCount } = await discoverDatasets(id, query);
+    const proposedIds = proposal.map((dataset) => dataset.id);
+    raiseNotice(dropNotice("proposal", leftOutCount), proposedIds);
+    if (proposal.length === 0) {
+      return {
+        id: `no-datasets-${Date.now()}`,
+        type: "ai",
+        content: NO_DATASETS_MATCHED,
+        timestamp: new Date(),
+      };
+    }
+    setSelectedDatasetNamesMap(
+      Object.fromEntries(
+        proposal.map((dataset) => [dataset.id, dataset.title]),
+      ),
+    );
+    onSelectedDatasetsChange(proposedIds);
+    return {
+      id: `proposal-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      type: "ai",
+      content: datasetProposalPrompt(proposal.length),
+      timestamp: new Date(),
+      sources: proposal.length,
+      relatedDatasetIds: proposedIds,
+      datasetProposal: proposal,
+    };
+  };
+
+  const answerFromDatasets = async (
+    id: string,
+    query: string,
+    datasetIds: string[],
+  ): Promise<Message> => {
+    const answer = parseSearchInDataExploreResponse(
+      await searchInData(id, query, datasetIds),
+      datasetIds,
+    );
+    if (!answer) throw new Error(ApiErrorMessage.SEARCH_IN_DATA_FAILED);
+    return answer;
   };
 
   const sendMessage = async (text: string) => {
     if (!text.trim()) return;
+    const datasetIds = [...selectedDatasets];
+    const question: Message = {
+      id: `question-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      type: "user",
+      content: text,
+      timestamp: new Date(),
+    };
+    appendQuestion(question);
+    setInputValue("");
     setError(null);
     setIsLoading(true);
-    // Show the working status as soon as the user sends a message
     setIsGeneratingAIResponse(true);
-    setWorkingStep(selectedDatasets.length > 0 ? "in-dataset" : "discovery");
-
-    // Store current datasets as previous before sending
-    setPreviousDatasets([...selectedDatasets]);
-    // Clear any dataset change warning since user is proceeding
+    setWorkingStep(datasetIds.length > 0 ? "in-dataset" : "discovery");
+    setPreviousDatasets(datasetIds);
     setShowDatasetChangeWarning(false);
 
     try {
-      // For existing conversations, use the in-data-explore API directly
-      if (conversationId && selectedDatasets.length > 0) {
-        const userMessage: Message = {
-          id: Date.now().toString(),
-          type: "user",
-          content: text,
-          timestamp: new Date(),
-        };
-        appendQuestion(userMessage);
-
-        setInputValue("");
-
-        if (!api.hasToken) {
-          setError({
-            text: "No authentication token found. Please log in again.",
-          });
-          setIsLoading(false);
-          setIsGeneratingAIResponse(false);
-          return;
-        }
-
-        const apiResponse = await askInData(
-          conversationId,
-          userMessage.content,
-          selectedDatasets,
-        );
-
-        // Process the API response directly to create AI message
-        const aiMessage = parseSearchInDataExploreResponse(
-          apiResponse,
-          selectedDatasets,
-        );
-
-        if (aiMessage) {
-          setMessages((prev) => [...prev, aiMessage]);
-          answerArrived(aiMessage.id, text);
-        } else {
-          setError({ text: ApiErrorMessage.SEARCH_IN_DATA_FAILED });
-        }
-
-        setIsGeneratingAIResponse(false);
-        setIsLoading(false);
-        return;
-      }
-
-      // If no datasets are selected, call persist first, then cross-dataset search API
-      if (selectedDatasets.length === 0) {
-        if (!api.hasToken) {
-          setError({ text: ApiErrorMessage.NO_AUTH_TOKEN_FOUND });
-          setIsLoading(false);
-          setIsGeneratingAIResponse(false);
-          return;
-        }
-        if (conversationId) await saveBeforeAsking(conversationId, []);
-        const conversationIdFromPersist =
-          conversationId ??
-          (await api.persistConversation({ name: text }, "?f=id&f=etag")).id;
-        if (!conversationIdFromPersist) {
-          setError({ text: ApiErrorMessage.NO_CONVERSATION_ID });
-          setIsLoading(false);
-          setIsGeneratingAIResponse(false);
-          return;
-        }
-        // Step 2: Call cross-dataset search with conversationId
-        const payload = {
-          conversationOptions: {
-            conversationId: conversationIdFromPersist,
-            autoCreateConversation: false,
-          },
-          project: {
-            fields: [
-              "conversationId",
-              "content",
-              "useCase",
-              "dataset.id",
-              "dataset.code",
-              "dataset.name",
-              "dataset.headline",
-              "dataset.permissions.searchDataset",
-              "sourceId",
-              "chunkId",
-              "language",
-              "distance",
-            ],
-          },
-          query: text,
-          resultCount: 100,
-        };
-        const [data, globalPermissions] = await Promise.all([
-          api.searchCrossDataset(payload),
-          loadGlobalPermissions(api, api.sessionPrincipalId),
-        ]);
-        const found = Array.isArray(data.result)
-          ? (data.result as CrossDatasetSearchResult[])
-          : [];
-        const results = found.filter((item) =>
-          canChatWithDataset(
-            { permissions: item.dataset?.permissions },
-            globalPermissions,
-          ),
-        );
-        const kept = new Set(results.map((item) => item.dataset?.id));
-        const leftOut = new Set(
-          found
-            .map((item) => item.dataset?.id)
-            .filter((id) => typeof id === "string" && !kept.has(id)),
-        );
-        const datasetProposal = toProposedDatasets(
-          results.map((item) => item.dataset),
-        );
-        const proposedIds = datasetProposal.map((dataset) => dataset.id);
-        raiseNotice(dropNotice("proposal", leftOut.size), proposedIds);
-        const userMessage: Message = {
-          id: Date.now().toString(),
-          type: "user",
-          content: text,
-          timestamp: new Date(),
-        };
-        if (datasetProposal.length > 0) {
-          setSelectedDatasetNamesMap(
-            Object.fromEntries(
-              datasetProposal.map((dataset) => [dataset.id, dataset.title]),
-            ),
-          );
-          onSelectedDatasetsChange(proposedIds);
-
-          const proposalMessage: Message = {
-            id: `proposal-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-            type: "ai",
-            content: datasetProposalPrompt(datasetProposal.length),
-            timestamp: new Date(),
-            sources: datasetProposal.length,
-            relatedDatasetIds: proposedIds,
-            datasetProposal,
-          };
-
-          if (conversationId) {
-            appendQuestion(userMessage, proposalMessage);
-            answerArrived(proposalMessage.id, text);
-          } else {
-            setMessages([userMessage, proposalMessage]);
-          }
-          setInputValue("");
-          setIsLoading(false);
-          setIsGeneratingAIResponse(false);
-
-          if (conversationIdFromPersist && !conversationId) {
-            answerStored(conversationIdFromPersist, text);
-            router.push(getNavigationUrl(`/chat/${conversationIdFromPersist}`));
-          }
-          return;
-        } else {
-          if (conversationId) {
-            appendQuestion(userMessage);
-            setInputValue("");
-          }
-          setError({ text: "No datasets found for your query." });
-          setIsLoading(false);
-          setIsGeneratingAIResponse(false);
-          return;
-        }
-      } else if (!conversationId) {
-        // If datasets are selected and not already in a conversation, create a new conversation and then search
-        // Show the working status while making API calls (new conversation with datasets path)
-        setIsGeneratingAIResponse(true);
-
-        if (!api.hasToken) {
-          setError({
-            text: "No authentication token found. Please log in again.",
-          });
-          setIsLoading(false);
-          setIsGeneratingAIResponse(false);
-          return;
-        }
-        // Step 1: Create conversation with datasets
-        const persistPayload = {
-          name: text,
-          conversationDatasets: selectedDatasets.map((id) => ({
-            datasetId: id,
-          })),
-        };
-        const persistData = await api.persistConversationDeep(
-          persistPayload,
-          "?f=id&f=etag",
-        );
-        const conversationIdFromPersist = persistData.id;
-        if (!conversationIdFromPersist) {
-          setError({ text: "No conversation ID returned from server." });
-          setIsLoading(false);
-          setIsGeneratingAIResponse(false);
-          return;
-        }
-        await searchInData(conversationIdFromPersist, text, selectedDatasets);
-        answerStored(conversationIdFromPersist, text);
-        router.push(getNavigationUrl(`/chat/${conversationIdFromPersist}`));
+      if (!api.hasToken) throw new Error(ApiErrorMessage.NO_AUTH_TOKEN_FOUND);
+      const existingId = conversationId ?? createdConversationRef.current;
+      if (existingId) await saveBeforeAsking(existingId, datasetIds);
+      const id = existingId ?? (await createConversation(text, datasetIds));
+      if (!conversationId) createdConversationRef.current = id;
+      const reply =
+        datasetIds.length > 0
+          ? await answerFromDatasets(id, text, datasetIds)
+          : await replyWithDatasets(id, text);
+      const asked = { ...question, timestamp: reply.timestamp };
+      appendReply(asked, reply);
+      const isAnswered = datasetIds.length > 0 || !!reply.datasetProposal;
+      if (conversationId) {
+        if (isAnswered) answerArrived(reply.id, text);
+      } else {
+        if (isAnswered) answerStored(id, text);
+        firstTurns.put({
+          conversationId: id,
+          messages: [asked, reply],
+          datasetIds: reply.datasetProposal
+            ? (reply.relatedDatasetIds ?? [])
+            : datasetIds,
+        });
+        router.push(getNavigationUrl(`/chat/${id}`));
       }
     } catch (err: unknown) {
-      setError(
-        shownError(err, uiMessageOr(err, ApiErrorMessage.UNEXPECTED_ERROR)),
-      );
-      setIsGeneratingAIResponse(false);
+      setFailedQuestion({
+        id: question.id,
+        error: shownError(
+          err,
+          uiMessageOr(err, ApiErrorMessage.UNEXPECTED_ERROR),
+        ),
+      });
     } finally {
       setIsLoading(false);
+      setIsGeneratingAIResponse(false);
     }
   };
 
@@ -814,8 +799,6 @@ export default function Chat({
     if (!initialHandoff || !api.hasToken || conversationId) return;
     if (!handoffStore.consume(initialHandoff.id)) return;
     router.replace(getNavigationUrl(APP_ROUTES.CHAT));
-    // In the box like a typed question: a failed submission keeps it there.
-    setInputValue(initialHandoff.originalQuery);
     void sendMessage(initialHandoff.originalQuery);
   }, [initialHandoff, api.hasToken, conversationId]);
 
@@ -865,7 +848,7 @@ export default function Chat({
   };
 
   const handleDatasetProposalConfirm = async (proposalMessageId: string) => {
-    const sortedMessages = [...messages].sort((a, b) => {
+    const sortedMessages = [...shownMessages].sort((a, b) => {
       const aISO =
         a.timestamp instanceof Date ? a.timestamp.toISOString() : a.timestamp;
       const bISO =
@@ -911,6 +894,7 @@ export default function Chat({
       return;
     }
 
+    dropFailedQuestion();
     setMessages((prev) =>
       prev.map((m) =>
         m.id === proposalMessageId
@@ -1036,7 +1020,7 @@ export default function Chat({
           {/* Conversation Name */}
           {showConversationName && conversationId && (
             <div className="text-center py-4 px-6 border-b border-gray-100">
-              {isMessagesLoading ? (
+              {isMessagesLoading && messages.length === 0 ? (
                 <div className="h-6 bg-slate-200 rounded animate-pulse max-w-md mx-auto" />
               ) : (
                 messages.length > 0 &&
@@ -1054,7 +1038,7 @@ export default function Chat({
         <div
           className={`flex-1 bg-white ${showDatasetChangeWarning ? "pb-55 md:pb-40" : "pb-35 md:pb-40"}`}
         >
-          {isMessagesLoading ? (
+          {isMessagesLoading && messages.length === 0 ? (
             <ChatMessagesSkeleton />
           ) : (
             (messages.length > 0 || isGeneratingAIResponse) && (
@@ -1067,7 +1051,8 @@ export default function Chat({
                   value={powerSearch}
                 >
                   <ChatMessages
-                    messages={messages}
+                    messages={shownMessages}
+                    failedQuestion={failedQuestion}
                     isMessagesLoading={isMessagesLoading}
                     pendingStep={
                       isGeneratingAIResponse ? workingStep : undefined
@@ -1084,6 +1069,14 @@ export default function Chat({
                 </PowerSearchProvider>
               </div>
             )
+          )}
+          {historyError && (
+            <div
+              role="alert"
+              className="mx-auto max-w-4xl px-4 py-4 text-sm text-red-500 break-words"
+            >
+              <ErrorMessage error={historyError} />
+            </div>
           )}
         </div>
       </div>

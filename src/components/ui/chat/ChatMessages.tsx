@@ -1,9 +1,11 @@
 "use client";
 
 import type React from "react";
-import { useEffect } from "react";
+import { Fragment, useEffect } from "react";
+import type { ShownError } from "@/lib/gatewayError";
 import { scrollToBottom } from "@/lib/scrollUtils";
 import type { Message } from "@/types/chat";
+import { ErrorMessage } from "../ErrorMessage";
 import { WorkingStatus } from "../WorkingStatus";
 import {
   CHAT_WORKING_MESSAGES,
@@ -12,8 +14,14 @@ import {
 } from "./chatWorkingStatus";
 import MessageItem from "./MessageItem";
 
+export interface FailedQuestion {
+  id: string;
+  error: ShownError;
+}
+
 interface ChatMessagesProps {
   messages: Message[];
+  failedQuestion?: FailedQuestion;
   isMessagesLoading: boolean;
   /** The step of the pending answer, which picks the status texts; undefined when no answer is pending. */
   pendingStep?: ChatWorkingStep;
@@ -29,6 +37,7 @@ interface ChatMessagesProps {
 
 export default function ChatMessages({
   messages,
+  failedQuestion,
   isMessagesLoading,
   pendingStep,
   messagesEndRef,
@@ -89,20 +98,29 @@ export default function ChatMessages({
       } space-y-7.5 max-w-4xl mx-auto`}
     >
       {sortedMessages.map((message) => (
-        <MessageItem
-          key={message.id}
-          message={message}
-          onSourcesClick={onSourcesClick}
-          onRecommendationClick={onRecommendationClick}
-          onDatasetProposalConfirm={onDatasetProposalConfirm}
-          onDatasetProposalToggle={onDatasetProposalToggle}
-          selectedDatasetIds={selectedDatasetIds}
-          isRequestPending={isRequestPending}
-          isLatestProposal={message.id === latestProposalId}
-          isLastAIMessage={
-            message.type === "ai" && message.id === lastAIMessageId
-          }
-        />
+        <Fragment key={message.id}>
+          <MessageItem
+            message={message}
+            onSourcesClick={onSourcesClick}
+            onRecommendationClick={onRecommendationClick}
+            onDatasetProposalConfirm={onDatasetProposalConfirm}
+            onDatasetProposalToggle={onDatasetProposalToggle}
+            selectedDatasetIds={selectedDatasetIds}
+            isRequestPending={isRequestPending}
+            isLatestProposal={message.id === latestProposalId}
+            isLastAIMessage={
+              message.type === "ai" && message.id === lastAIMessageId
+            }
+          />
+          {failedQuestion?.id === message.id && (
+            <div
+              role="alert"
+              className="-mt-5 text-right text-sm text-red-500 break-words"
+            >
+              <ErrorMessage error={failedQuestion.error} />
+            </div>
+          )}
+        </Fragment>
       ))}
 
       {isPending && (

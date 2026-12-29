@@ -74,7 +74,7 @@ vi.mock("@ui/chat/ChatInput", () => ({
     disabled?: boolean;
   }) => (
     <div>
-      {props.error ? <p>{props.error.text}</p> : null}
+      {props.error ? <p>Input error: {props.error.text}</p> : null}
       {props.error?.reference ? (
         <p>{`reference ${props.error.reference}`}</p>
       ) : null}
@@ -104,6 +104,7 @@ vi.mock("@ui/chat/ChatInput", () => ({
 vi.mock("@ui/chat/ChatMessages", () => ({
   default: ({
     messages,
+    failedQuestion,
     pendingStep,
     onDatasetProposalConfirm,
     onDatasetProposalToggle,
@@ -121,6 +122,10 @@ vi.mock("@ui/chat/ChatMessages", () => ({
       datasetProposalSubmitting?: boolean;
       datasetProposalResolved?: boolean;
     }[];
+    failedQuestion?: {
+      id: string;
+      error: { text: string; reference?: string };
+    };
     pendingStep?: string;
     onDatasetProposalConfirm?: (id: string) => void;
     onDatasetProposalToggle?: (id: string, title: string) => void;
@@ -174,6 +179,14 @@ vi.mock("@ui/chat/ChatMessages", () => ({
             <button type="button" onClick={() => onSourcesClick?.(m.id)}>
               Sources
             </button>
+          ) : null}
+          {failedQuestion?.id === m.id ? (
+            <p role="alert">
+              {failedQuestion.error.text}
+              {failedQuestion.error.reference
+                ? ` reference ${failedQuestion.error.reference}`
+                : null}
+            </p>
           ) : null}
         </li>
       ))}
@@ -276,6 +289,9 @@ const crossDatasetResult = {
     },
   ],
 };
+
+const NO_DATASETS_MATCHED =
+  "No datasets matched your question. Try rephrasing it or ask about another topic.";
 
 const renderChat = (props: Partial<React.ComponentProps<typeof Chat>> = {}) =>
   render(
@@ -477,7 +493,7 @@ describe("Chat – first question without datasets", () => {
     expect(onSelectedDatasetsChange).toHaveBeenLastCalledWith(["ds-1"]);
   });
 
-  it("says no datasets were found when every searchable one lacks an id or a name", async () => {
+  it("replies that nothing matched when every searchable one lacks an id or a name", async () => {
     const onSelectedDatasetsChange = vi.fn();
     api.searchCrossDataset.mockResolvedValue({
       result: [
@@ -488,9 +504,8 @@ describe("Chat – first question without datasets", () => {
     renderChat({ onSelectedDatasetsChange });
     await ask();
 
-    expect(
-      await screen.findByText("No datasets found for your query."),
-    ).toBeVisible();
+    expect(await screen.findByText(NO_DATASETS_MATCHED)).toBeVisible();
+    expect(screen.queryByText(/^Input error/)).toBeNull();
     expect(
       screen.queryByRole("button", { name: "Use these datasets" }),
     ).toBeNull();
@@ -561,7 +576,7 @@ describe("Chat – first question without datasets", () => {
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
-  it("says no datasets were found when none of them may be searched", async () => {
+  it("replies that nothing matched when none of them may be searched", async () => {
     api.searchCrossDataset.mockResolvedValue({
       result: [
         {
@@ -576,9 +591,8 @@ describe("Chat – first question without datasets", () => {
     renderChat();
     await ask();
 
-    expect(
-      await screen.findByText("No datasets found for your query."),
-    ).toBeVisible();
+    expect(await screen.findByText(NO_DATASETS_MATCHED)).toBeVisible();
+    expect(screen.queryByText(/^Input error/)).toBeNull();
     expect(
       screen.queryByRole("button", { name: "Use these datasets" }),
     ).toBeNull();
@@ -696,9 +710,11 @@ describe("Chat – a question without datasets in an open conversation", () => {
     await askAfterDeselectAll("rainfall on Mars");
 
     expect(await screen.findByText("rainfall on Mars")).toBeInTheDocument();
-    expect(
-      screen.getByText("No datasets found for your query."),
-    ).toBeInTheDocument();
+    expect(screen.getByText(NO_DATASETS_MATCHED)).toBeInTheDocument();
+    expect(screen.getAllByText("average rainfall in Basel")).not.toHaveLength(
+      0,
+    );
+    expect(screen.queryByText(/^Input error/)).toBeNull();
   });
 
   it("adds the question and its proposal below the earlier messages", async () => {
@@ -801,17 +817,17 @@ describe("Chat – working status", () => {
     expect(screen.queryByText(/^Working:/)).not.toBeInTheDocument();
   });
 
-  it("passes the classified message and its reference to the input", async () => {
+  it("shows the classified message and its reference under the question", async () => {
     api.searchCrossDataset.mockRejectedValue(
       gatewayErrorFromResponse(424, upstreamFailureBody(503)),
     );
     renderChat();
     await send();
 
-    expect(
-      await screen.findByText("The service is temporarily unavailable."),
-    ).toBeInTheDocument();
-    expect(screen.getByText(`reference ${CORRELATION_ID}`)).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      `The service is temporarily unavailable. reference ${CORRELATION_ID}`,
+    );
+    expect(screen.queryByText(/^Input error/)).toBeNull();
   });
 
   it("shows fixed copy, not the text of an error the UI did not write", async () => {
@@ -923,6 +939,316 @@ describe("Chat – working status", () => {
     expect(await screen.findByText("Working: in-dataset")).toBeInTheDocument();
     await act(async () => answer.reject(new Error("unavailable")));
     expect(screen.queryByText(/^Working:/)).not.toBeInTheDocument();
+  });
+});
+
+describe("Chat – the question appears when it is sent", () => {
+  const QUESTION = "average rainfall in Basel";
+  const held = () => new Promise<never>(() => {});
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.matchMedia = vi.fn().mockReturnValue({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+    api.persistConversation.mockResolvedValue({ id: "conv-1" });
+    api.persistConversationDeep = vi.fn().mockResolvedValue({ id: "conv-1" });
+    api.searchCrossDataset.mockImplementation(held);
+    api.searchInDataExplore.mockImplementation(held);
+  });
+
+  afterEach(() => {
+    api.searchCrossDataset.mockReset();
+    api.searchInDataExplore.mockReset();
+  });
+
+  it.each<[string, Partial<React.ComponentProps<typeof Chat>>]>([
+    ["a new chat without datasets", {}],
+    ["a new chat with datasets", { selectedDatasets: ["ds-1"] }],
+    [
+      "a new chat entered from a conversation",
+      { conversationId: null, initialMessages: [] },
+    ],
+    [
+      "an open chat without datasets",
+      { conversationId: "conv-1", initialMessages: [] },
+    ],
+    [
+      "an open chat with datasets",
+      {
+        conversationId: "conv-1",
+        initialMessages: [],
+        selectedDatasets: ["ds-1"],
+      },
+    ],
+    ["an open chat whose history is loading", { conversationId: "conv-1" }],
+  ])("in %s", async (_name, props) => {
+    renderChat(props);
+    fireEvent.change(screen.getByLabelText("Message"), {
+      target: { value: QUESTION },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    });
+
+    expect(screen.getByText(QUESTION, { selector: "li" })).toBeVisible();
+    expect(screen.getByText(/^Working:/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Message")).toHaveValue("");
+  });
+});
+
+describe("Chat – a failed question", () => {
+  const QUESTION = "average rainfall in Basel";
+  const answer = { result: { entries: [] } };
+  const proposalHistory = [
+    {
+      id: "m-1",
+      kind: 0,
+      data: { payload: { query: "wind in Bern" } },
+      createdAt: "2026-11-20T10:00:00Z",
+    },
+    {
+      id: "m-2",
+      kind: 1,
+      data: { payload: [{ dataset: { id: "ds-1", name: "Basel weather" } }] },
+      createdAt: "2026-11-20T10:00:01Z",
+    },
+  ] as unknown as React.ComponentProps<typeof Chat>["initialMessages"];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.matchMedia = vi.fn().mockReturnValue({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+    api.queryDatasets = vi.fn().mockResolvedValue({ items: [] });
+    api.persistConversation.mockResolvedValue({ id: "conv-1" });
+    api.persistConversationDeep = vi.fn().mockResolvedValue({ id: "conv-1" });
+    api.searchCrossDataset.mockResolvedValue(crossDatasetResult);
+    api.searchInDataExplore.mockResolvedValue(answer);
+  });
+
+  afterEach(() => {
+    api.hasToken = true;
+    api.searchCrossDataset.mockReset();
+    api.searchInDataExplore.mockReset();
+  });
+
+  const failNext = () => {
+    api.searchCrossDataset.mockRejectedValueOnce(new Error("502"));
+    api.searchInDataExplore.mockRejectedValueOnce(new Error("502"));
+  };
+  const send = async (text = QUESTION) => {
+    fireEvent.change(screen.getByLabelText("Message"), {
+      target: { value: text },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    });
+  };
+  const questions = (text = QUESTION) =>
+    screen.queryAllByText(text, { selector: "li" });
+
+  it.each<[string, Partial<React.ComponentProps<typeof Chat>>]>([
+    ["a new chat without datasets", {}],
+    ["a new chat with datasets", { selectedDatasets: ["ds-1"] }],
+    [
+      "an open chat without datasets",
+      { conversationId: "conv-1", initialMessages: proposalHistory },
+    ],
+    [
+      "an open chat with datasets",
+      {
+        conversationId: "conv-1",
+        initialMessages: proposalHistory,
+        selectedDatasets: ["ds-1"],
+      },
+    ],
+  ])("stays in %s with its error under it", async (_name, props) => {
+    failNext();
+    renderChat(props);
+    await send();
+
+    expect(questions()).toHaveLength(1);
+    expect(questions()[0]).toContainElement(screen.getByRole("alert"));
+    expect(screen.getByLabelText("Message")).toHaveValue("");
+    expect(screen.queryByText(/^Input error/)).toBeNull();
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("stays with its error without a session", async () => {
+    api.hasToken = false;
+    renderChat();
+    await send();
+
+    expect(questions()[0]).toHaveTextContent(
+      "No authentication token found. Please log in again.",
+    );
+  });
+
+  it("is replaced by the same question asked again, in the same conversation", async () => {
+    failNext();
+    renderChat();
+    await send();
+    await send();
+
+    expect(questions()).toHaveLength(1);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(api.persistConversation).toHaveBeenCalledTimes(1);
+    expect(
+      api.searchCrossDataset.mock.calls[1][0].conversationOptions,
+    ).toMatchObject({ conversationId: "conv-1" });
+    expect(push).toHaveBeenCalledExactlyOnceWith("/chat/conv-1");
+  });
+
+  it("moves its error when another question fails too", async () => {
+    failNext();
+    renderChat();
+    await send();
+    failNext();
+    await send("snow in Bern");
+
+    expect(questions()).toHaveLength(0);
+    expect(questions("snow in Bern")[0]).toContainElement(
+      screen.getByRole("alert"),
+    );
+  });
+
+  it("asks the next question with the changed selection, saved to its conversation first", async () => {
+    const saveSelection = vi.fn().mockResolvedValue(true);
+    failNext();
+    render(
+      <StatefulChat
+        selectedDatasets={["ds-1"]}
+        saveSelection={saveSelection}
+      />,
+    );
+    await send();
+    expect(saveSelection).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Add from modal" }));
+    });
+    await send();
+
+    expect(api.persistConversationDeep).toHaveBeenCalledTimes(1);
+    expect(saveSelection).toHaveBeenCalledExactlyOnceWith("conv-1", ["ds-m"]);
+    expect(saveSelection.mock.invocationCallOrder[0]).toBeLessThan(
+      api.searchInDataExplore.mock.invocationCallOrder[1],
+    );
+    expect(api.searchInDataExplore.mock.calls[1][0].datasetIds).toEqual([
+      "ds-m",
+    ]);
+  });
+
+  it("lets the next question create the conversation when creating it failed", async () => {
+    api.persistConversation.mockRejectedValueOnce(new Error("502"));
+    renderChat();
+    await send();
+    expect(questions()[0]).toContainElement(screen.getByRole("alert"));
+    await send();
+
+    expect(api.persistConversation).toHaveBeenCalledTimes(2);
+    expect(push).toHaveBeenCalledExactlyOnceWith("/chat/conv-1");
+  });
+
+  it("is gone in a new chat, whose question creates its own conversation", async () => {
+    failNext();
+    renderChat();
+    await send();
+    act(() => {
+      window.dispatchEvent(new CustomEvent("newChatRequested"));
+    });
+    expect(questions()).toHaveLength(0);
+    expect(screen.queryByRole("alert")).toBeNull();
+    await send("snow in Bern");
+
+    expect(api.persistConversation).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not follow the user into another conversation", async () => {
+    failNext();
+    const { rerender } = renderChat();
+    await send();
+    rerender(
+      <Chat
+        selectedDatasets={[]}
+        onSelectedDatasetsChange={vi.fn()}
+        conversationId="conv-2"
+        initialMessages={proposalHistory}
+      />,
+    );
+
+    expect(questions("wind in Bern")).toHaveLength(1);
+    expect(questions()).toHaveLength(0);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("keeps the error of a confirmed proposal in the question box", async () => {
+    failNext();
+    renderChat({
+      conversationId: "conv-1",
+      initialMessages: proposalHistory,
+      selectedDatasets: ["ds-1"],
+    });
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Use these datasets" }),
+      );
+    });
+
+    expect(screen.getByText(/^Input error/)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("Chat – a search that finds nothing", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    flags.on = new Set(["questionRecommendation"]);
+    window.matchMedia = vi.fn().mockReturnValue({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+    api.getRecommendNextQueries = vi.fn().mockResolvedValue({ result: [] });
+    api.persistConversation.mockResolvedValue({ id: "conv-1" });
+    api.searchCrossDataset.mockResolvedValue({ result: [] });
+  });
+
+  afterEach(() => {
+    flags.on = new Set();
+    api.searchCrossDataset.mockReset();
+  });
+
+  it("is answered in a new chat, whose conversation then opens", async () => {
+    renderChat();
+    fireEvent.change(screen.getByLabelText("Message"), {
+      target: { value: "rainfall on Mars" },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    });
+
+    expect(screen.getByText("rainfall on Mars")).toBeInTheDocument();
+    expect(screen.getByText(NO_DATASETS_MATCHED)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sources" })).toBeNull();
+    expect(push).toHaveBeenCalledExactlyOnceWith("/chat/conv-1");
+  });
+
+  it("asks for no suggestions in an open chat", async () => {
+    renderChat({ conversationId: "conv-1", initialMessages: [] });
+    fireEvent.change(screen.getByLabelText("Message"), {
+      target: { value: "rainfall on Mars" },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    });
+
+    expect(screen.getByText(NO_DATASETS_MATCHED)).toBeInTheDocument();
+    expect(api.getRecommendNextQueries).not.toHaveBeenCalled();
   });
 });
 
@@ -1472,16 +1798,18 @@ describe("Chat – Home handoff", () => {
     expect(api.persistConversation).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps the question in the box when the handoff submission fails", async () => {
+  it("keeps the question in the conversation, with its error, when the handoff submission fails", async () => {
     api.persistConversation.mockRejectedValueOnce(new Error("unavailable"));
     renderChat({ initialHandoff: handOff() });
 
-    await waitFor(() =>
-      expect(api.persistConversation).toHaveBeenCalledTimes(1),
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "An unexpected error occurred",
     );
-    await waitFor(() =>
-      expect(screen.getByLabelText("Message")).toHaveValue(ORIGINAL),
+    expect(screen.getByText(ORIGINAL, { selector: "li" })).toContainElement(
+      screen.getByRole("alert"),
     );
+    expect(screen.getByLabelText("Message")).toHaveValue("");
+    expect(api.persistConversation).toHaveBeenCalledTimes(1);
   });
 
   it("waits for authentication before submitting", async () => {

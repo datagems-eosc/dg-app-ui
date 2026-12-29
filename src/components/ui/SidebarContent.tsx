@@ -165,7 +165,12 @@ export function SidebarContent({
                 href={item.href}
                 icon={item.icon}
                 label={item.label}
-                onClick={onMobileSidebarClose}
+                onClick={() => {
+                  onMobileSidebarClose();
+                  if (item.id === askAQuestionItem.id) {
+                    window.dispatchEvent(new CustomEvent("newChatRequested"));
+                  }
+                }}
               />
             ))}
           </nav>

@@ -101,14 +101,3 @@ export function mergeMessages(
 
   return merged;
 }
-
-export function detectNewAIMessages(
-  serverMessages: Message[],
-  currentMessages: Message[],
-): Message[] {
-  const currentMessageIds = new Set(currentMessages.map((msg) => msg.id));
-
-  return serverMessages.filter(
-    (msg) => msg.type === "ai" && !currentMessageIds.has(msg.id),
-  );
-}

@@ -100,6 +100,23 @@ test("parseConversationMessage - kind 1 (old AI format) with single dataset", ()
   assert.equal(result.sources, 1);
 });
 
+test("parseConversationMessage - kind 1 reads an empty result as the empty-search reply", () => {
+  const result = parseConversationMessage(
+    createMockConversationMessage({
+      kind: 1,
+      data: { kind: 1, payload: [], version: "1.0" },
+    }),
+    0,
+  );
+
+  assert.equal(
+    result.content,
+    "No datasets matched your question. Try rephrasing it or ask about another topic.",
+  );
+  assert.equal(result.sources, 0);
+  assert.deepEqual(result.datasetProposal, []);
+});
+
 test("parseConversationMessage - kind 1 keeps a stored proposal's headlines", () => {
   const msg = createMockConversationMessage({
     kind: 1,

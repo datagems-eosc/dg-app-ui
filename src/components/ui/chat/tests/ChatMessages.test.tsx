@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Message } from "@/types/chat";
 import ChatMessages from "../ChatMessages";
@@ -47,6 +47,39 @@ describe("ChatMessages", () => {
     render(<ChatMessages {...defaultProps} />);
 
     expect(screen.queryByTestId(/message-/)).not.toBeInTheDocument();
+  });
+
+  it("shows a failed question's error directly under that question", () => {
+    render(
+      <ChatMessages
+        {...defaultProps}
+        messages={[
+          {
+            id: "q-1",
+            type: "user",
+            content: "Rain?",
+            timestamp: "2024-01-01T00:00:00Z",
+          },
+          {
+            id: "a-1",
+            type: "ai",
+            content: "Later reply",
+            timestamp: "2024-01-01T00:00:01Z",
+          },
+        ]}
+        failedQuestion={{
+          id: "q-1",
+          error: { text: "Something went wrong.", reference: "ref-1" },
+        }}
+      />,
+    );
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Something went wrong.");
+    expect(
+      within(alert).getByRole("button", { name: "Show error details" }),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("message-q-1").nextElementSibling).toBe(alert);
   });
 
   it("should render user message", () => {
