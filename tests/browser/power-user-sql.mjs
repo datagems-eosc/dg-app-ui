@@ -411,8 +411,18 @@ try {
       return file.suggestedFilename();
     };
     const csv = await download("Download CSV");
+    const tabTop = () =>
+      tab("Chart").evaluate((element) => element.getBoundingClientRect().top);
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    const topOnTable = await tabTop();
     await tab("Table").press("ArrowRight");
     const chartFocused = await isFocused(tab("Chart"));
+    const topOnChart = await tabTop();
+    check(
+      "opening the chart at the end of the page keeps the views in place",
+      Math.abs(topOnChart - topOnTable) <= 1,
+      `${topOnTable}px, ${topOnChart}px`,
+    );
     const png = await download("Download chart (PNG)");
     check(
       "the download follows the view",

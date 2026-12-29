@@ -240,14 +240,10 @@ export function AnswerDataPanel({
         id={panelId}
         role="tabpanel"
         aria-labelledby={`${panelId}-${active}`}
-        // Only the table needs its corners cut; lists opened in the other
-        // views may reach past the bottom of the panel.
-        className={
-          active === "table" ? "overflow-hidden rounded-b-xl" : "px-3 pt-3 pb-2"
-        }
+        className="grid grid-cols-1"
       >
         {active === "value" && data?.single && (
-          <p className="py-1 text-H2-24-semibold text-slate-850 tabular-nums">
+          <p className="px-3 pt-4 pb-3 text-H2-24-semibold text-slate-850 tabular-nums">
             {writtenCells?.[0][0] ??
               (formatValue(data.single.column, data.single.value) || "—")}{" "}
             <span className="text-body-14-regular text-gray-650">
@@ -255,11 +251,17 @@ export function AnswerDataPanel({
             </span>
           </p>
         )}
-        {active === "table" && data && (
-          <AnswerTable data={data} writtenCells={writtenCells} />
+        {(active === "table" || active === "chart") && data && (
+          <div
+            className={`col-start-1 row-start-1 overflow-hidden rounded-b-xl ${
+              active === "chart" ? "invisible" : ""
+            }`}
+          >
+            <AnswerTable data={data} writtenCells={writtenCells} />
+          </div>
         )}
         {active === "chart" && data && (
-          <div className="flex flex-col gap-2">
+          <div className="col-start-1 row-start-1 flex min-w-0 flex-col gap-2 px-3 pt-3 pb-2">
             <SeriesPicker
               columns={data.columns}
               drawn={drawn}
@@ -275,7 +277,7 @@ export function AnswerDataPanel({
           </div>
         )}
         {sqlVisited && (
-          <div hidden={active !== "sql"}>
+          <div hidden={active !== "sql"} className="min-w-0 px-3 pt-3 pb-2">
             <AnswerPanelActions.Provider
               value={active === "sql" ? actions : null}
             >
