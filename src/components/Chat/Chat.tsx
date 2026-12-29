@@ -575,7 +575,10 @@ export default function Chat({
 
   const appendQuestion = (...turn: Message[]) => {
     if (!initialMessages) {
-      askedBeforeHistoryRef.current = conversationId ?? null;
+      const hasNewProposal = turn.some((message) => message.datasetProposal);
+      askedBeforeHistoryRef.current = hasNewProposal
+        ? null
+        : (conversationId ?? null);
     }
     setMessages((prev) => [...prev.map(resolveProposal), ...turn]);
   };

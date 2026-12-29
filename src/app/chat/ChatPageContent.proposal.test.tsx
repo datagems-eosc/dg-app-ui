@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import type { ComponentProps, ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type ChatMessages from "@/components/ui/chat/ChatMessages";
+import { storeConversationSelection } from "@/lib/chatSelection/conversationSelection";
 
 type StoredMessage = {
   id: string;
@@ -288,8 +289,7 @@ describe("ChatPageContent – a proposal in an open conversation", () => {
     expect(button.hasAttribute("disabled")).toBe(found.length === 0);
   });
 
-  it("is answered by a question sent before the history loads", async () => {
-    conversations = { "conv-1": openProposal };
+  const askBeforeHistoryLoads = async () => {
     let answerHistory = () => {};
     api.queryMessages.mockImplementationOnce(
       (query) =>
@@ -301,10 +301,38 @@ describe("ChatPageContent – a proposal in an open conversation", () => {
     await requestsSettled();
     await ask();
     await requestsSettled();
+    return () => act(async () => answerHistory());
+  };
 
-    await act(async () => answerHistory());
+  it("is answered by a question sent before the history loads", async () => {
+    conversations = { "conv-1": openProposal };
+    const loadHistory = await askBeforeHistoryLoads();
+
+    await loadHistory();
 
     expect(await proposalButton()).toBeDisabled();
+  });
+
+  it("stays open when it was found before the history that includes it loads", async () => {
+    storeConversationSelection("conv-1", api.sessionPrincipalId, []);
+    api.searchCrossDataset.mockResolvedValue({
+      result: DATASETS.map((dataset) => ({
+        dataset: { ...dataset, permissions: ["searchdataset"] },
+      })),
+    });
+    const loadHistory = await askBeforeHistoryLoads();
+    const createdAt = new Date().toISOString();
+    conversations = {
+      "conv-1": [
+        ...openProposal,
+        { ...discoveryQuestion(3), createdAt },
+        { ...proposal(3, "newest"), createdAt },
+      ],
+    };
+
+    await loadHistory();
+
+    expect(await proposalButton()).toBeEnabled();
   });
 
   it("can be confirmed again after a failure, then stays answered while its rows work", async () => {
