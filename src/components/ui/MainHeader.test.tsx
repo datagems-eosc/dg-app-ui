@@ -30,7 +30,7 @@ describe("MainHeader", () => {
     ["desktop", false],
   ])("offers adding a dataset as one named link on %s", (_, isMobile) => {
     renderHeader(isMobile);
-    const link = screen.getByRole("link", { name: "Add Dataset" });
+    const link = screen.getByRole("link", { name: "Onboard Dataset" });
     expect(link).toHaveAttribute("href", "/datasets/add");
     expect(within(link).queryByRole("button")).toBeNull();
   });
@@ -45,7 +45,7 @@ describe("MainHeader", () => {
   it("keeps the account button when adding datasets is off", () => {
     onboardingEnabled = false;
     renderHeader(true);
-    expect(screen.queryByRole("link", { name: "Add Dataset" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Onboard Dataset" })).toBeNull();
     expect(
       screen.getByRole("button", { name: "Account menu" }),
     ).toBeInTheDocument();

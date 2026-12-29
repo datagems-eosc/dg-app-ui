@@ -1,6 +1,17 @@
 # Chat answers
 
-An answer to a question about datasets is a list, `result.entries[]`. Chat reads every entry and shows the parts in the returned order, inside one answer. New answers and reopened conversations are read the same way.
+An answer to a question about datasets is a list. Chat reads every item and shows the parts in the returned order, inside one answer. New answers and reopened conversations are read the same way.
+
+Chat reads two response shapes into the same parts:
+
+| Response | Reader in `src/lib/answerParts/` |
+| --- | --- |
+| `result.outputs[]`, or `result.errors[]` alone: the model of the planned chat endpoint, `POST api/search/chat` | `readOutputs` |
+| `result.entries[]`, which `in-data-explore` returns today and saved conversations hold | `readAnswer` |
+
+`src/lib/messageUtils.ts` chooses the reader. The rules both readers share are in `parts.ts`. Chat still calls `in-data-explore`. The chat endpoint is described in `dg-app-api#152` and is not implemented yet, so the JSON names below are assumptions to compare with the Gateway's model. How a saved answer of that endpoint is stored is not known either.
+
+The first question and answer of a new chat stay on screen while the address changes to the new conversation. `src/lib/firstTurns.ts` hands them over in memory, and the stored conversation replaces them once it is read. After a reload only the stored conversation is shown.
 
 ## Parts
 
@@ -15,15 +26,40 @@ The number in `result.kind` decides how an entry is shown. `kindName` is not use
 
 Every part and note has its own border. A table with columns and no rows is shown as an empty table. "No rows returned." and the note for other kinds each appear once, at the place of the first such entry.
 
+## Typed outputs
+
+In `result.outputs[]`, `kind` decides how an output is shown. It is read as a name, in any letter case. When the Gateway sends a number, as it does for entries, the name comes from `kindName`. The same goes for `status` and `statusName`. A status that can't be read counts as not complete; an answer without a status counts as complete.
+
+| Output | Shown as |
+| --- | --- |
+| `Markdown`, with `markdown` | The same as a Markdown entry |
+| `Table`, with `columns`, `rows`, `sql` and `datasetId` in `table` | The same as a table entry. `columns` and `rows` have the form of `TableData`; without `sql` there is no SQL view |
+| `Text` and `Message`, with `text` | Plain text in a bordered box |
+| Any other kind, including `Map`, `SuggestedDatasets` and `Unknown` | "This part of the answer can't be shown yet." |
+
+A table without a list of `columns` counts as failed. When it has `sql`, the SQL view is still shown. `role`, `operator`, the `reason` of a message, and the type, label, unit and decimals of a column are not used yet.
+
 ## Failed parts
 
 An entry's status is checked before its kind. An entry without a status takes the status of the whole answer. A successful entry with nothing to show, such as blank Markdown, counts as failed.
+
+An output has no status of its own. An answer made of outputs has a failed part when `errors` is not empty, when `status` is something other than `Complete`, or when an output has nothing to show. A `Failed` answer with a `Message` is the exception: the message says why there is no answer, so the note is added only when there are also errors.
 
 - When something can be shown, the parts that worked are shown with one note under them: "Part of this answer couldn't be loaded."
 - When nothing can be shown, the answer reads "This question can't be answered from the selected data."
 - When a part breaks while it is drawn, the same note takes its place and the rest of the answer stays.
 
-The service's own failure text is neither shown nor logged. A new answer that is only partly shown logs a warning with the kind numbers.
+The failure text of an entry is neither shown nor logged. A new answer that is only partly shown logs a warning with the kind numbers, or with the output kinds Chat knows and "other" for the rest.
+
+### Errors next to outputs
+
+Each item of `result.errors` is read in the common error format, by the rules of [Error messages](error-messages.md) for a failed request:
+
+- A message marked `visibility: "user"` replaces the cannot-answer text. In a partial answer it is shown under "Part of this answer couldn't be loaded."
+- Any other error keeps Chat's own text, and its message is not shown.
+- The info button opens the error details when there is a `correlationId`, or more than one message for users.
+
+One error is shown: the first with a message for users, otherwise the first with a `correlationId`. The log of a new answer keeps the details of that error when it has a `correlationId`, without its message.
 
 ## Generated text
 
@@ -51,10 +87,12 @@ The Chart view needs a column of ISO dates (`2020-07-01`, `2020-07` or a date wi
 
 ## Sources
 
-The Sources button lists the datasets of the parts that are shown, each once. A part with a `sources` list gives those datasets. A part without one gives the datasets the question was asked with, which only a new answer knows, so a table answer without the list has no Sources button when it is reopened or answers the first question of a chat (that answer is read from history).
+The Sources button lists the datasets of the parts that are shown, each once. A part with a `sources` list gives those datasets. A part without one gives the datasets the question was asked with, which only a new answer knows, so a table answer without the list has no Sources button when it is reopened or once the first answer of a chat has been replaced by the stored one.
+
+For outputs, the sources are the datasets named in the `sources` of the shown outputs and by `datasetId` in the shown tables. When none is named, they are the datasets the question was asked with, again only for a new answer. A `Message` gives none.
 
 ## Adding a kind
 
 1. Add the part to `AnswerPart` in `src/types/chat.d.ts`.
-2. Add a function that reads the entry to `READERS` in `src/lib/answerParts/readAnswer.ts`. It returns the part, or `null` when there is nothing to show.
+2. Add a function that reads the entry to `READERS` in `src/lib/answerParts/readAnswer.ts`, or the output to `READERS` in `readOutputs.ts`. It returns the part, or `null` when there is nothing to show.
 3. Draw the part in `src/components/ui/chat/answer/AnswerParts.tsx`.

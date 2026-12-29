@@ -55,7 +55,7 @@ cy.origin("https://<keycloak-host>", { args: creds }, (creds) => {
   cy.get('button[type="submit"]').click();
 });
 cy.url().should("include", "/browse");
-cy.contains("Add Dataset").should("be.visible");
+cy.contains("Onboard Dataset").should("be.visible");
 ```
 
 ## Troubleshooting

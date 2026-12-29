@@ -6,6 +6,7 @@ type ButtonProps = {
   className?: string;
   variant?: "primary" | "outline" | "secondary" | "ghost" | "tertiary";
   size?: "icon" | "sm" | "smPlus" | "md" | "lg";
+  disabledTone?: "light" | "dark";
   children: React.ReactNode;
 } & (
   | (React.ComponentPropsWithRef<"button"> & { href?: never; busy?: boolean })
@@ -21,6 +22,7 @@ export function Button({
   variant = "primary",
   size = "md",
   children,
+  disabledTone = "light",
   ...props
 }: ButtonProps) {
   const baseStyles =
@@ -38,6 +40,9 @@ export function Button({
     tertiary:
       "bg-slate-100 border border-transparent !text-gray-650 hover:bg-slate-200 hover:!text-gray-650 active:bg-slate-200 focus-visible:ring-gray-500 disabled:opacity-50 aria-disabled:opacity-50 [&>svg]:stroke-gray-650 hover:[&>svg]:stroke-gray-650 active:[&>svg]:stroke-gray-650 rounded-sm",
   };
+
+  const darkDisabledStyles =
+    "disabled:bg-sky-950/80 aria-disabled:bg-sky-950/80 disabled:border-transparent aria-disabled:border-transparent disabled:!text-white/60 aria-disabled:!text-white/60 disabled:[&>svg]:stroke-white/60 aria-disabled:[&>svg]:stroke-white/60";
 
   const sizes = {
     icon: "h-8 w-8 p-1",
@@ -58,6 +63,7 @@ export function Button({
   const styles = cn(
     baseStyles,
     variants[variant],
+    disabledTone === "dark" && darkDisabledStyles,
     sizes[size],
     typography[size],
     className,

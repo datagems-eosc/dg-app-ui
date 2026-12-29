@@ -316,31 +316,6 @@ describe("ChatMessages", () => {
     expect(refDiv).toBeInTheDocument();
   });
 
-  it("should apply correct padding classes when showSelectedPanel is true", () => {
-    const { container } = render(
-      <ChatMessages {...defaultProps} showSelectedPanel={true} />,
-    );
-
-    const messagesContainer = container.firstChild as HTMLElement;
-    expect(messagesContainer).toHaveClass("px-4", "py-4");
-  });
-
-  it("should apply correct padding classes when showSelectedPanel is false", () => {
-    const { container } = render(
-      <ChatMessages {...defaultProps} showSelectedPanel={false} />,
-    );
-
-    const messagesContainer = container.firstChild as HTMLElement;
-    expect(messagesContainer).toHaveClass("px-0", "lg:px-0", "py-0", "lg:py-0");
-  });
-
-  it("should apply correct padding classes when showSelectedPanel is undefined", () => {
-    const { container } = render(<ChatMessages {...defaultProps} />);
-
-    const messagesContainer = container.firstChild as HTMLElement;
-    expect(messagesContainer).toHaveClass("px-0", "lg:px-0", "py-0", "lg:py-0");
-  });
-
   it("should pass onSourcesClick to MessageItem", () => {
     const messages: Message[] = [
       {

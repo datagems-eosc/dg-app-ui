@@ -2,7 +2,7 @@
 
 import { Radio } from "@ui/Radio";
 import { ArrowDownUp } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type FocusEvent, useEffect, useRef, useState } from "react";
 
 interface SortingOption {
   value: string;
@@ -26,6 +26,7 @@ export default function SortingDropdown({
 }: SortingDropdownProps) {
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -41,14 +42,40 @@ export default function SortingDropdown({
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      setIsOpen(false);
+      triggerRef.current?.focus();
+    };
+    document.addEventListener("keydown", closeOnEscape, true);
+    return () => document.removeEventListener("keydown", closeOnEscape, true);
+  }, [isOpen]);
+
+  const closeWhenFocusLeaves = ({
+    currentTarget,
+    relatedTarget,
+  }: FocusEvent<HTMLDivElement>) => {
+    if (relatedTarget && !currentTarget.contains(relatedTarget)) {
+      setIsOpen(false);
+    }
+  };
+
   const selectedOption = options.find((option) => option.value === value);
 
   return (
-    <div className={`relative ${className}`} ref={dropdownRef}>
+    <div
+      className={`relative ${className}`}
+      ref={dropdownRef}
+      onBlur={closeWhenFocusLeaves}
+    >
       <div className="flex items-center gap-1 py-2 rounded-md text-body-14-regular text-gray-650">
         <ArrowDownUp className="w-4 h-4 text-icon" />
         <span>{triggerLabel}:</span>
         <button
+          ref={triggerRef}
           onClick={() => setIsOpen(!isOpen)}
           className="text-gray-750 !underline text-body-14-medium cursor-pointer hover:text-gray-900 transition-colors focus-visible:outline-none"
         >

@@ -9,7 +9,8 @@ import { MultiSelect } from "@ui/MultiSelect";
 import { Radio } from "@ui/Radio";
 import { X } from "lucide-react";
 import type React from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useModalFocus } from "@/hooks/useModalFocus";
 import {
   ACCESS_OPTIONS,
   type FilterState,
@@ -47,23 +48,8 @@ export default function FilterModal({
   const [yearErrors, setYearErrors] = useState({ start: "", end: "" });
   const [sizeErrors, setSizeErrors] = useState({ start: "", end: "" });
 
-  useEffect(() => {
-    const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        handleCancel();
-      }
-    };
-
-    if (isVisible) {
-      document.addEventListener("keydown", handleEscape);
-      document.body.style.overflow = "hidden";
-    }
-
-    return () => {
-      document.removeEventListener("keydown", handleEscape);
-      document.body.style.overflow = "unset";
-    };
-  }, [isVisible, handleCancel]);
+  const containerRef = useRef<HTMLDivElement>(null);
+  useModalFocus({ active: isVisible, containerRef, onEscape: handleCancel });
 
   // Sync local filters with currentFilters when they change
   useEffect(() => {
@@ -237,7 +223,12 @@ export default function FilterModal({
 
       <div className="relative z-10 flex items-center justify-center transform-none w-full top-0 left-0 md:w-min md:-translate-x-1/2 md:-translate-y-1/2 md:top-1/2 md:left-1/2">
         <div
-          className="bg-white rounded-lg shadow-xl overflow-hidden flex flex-col w-full max-h-[95vh] md:w-[500px] md:h-[473px]"
+          ref={containerRef}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Filters"
+          tabIndex={-1}
+          className="bg-white rounded-lg shadow-xl overflow-hidden flex flex-col w-full max-h-[95vh] md:w-[500px] md:h-[473px] focus:outline-none"
           onClick={(e) => e.stopPropagation()}
         >
           <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">

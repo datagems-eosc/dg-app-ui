@@ -118,6 +118,15 @@ export const Disabled: Story = {
   },
 };
 
+export const DisabledDark: Story = {
+  args: {
+    variant: "primary",
+    children: "Disabled Button",
+    disabled: true,
+    disabledTone: "dark",
+  },
+};
+
 export const Busy: Story = {
   args: { busy: true, children: "Run query" },
 };
