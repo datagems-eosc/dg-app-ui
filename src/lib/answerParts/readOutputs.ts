@@ -29,6 +29,9 @@ interface Output {
 const enumName = (value: unknown, name: unknown): string | undefined =>
   [value, name].find((text) => typeof text === "string")?.toLowerCase();
 
+const answerStatus = ({ status, statusName }: OutputsAnswer): string =>
+  enumName(status, statusName) ?? (status == null ? "complete" : "unreadable");
+
 const outputKind = (output: Output | null): string | undefined =>
   enumName(output?.kind, output?.kindName);
 
@@ -95,7 +98,7 @@ export function readOutputs(
       read[index] !== null && read[index].type !== "unsupported",
   );
 
-  const status = enumName(answer.status, answer.statusName) ?? "complete";
+  const status = answerStatus(answer);
   const hasErrors = hasItems(answer.errors);
   const isExplained = status === "failed" && shownOutputs.some(isMessage);
 

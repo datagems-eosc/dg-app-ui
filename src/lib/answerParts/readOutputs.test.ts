@@ -123,10 +123,25 @@ describe("readOutputs: numbered kinds and statuses", () => {
     ).toBe(true);
   });
 
-  it("does not guess what a number without a name means", () => {
-    expect(read([markdownOutput({ kind: 2 })], { status: 1 })).toMatchObject({
+  it("does not guess what a kind without a name means", () => {
+    expect(read([markdownOutput({ kind: 2 })])).toMatchObject({
       parts: [{ type: "unsupported" }],
       hasMissingPart: false,
+    });
+  });
+
+  it.each([
+    ["a number without a name", { status: 1 }],
+    ["zero without a name", { status: 0 }],
+    ["a number with a null name", { status: 1, statusName: null }],
+    ["an unknown name", { status: "qwzx" }],
+    ["blank text", { status: "" }],
+    ["something other than text", { status: {} }],
+  ])("does not count a status as complete when it is %s", (_, extra) => {
+    expect(read([markdownOutput()], extra)).toMatchObject({
+      parts: [markdownPart],
+      hasMissingPart: true,
+      hasFailed: true,
     });
   });
 });

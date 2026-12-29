@@ -26,7 +26,7 @@ Every part and note has its own border. A table with columns and no rows is show
 
 ## Typed outputs
 
-In `result.outputs[]`, `kind` decides how an output is shown. It is read as a name, in any letter case. When the Gateway sends a number, as it does for entries, the name comes from `kindName`. The same goes for `status` and `statusName`.
+In `result.outputs[]`, `kind` decides how an output is shown. It is read as a name, in any letter case. When the Gateway sends a number, as it does for entries, the name comes from `kindName`. The same goes for `status` and `statusName`. A status that can't be read counts as not complete; an answer without a status counts as complete.
 
 | Output | Shown as |
 | --- | --- |
