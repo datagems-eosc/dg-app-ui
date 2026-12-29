@@ -377,19 +377,18 @@ describe("a new answer and its saved copy", () => {
   });
 });
 
-const markdownOutput = { id: "answer", type: "markdown", data: MARKDOWN };
+const markdownOutput = { id: "answer", kind: "Markdown", markdown: MARKDOWN };
 const tableOutput = {
   id: "table_1",
-  type: "table",
-  data: { datasetId: "A", sql: "SELECT rain FROM weather", ...TABLE },
+  kind: "Table",
+  table: { datasetId: "A", sql: "SELECT rain FROM weather", ...TABLE },
 };
-const execution = (outputs: unknown, extra: Record<string, unknown> = {}) => ({
-  conversationId: "c-1",
-  execution: { status: "complete", outputs, errors: [], ...extra },
+const typed = (outputs: unknown, extra: Record<string, unknown> = {}) => ({
+  status: "Complete",
+  outputs,
+  errors: [],
+  ...extra,
 });
-
-const arrivesTyped = (response: unknown) =>
-  parseSearchInDataExploreResponse(response, ["asked"]);
 
 describe("an answer made of typed outputs", () => {
   beforeEach(() => {
@@ -397,14 +396,13 @@ describe("an answer made of typed outputs", () => {
   });
 
   it.each([
-    ["when it arrives", arrivesTyped],
-    ["when it arrives under result", arrives],
+    ["when it arrives", arrives],
     ["when it is reopened", reopens],
   ])("gives its parts, note and sources, %s", (_, open) => {
     expect(
       open(
-        execution([markdownOutput, tableOutput], {
-          status: "partial",
+        typed([markdownOutput, tableOutput], {
+          status: "Partial",
           errors: [{ message: "qwzx" }],
         }),
       ),
@@ -421,24 +419,25 @@ describe("an answer made of typed outputs", () => {
   });
 
   it("shows the same table part as a table entry", () => {
-    expect(arrivesTyped(execution([tableOutput]))?.parts).toEqual(
+    expect(arrives(typed([tableOutput]))?.parts).toEqual(
       arrives({ status: 0, entries: [tableEntry] })?.parts,
     );
   });
 
   it("uses the asked datasets only for a new answer that names none", () => {
-    const response = execution([markdownOutput]);
+    const response = typed([markdownOutput]);
 
-    expect(arrivesTyped(response)?.relatedDatasetIds).toEqual(["asked"]);
+    expect(arrives(response)?.relatedDatasetIds).toEqual(["asked"]);
     expect(reopens(response).relatedDatasetIds).toEqual([]);
   });
 
   it.each([
-    ["when it arrives", arrivesTyped],
+    ["when it arrives", arrives],
     ["when it is reopened", reopens],
   ])("shows the cannot-answer message for errors only, %s", (_, open) => {
     const message = open({
-      execution: { status: "failed", errors: [{ message: "qwzx" }] },
+      status: "Failed",
+      errors: [{ message: "qwzx" }],
     });
 
     expect(message?.content).toBe(ANSWER_FAILED);
@@ -447,7 +446,7 @@ describe("an answer made of typed outputs", () => {
   });
 
   describe.each([
-    ["when it arrives", arrivesTyped],
+    ["when it arrives", arrives],
     ["when it is reopened", reopens],
   ])("with errors in the common format, %s", (_, open) => {
     const userError = {
@@ -458,7 +457,7 @@ describe("an answer made of typed outputs", () => {
     };
 
     it("keeps the service's message for users of a failed answer", () => {
-      expect(open(execution([], { errors: [serviceCause()] }))).toMatchObject({
+      expect(open(typed([], { errors: [serviceCause()] }))).toMatchObject({
         content: ANSWER_FAILED,
         error: userError,
       });
@@ -466,8 +465,8 @@ describe("an answer made of typed outputs", () => {
 
     it("keeps the service's message for users next to what worked", () => {
       const message = open(
-        execution([markdownOutput], {
-          status: "partial",
+        typed([markdownOutput], {
+          status: "Partial",
           errors: [serviceCause()],
         }),
       );
@@ -484,81 +483,65 @@ describe("an answer made of typed outputs", () => {
         "Part of this answer couldn't be loaded.",
       ],
     ])("offers the reference of a system error for %s", (_, outputs, text) => {
-      const message = open(execution(outputs, { errors: [systemErrorBody()] }));
+      const message = open(typed(outputs, { errors: [systemErrorBody()] }));
 
       expect(message?.error).toEqual({ text, reference: CORRELATION_ID });
       expect(JSON.stringify(message)).not.toContain(systemErrorBody().message);
     });
 
     it("has no error when there is none", () => {
-      expect(open(execution([markdownOutput]))).not.toHaveProperty("error");
+      expect(open(typed([markdownOutput]))).not.toHaveProperty("error");
     });
   });
 
   it.each([
-    ["null", null],
-    ["without outputs and errors", { status: "complete" }],
-    ["empty", { status: "complete", outputs: [], errors: [] }],
-  ])("reads the entries next to an execution that is %s", (_, value) => {
-    const result = { status: 0, entries: [tableEntry] };
-    const tableParts = [{ type: "table" }];
+    ["null outputs and errors", { outputs: null, errors: null }],
+    ["no outputs and errors", {}],
+  ])("reads the entries of an answer with %s", (_, extra) => {
+    const answer = { status: 0, entries: [tableEntry], ...extra };
 
-    expect(arrives({ ...result, execution: value })?.parts).toMatchObject(
-      tableParts,
-    );
-    expect(arrivesTyped({ execution: value, result })?.parts).toMatchObject(
-      tableParts,
-    );
-    expect(reopens({ ...result, execution: value }).parts).toMatchObject(
-      tableParts,
-    );
-  });
-
-  it("prefers outputs to the entries next to them", () => {
-    const { execution: value } = execution([markdownOutput]);
-    const result = { status: 0, entries: [tableEntry] };
-    const markdownParts = [{ type: "markdown", markdown: MARKDOWN }];
-
-    expect(arrivesTyped({ execution: value, result })?.parts).toEqual(
-      markdownParts,
-    );
-    expect(reopens({ ...result, execution: value }).parts).toEqual(
-      markdownParts,
-    );
-  });
-
-  it("reads the filled execution when the response and its result hold one", () => {
-    const filled = execution([markdownOutput]);
-    const empty = execution([]);
-    const markdownParts = [{ type: "markdown", markdown: MARKDOWN }];
-
-    expect(arrivesTyped({ ...filled, result: empty })?.parts).toEqual(
-      markdownParts,
-    );
-    expect(arrivesTyped({ ...empty, result: filled })?.parts).toEqual(
-      markdownParts,
-    );
+    expect(arrives(answer)?.parts).toMatchObject([{ type: "table" }]);
+    expect(reopens(answer).parts).toMatchObject([{ type: "table" }]);
   });
 
   it.each([
-    ["when it arrives", arrivesTyped],
+    ["when it arrives", arrives],
     ["when it is reopened", reopens],
-  ])("shows the cannot-answer message for a status alone, %s", (_, open) => {
-    expect(open({ execution: { status: "failed" } })?.content).toBe(
-      ANSWER_FAILED,
+  ])("shows why nothing could be answered, %s", (_, open) => {
+    const text = "The selected datasets hold no rainfall data.";
+    const message = open(
+      typed([{ kind: "Message", text, reason: "CannotAnswer" }], {
+        status: "Failed",
+      }),
     );
+
+    expect(message).toMatchObject({
+      parts: [{ type: "text", text }],
+      hasMissingPart: false,
+      sources: 0,
+    });
   });
 
-  it("logs the known types of a partly shown new answer and nothing else", () => {
-    arrivesTyped(
-      execution(
+  it.each([
+    ["when it arrives", arrives],
+    ["when it is reopened", reopens],
+  ])("shows the cannot-answer message for a status alone, %s", (_, open) => {
+    expect(open({ status: "Failed" })?.content).toBe(ANSWER_FAILED);
+  });
+
+  it("logs the known kinds of a partly shown new answer and nothing else", () => {
+    arrives(
+      typed(
         [
           markdownOutput,
           tableOutput,
-          { type: "map", data: {} },
-          { type: "suggestedDatasets", data: {} },
-          { type: "qwzx", data: "qwzx" },
-          { data: "qwzx" },
+          { kind: "Text", text: "qwzx" },
+          { kind: "Message", text: "qwzx" },
+          { kind: "Map" },
+          { kind: "SuggestedDatasets" },
+          { kind: "Unknown", content: "qwzx" },
+          { kind: "qwzx" },
+          { text: "qwzx" },
           null,
         ],
         { errors: [{ message: "qwzx" }] },
@@ -569,11 +552,14 @@ describe("an answer made of typed outputs", () => {
       [
         "In-data answer shown in part",
         {
-          types: [
+          kinds: [
             "markdown",
             "table",
+            "text",
+            "message",
             "map",
-            "suggestedDatasets",
+            "suggesteddatasets",
+            "unknown",
             "other",
             "other",
             "other",
@@ -584,17 +570,10 @@ describe("an answer made of typed outputs", () => {
   });
 
   it.each([
-    ["errors only", execution([], { errors: [{ message: "qwzx" }] })],
-    ["a failed status", execution([], { status: "failed" })],
-    [
-      "a failed status next to empty entries",
-      {
-        ...execution([], { status: "failed" }),
-        result: { status: 0, entries: [] },
-      },
-    ],
+    ["errors only", typed([], { errors: [{ message: "qwzx" }] })],
+    ["a failed status", typed([], { status: "Failed" })],
   ])("logs that an answer with %s failed", (_, response) => {
-    arrivesTyped(response);
+    arrives(response);
 
     expect(vi.mocked(logWarn).mock.calls).toEqual([["In-data answer failed"]]);
   });
@@ -605,12 +584,12 @@ describe("an answer made of typed outputs", () => {
       "partial",
       [markdownOutput],
       "In-data answer shown in part",
-      { types: ["markdown"] },
+      { kinds: ["markdown"] },
     ],
   ])(
     "logs the reference of a %s answer without its text",
     (_, outputs, text, details) => {
-      arrivesTyped(execution(outputs, { errors: [serviceCause()] }));
+      arrives(typed(outputs, { errors: [serviceCause()] }));
 
       expect(vi.mocked(logWarn).mock.calls).toEqual([
         [
@@ -630,7 +609,7 @@ describe("an answer made of typed outputs", () => {
   );
 
   it("logs that a complete answer without outputs had no result", () => {
-    arrivesTyped(execution([]));
+    arrives(typed([]));
 
     expect(vi.mocked(logWarn).mock.calls).toEqual([
       ["In-data answer had no result"],
@@ -638,15 +617,15 @@ describe("an answer made of typed outputs", () => {
   });
 
   it("logs nothing for a complete or a reopened answer", () => {
-    arrivesTyped(execution([markdownOutput, tableOutput]));
-    reopens(execution([markdownOutput], { status: "partial" }));
+    arrives(typed([markdownOutput, tableOutput]));
+    reopens(typed([markdownOutput], { status: "Partial" }));
 
     expect(logWarn).not.toHaveBeenCalled();
   });
 
   it("becomes one message with its saved copy", () => {
-    const response = execution([markdownOutput]);
-    const added = arrivesTyped(response);
+    const response = typed([markdownOutput]);
+    const added = arrives(response);
     const saved = parseConversationMessage(
       { ...stored(response), createdAt: new Date().toISOString() },
       1,

@@ -37,6 +37,7 @@ export interface TableData {
 export type AnswerPart =
   | { type: "table"; table: TableData; sqlQuery?: string }
   | { type: "markdown"; markdown: string }
+  | { type: "text"; text: string }
   | { type: "noRows" }
   | { type: "unsupported" };
 

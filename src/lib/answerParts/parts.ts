@@ -7,7 +7,7 @@ export interface ReadAnswer {
   sourceIds: string[];
   hasFailed: boolean;
   error: GatewayError | null;
-  logDetails: { kinds: number[] } | { types: string[] };
+  logDetails: { kinds: Array<number | string> };
 }
 
 export const hasItems = (value: unknown): value is unknown[] =>
@@ -40,6 +40,18 @@ export const toMarkdownPart = (markdown: unknown): AnswerPart | null =>
   typeof markdown === "string" && markdown.trim()
     ? { type: "markdown", markdown }
     : null;
+
+export const toTextPart = (text: unknown): AnswerPart | null =>
+  typeof text === "string" && text.trim() ? { type: "text", text } : null;
+
+export const namedDatasetIds = (sources: unknown): string[] =>
+  Array.isArray(sources)
+    ? sources
+        .map((source) => source?.datasetId)
+        .filter(
+          (id): id is string => typeof id === "string" && id.trim() !== "",
+        )
+    : [];
 
 const SHOWN_ONCE = new Set<AnswerPart["type"]>(["noRows", "unsupported"]);
 

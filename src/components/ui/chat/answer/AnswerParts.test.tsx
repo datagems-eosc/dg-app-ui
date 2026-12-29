@@ -47,6 +47,16 @@ describe("AnswerParts", () => {
     expect(isBefore(heading, panel)).toBe(true);
   });
 
+  it("shows plain text as written", () => {
+    const text = "54 *cities*\n<b>none</b> in Crete";
+    render(<AnswerParts parts={[{ type: "text", text }]} />);
+
+    expect(
+      screen.getByText(text, { normalizer: (value) => value }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(MISSING_PART)).toBeNull();
+  });
+
   it("shows a table above the Markdown that follows it", () => {
     render(
       <AnswerParts

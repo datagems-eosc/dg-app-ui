@@ -54,6 +54,14 @@ const meta: Meta<typeof AnswerParts> = {
 export default meta;
 type Story = StoryObj<typeof AnswerParts>;
 
+export const PlainText: Story = {
+  args: {
+    parts: [
+      { type: "text", text: "The selected datasets hold no rainfall data." },
+    ],
+  },
+};
+
 export const MarkdownAndTable: Story = {
   args: { parts: [timeSeriesText, tableEntry] },
 };

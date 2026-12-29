@@ -1,7 +1,7 @@
 import type { ConversationMessage } from "@/app/chat/page";
-import { hasItems, type ReadAnswer } from "@/lib/answerParts/parts";
+import type { ReadAnswer } from "@/lib/answerParts/parts";
 import { readAnswer } from "@/lib/answerParts/readAnswer";
-import { type Execution, readExecution } from "@/lib/answerParts/readExecution";
+import { type OutputsAnswer, readOutputs } from "@/lib/answerParts/readOutputs";
 import { ApiErrorMessage } from "@/lib/apiErrors";
 import { type GatewayError, ownCopy } from "@/lib/gatewayError";
 import { logWarn } from "@/lib/logger";
@@ -30,23 +30,20 @@ const failedAnswerMessage = (
 
 type Coordinates = Pick<Message, "latitude" | "longitude">;
 
-interface AnswerPayload {
-  status?: unknown;
+interface AnswerPayload extends OutputsAnswer {
   data?: { InputParams?: unknown };
   entries?: unknown;
-  execution?: Execution | null;
 }
 
-const hasContent = (execution: Execution | null | undefined): boolean =>
-  hasItems(execution?.outputs) || hasItems(execution?.errors);
+const hasOutputsShape = ({ outputs, errors }: AnswerPayload): boolean =>
+  outputs != null || errors != null;
 
 function readPayload(
   payload: AnswerPayload,
   askedDatasetIds: string[],
 ): ReadAnswer {
-  const { execution, entries } = payload;
-  return execution && (hasContent(execution) || !hasItems(entries))
-    ? readExecution(execution, askedDatasetIds)
+  return hasOutputsShape(payload)
+    ? readOutputs(payload, askedDatasetIds)
     : readAnswer(payload, askedDatasetIds);
 }
 
@@ -251,16 +248,10 @@ export function parseSearchInDataExploreResponse(
     return null;
   }
 
-  const response = apiResponse as AnswerPayload & { result?: AnswerPayload };
-  const { result, execution } = response;
-  if (!result && !execution) {
+  const payload = (apiResponse as { result?: AnswerPayload }).result;
+  if (!payload) {
     return null;
   }
-  const executions = [execution, result?.execution];
-  const payload: AnswerPayload = {
-    ...(result || response),
-    execution: executions.find(hasContent) ?? executions.find(Boolean),
-  };
 
   const answer = readPayload(payload, datasetIds);
   logNewAnswer(answer);

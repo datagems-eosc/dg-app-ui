@@ -29,6 +29,12 @@ function AnswerPartView({ part }: { part: AnswerPart }) {
           className="break-words rounded-xl border border-slate-200 bg-white p-4 text-body-16-regular text-gray-750 has-[>[data-markdown-table]:only-child]:contents"
         />
       );
+    case "text":
+      return (
+        <p className="whitespace-pre-wrap break-words rounded-xl border border-slate-200 bg-white p-4 text-body-16-regular text-gray-750">
+          {part.text}
+        </p>
+      );
     case "noRows":
       return <Notice tone="neutral" title="No rows returned." />;
     case "unsupported":

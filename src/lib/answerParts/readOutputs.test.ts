@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readExecution } from "./readExecution";
+import { readOutputs } from "./readOutputs";
 
 const TEXT = "### Average temperature in Athens, summer 2024\n\nJuly was hot.";
 const SQL = "SELECT month, AVG(temp_mean) AS mean_c FROM measurements";
@@ -18,40 +18,63 @@ const monthTable = {
     },
   ],
 };
+const CANNOT_ANSWER = "The selected datasets hold no rainfall data.";
 
-const markdownOutput = (data: unknown = TEXT) => ({
+const markdownOutput = (extra: Record<string, unknown> = {}) => ({
   id: "answer",
-  type: "markdown",
-  data,
+  kind: "Markdown",
+  role: "Answer",
+  sources: [],
+  markdown: TEXT,
+  ...extra,
 });
-const tableOutput = (extra: Record<string, unknown> = {}) => ({
+const tableOutput = (
+  table: Record<string, unknown> = {},
+  extra: Record<string, unknown> = {},
+) => ({
   id: "table_1",
-  type: "table",
-  data: { datasetId: "A", sql: SQL, ...monthTable, ...extra },
+  kind: "Table",
+  role: "Answer",
+  sources: [],
+  table: { datasetId: "A", sql: SQL, ...monthTable, ...table },
+  ...extra,
 });
+const textOutput = { id: "text_1", kind: "Text", text: "54 *cities*" };
+const messageOutput = {
+  id: "message_1",
+  kind: "Message",
+  text: CANNOT_ANSWER,
+  reason: "CannotAnswer",
+};
 const suggestedOutput = {
   id: "suggested",
-  type: "suggestedDatasets",
-  data: { datasets: [{ id: "S", name: "Suggested", headline: "..." }] },
+  kind: "SuggestedDatasets",
+  reason: "DatasetSearch",
+  datasets: [{ id: "S", name: "Suggested" }],
 };
-const mapOutput = { id: "map_1", type: "map", data: {} };
+const mapOutput = { id: "map_1", kind: "Map", points: [] };
+const unknownOutput = { id: "x", kind: "Unknown", content: SQL };
 
 const read = (
   outputs: unknown,
   extra: Record<string, unknown> = {},
   asked: string[] = [],
-) =>
-  readExecution({ status: "complete", outputs, errors: [], ...extra }, asked);
+) => readOutputs({ status: "Complete", outputs, errors: [], ...extra }, asked);
 
 const markdownPart = { type: "markdown", markdown: TEXT };
 const tablePart = { type: "table", table: monthTable, sqlQuery: SQL };
 
-describe("readExecution: outputs in order", () => {
-  it("reads the example answer of the proposal", () => {
+describe("readOutputs: outputs in order", () => {
+  it("reads each supported kind", () => {
     expect(
-      read([markdownOutput(), tableOutput(), suggestedOutput]),
+      read([markdownOutput(), tableOutput(), textOutput, messageOutput]),
     ).toMatchObject({
-      parts: [markdownPart, tablePart, { type: "unsupported" }],
+      parts: [
+        markdownPart,
+        tablePart,
+        { type: "text", text: "54 *cities*" },
+        { type: "text", text: CANNOT_ANSWER },
+      ],
       hasMissingPart: false,
     });
   });
@@ -69,14 +92,46 @@ describe("readExecution: outputs in order", () => {
         mapOutput,
         markdownOutput(),
         suggestedOutput,
-        { id: "x", type: "sql", data: SQL },
-        { id: "y", data: TEXT },
-      ]).parts,
-    ).toEqual([{ type: "unsupported" }, markdownPart]);
+        unknownOutput,
+        { id: "y", kind: "qwzx" },
+        { id: "z", text: TEXT },
+      ]),
+    ).toMatchObject({
+      parts: [{ type: "unsupported" }, markdownPart],
+      hasMissingPart: false,
+    });
   });
 });
 
-describe("readExecution: table outputs", () => {
+describe("readOutputs: numbered kinds and statuses", () => {
+  it("reads the names next to the numbers", () => {
+    expect(
+      read(
+        [
+          markdownOutput({ kind: 1, kindName: "Markdown" }),
+          tableOutput({}, { kind: 2, kindName: "Table" }),
+        ],
+        { status: 0, statusName: "Complete" },
+      ),
+    ).toMatchObject({
+      parts: [markdownPart, tablePart],
+      hasMissingPart: false,
+    });
+    expect(
+      read([markdownOutput()], { status: 1, statusName: "Partial" })
+        .hasMissingPart,
+    ).toBe(true);
+  });
+
+  it("does not guess what a number without a name means", () => {
+    expect(read([markdownOutput({ kind: 2 })], { status: 1 })).toMatchObject({
+      parts: [{ type: "unsupported" }],
+      hasMissingPart: false,
+    });
+  });
+});
+
+describe("readOutputs: table outputs", () => {
   const noTable = { columns: undefined, rows: undefined };
   const emptyTable = { columns: [], rows: [] };
 
@@ -113,44 +168,43 @@ describe("readExecution: table outputs", () => {
 
   it.each([
     ["an empty table", emptyTable, false],
-    ["no table", noTable, true],
-    [
-      "a file reference",
-      { ...noTable, url: "https://example.org/table.csv" },
-      true,
-    ],
+    ["no columns and rows", noTable, true],
   ])("keeps the SQL of an output with %s", (_, table, hasMissingPart) => {
     expect(read([tableOutput(table)])).toMatchObject({
       parts: [{ type: "table", table: emptyTable, sqlQuery: SQL }],
       hasMissingPart,
     });
   });
-
-  it("counts a table sent as a file reference as missing", () => {
-    expect(
-      read([
-        markdownOutput(),
-        tableOutput({
-          ...noTable,
-          sql: undefined,
-          url: "https://example.org/table.csv",
-        }),
-      ]),
-    ).toMatchObject({ parts: [markdownPart], hasMissingPart: true });
-  });
 });
 
-describe("readExecution: failed and incomplete answers", () => {
+describe("readOutputs: failed and partial answers", () => {
   const error = { message: 'column "x" does not exist' };
 
   it.each([
     ["errors", { errors: [error] }],
-    ["status partial and an error", { status: "partial", errors: [error] }],
-    ["status failed", { status: "failed" }],
-    ["a status that is not text", { status: 1 }],
+    ["status Partial and an error", { status: "Partial", errors: [error] }],
+    ["status Partial alone", { status: "Partial" }],
+    ["status Failed and no message", { status: "Failed" }],
   ])("shows what it has with %s", (_, extra) => {
     expect(read([tableOutput()], extra)).toMatchObject({
       parts: [tablePart],
+      hasMissingPart: true,
+    });
+  });
+
+  it("shows only the message when nothing could be answered", () => {
+    expect(read([messageOutput], { status: "Failed" })).toMatchObject({
+      parts: [{ type: "text", text: CANNOT_ANSWER }],
+      hasMissingPart: false,
+      hasFailed: true,
+    });
+  });
+
+  it("adds the note to the message when a dataset also failed", () => {
+    expect(
+      read([messageOutput], { status: "Failed", errors: [error] }),
+    ).toMatchObject({
+      parts: [{ type: "text", text: CANNOT_ANSWER }],
       hasMissingPart: true,
     });
   });
@@ -167,17 +221,19 @@ describe("readExecution: failed and incomplete answers", () => {
   it("has nothing to show with errors only", () => {
     expect(read([], { errors: [error] })).toMatchObject({
       parts: [],
-      hasMissingPart: true,
+      hasFailed: true,
       sourceIds: [],
     });
   });
 
   it.each([
-    ["blank text", markdownOutput(" \n ")],
-    ["no text", { id: "answer", type: "markdown" }],
-    ["something other than text", markdownOutput({ text: "x" })],
-    ["a table without data", { id: "table_1", type: "table" }],
-    ["a table with null data", { type: "table", data: null }],
+    ["blank Markdown", markdownOutput({ markdown: " \n " })],
+    ["no Markdown", markdownOutput({ markdown: undefined })],
+    ["something other than text", markdownOutput({ markdown: { text: "x" } })],
+    ["blank text", { ...textOutput, text: " " }],
+    ["a message without text", { ...messageOutput, text: undefined }],
+    ["no table", { id: "table_1", kind: "Table" }],
+    ["a null table", { kind: "Table", table: null }],
     ["nothing", null],
     ["text instead of an output", "output"],
   ])("counts an output with %s as missing", (_, output) => {
@@ -197,19 +253,18 @@ describe("readExecution: failed and incomplete answers", () => {
   });
 });
 
-describe("readExecution: sources", () => {
+describe("readOutputs: sources", () => {
   const sourceIds = (outputs: unknown, asked: string[] = ["A", "B"]) =>
     read(outputs, {}, asked).sourceIds;
 
-  it("lists the datasets named by tables once", () => {
-    expect(sourceIds([markdownOutput(), tableOutput()])).toEqual(["A"]);
+  it("lists the datasets named by shown outputs once", () => {
     expect(
       sourceIds([
+        markdownOutput({ sources: [{ datasetId: "C" }, { datasetId: "A" }] }),
         tableOutput(),
-        tableOutput({ datasetId: "C" }),
-        tableOutput(),
+        tableOutput({ datasetId: "D" }),
       ]),
-    ).toEqual(["A", "C"]);
+    ).toEqual(["C", "A", "D"]);
   });
 
   it("lists the dataset of a query without rows", () => {
@@ -219,10 +274,15 @@ describe("readExecution: sources", () => {
   });
 
   it.each([
-    ["only text", [markdownOutput()]],
+    ["empty sources", [markdownOutput()]],
+    ["no sources", [textOutput]],
     ["a table without a dataset", [tableOutput({ datasetId: undefined })]],
     ["a dataset ID that is not text", [tableOutput({ datasetId: 7 })]],
     ["a blank dataset ID", [tableOutput({ datasetId: " " })]],
+    [
+      "unreadable sources",
+      [markdownOutput({ sources: [null, {}, { datasetId: 7 }] })],
+    ],
   ])("uses the asked datasets for %s", (_, outputs) => {
     expect(sourceIds(outputs)).toEqual(["A", "B"]);
     expect(sourceIds(outputs, [])).toEqual([]);
@@ -231,19 +291,17 @@ describe("readExecution: sources", () => {
   it("leaves out missing and unsupported outputs", () => {
     expect(
       sourceIds([
-        tableOutput({
-          datasetId: "D",
-          columns: undefined,
-          rows: undefined,
-          sql: undefined,
-        }),
-        { type: "map", data: { datasetId: "E" } },
-        markdownOutput(),
+        markdownOutput({ markdown: " ", sources: [{ datasetId: "D" }] }),
+        { ...mapOutput, sources: [{ datasetId: "E" }] },
+        markdownOutput({ sources: [{ datasetId: "A" }] }),
       ]),
-    ).toEqual(["A", "B"]);
+    ).toEqual(["A"]);
   });
 
-  it("lists none when nothing but an unsupported type is returned", () => {
-    expect(sourceIds([suggestedOutput])).toEqual([]);
+  it.each([
+    ["an unsupported kind", suggestedOutput],
+    ["a message", messageOutput],
+  ])("lists none when only %s is returned", (_, output) => {
+    expect(sourceIds([output])).toEqual([]);
   });
 });

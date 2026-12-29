@@ -44,7 +44,7 @@ The message, the reference and the chain travel apart (`GatewayError.message`, `
 
 ## Errors inside an answer
 
-An answer in Chat can arrive with HTTP 200 and hold errors in `execution.errors`. They are read and shown by the same rules, with Chat's own copy in place of rule 3. See [Chat answers](chat-answers.md#errors-of-an-execution).
+An answer in Chat can arrive with HTTP 200 and hold errors in `result.errors`. They are read and shown by the same rules, with Chat's own copy in place of rule 3. See [Chat answers](chat-answers.md#errors-next-to-outputs).
 
 ## Responses without a readable body
 

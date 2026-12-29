@@ -1,5 +1,6 @@
 import type { AnswerPart, TableData } from "@/types/chat";
 import {
+  namedDatasetIds,
   partsToShow,
   type ReadAnswer,
   toMarkdownPart,
@@ -47,9 +48,7 @@ function readSourceIds(
 ): string[] {
   const sources = entry?.result?.sources;
   if (!Array.isArray(sources)) return askedDatasetIds;
-  return sources
-    .map((source) => source?.datasetId)
-    .filter((id) => typeof id === "string");
+  return namedDatasetIds(sources);
 }
 
 const entryKinds = (entries: Array<AnswerEntry | null>): number[] =>
