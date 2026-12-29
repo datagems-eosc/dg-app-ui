@@ -53,7 +53,7 @@ export function MainHeader({
           </div>
         </div>
 
-        {/* Right side - Add Dataset button and User info */}
+        {/* Right side - Onboard Dataset button and User info */}
         <div className="flex min-w-0 items-center gap-4">
           {datasetOnboardingEnabled && (
             <Button
@@ -66,7 +66,7 @@ export function MainHeader({
                 className={isMobile ? "w-5 h-5" : "w-4 h-4 !stroke-slate-450"}
               />
               <span className={isMobile ? "sr-only" : "whitespace-nowrap"}>
-                Add Dataset
+                Onboard Dataset
               </span>
             </Button>
           )}

@@ -95,6 +95,8 @@ interface DatasetCardProps {
   isSmartSearchEnabled?: boolean; // NEW PROP for smart search functionality
   defaultExpanded?: boolean; // TEMP: opens card by default in smart test mode
   selectDisabledReason?: string;
+  isSelectionLocked?: boolean;
+  showFavoriteButton?: boolean;
 }
 
 export default function DatasetCard({
@@ -113,6 +115,8 @@ export default function DatasetCard({
   isSmartSearchEnabled = false, // NEW PROP for smart search functionality
   defaultExpanded = false,
   selectDisabledReason,
+  isSelectionLocked = false,
+  showFavoriteButton = true,
 }: DatasetCardProps) {
   const selectReasonId = useId();
   const { toggleFavorite, isFavorite } = useDataset();
@@ -235,28 +239,30 @@ export default function DatasetCard({
               {dataset.maxSimilarity?.toFixed(2)} % Match
             </Chip>
           )}
-          <button
-            onClick={handleStarClick}
-            disabled={isFavoriteLoading}
-            aria-label={
-              isStarred ? "Remove from favorites" : "Add to favorites"
-            }
-            className={`flex-shrink-0 p-1.5 rounded transition-colors ${
-              isFavoriteLoading
-                ? "opacity-50 cursor-not-allowed"
-                : "hover:bg-slate-75"
-            }`}
-          >
-            {isFavoriteLoading ? (
-              <div className="w-5 h-5 animate-spin rounded-full border-2 border-gray-300 border-t-blue-600"></div>
-            ) : (
-              <Star
-                className={`w-5 h-5 ${
-                  isStarred ? "fill-amber-200 text-amber-400" : "text-icon"
-                }`}
-              />
-            )}
-          </button>
+          {showFavoriteButton && (
+            <button
+              onClick={handleStarClick}
+              disabled={isFavoriteLoading}
+              aria-label={
+                isStarred ? "Remove from favorites" : "Add to favorites"
+              }
+              className={`flex-shrink-0 p-1.5 rounded transition-colors ${
+                isFavoriteLoading
+                  ? "opacity-50 cursor-not-allowed"
+                  : "hover:bg-slate-75"
+              }`}
+            >
+              {isFavoriteLoading ? (
+                <div className="w-5 h-5 animate-spin rounded-full border-2 border-gray-300 border-t-blue-600"></div>
+              ) : (
+                <Star
+                  className={`w-5 h-5 ${
+                    isStarred ? "fill-amber-200 text-amber-400" : "text-icon"
+                  }`}
+                />
+              )}
+            </button>
+          )}
           {onRemove && (
             <Tooltip
               content="Remove from collection"
@@ -344,7 +350,11 @@ export default function DatasetCard({
         <div className="flex items-center gap-2">
           {showSelectButton &&
             onSelect &&
-            (selectDisabledReason && !isMultiSelected ? (
+            (isSelectionLocked ? (
+              <Button variant="outline" size="sm" disabled>
+                Selected
+              </Button>
+            ) : selectDisabledReason && !isMultiSelected ? (
               <Tooltip content={selectDisabledReason} position="top">
                 <span
                   data-testid="select-disabled-reason"

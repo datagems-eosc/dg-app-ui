@@ -73,6 +73,10 @@ function StatefulChat({
 
 const count = (name: string) => screen.findByRole("button", { name });
 
+const isPanelOpen = () =>
+  screen.getByRole("button", { name: "Close panel" }).closest("[inert]") ===
+  null;
+
 describe("Chat – selected count in the question box", () => {
   const width = window.innerWidth;
   beforeEach(() => {
@@ -126,7 +130,7 @@ describe("Chat – selected count in the question box", () => {
           screen.getByRole("button", { name: "1 dataset selected" }),
         ).toHaveFocus(),
       );
-      expect(screen.queryByRole("button", { name: "Close panel" })).toBeNull();
+      expect(isPanelOpen()).toBe(false);
     },
   );
 
@@ -184,7 +188,7 @@ describe("Chat – selected count in the question box", () => {
     );
     loading.focus();
     await userEvent.keyboard("{Enter}");
-    expect(screen.queryByRole("button", { name: "Close panel" })).toBeNull();
+    expect(isPanelOpen()).toBe(false);
 
     view.rerender(chat({ selectedDatasets: ["ds-1"] }));
     expect(await count("1 dataset selected")).toHaveFocus();
