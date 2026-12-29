@@ -163,7 +163,7 @@ export function AnswerDataPanel({
           role="tablist"
           aria-label="Show as"
           className={`flex shrink-0 overflow-hidden rounded-lg border border-slate-350 ${
-            views.length > 1 ? "w-full @[30.5rem]:w-auto" : ""
+            views.length > 1 ? "w-full @answer-toolbar:w-auto" : ""
           }`}
         >
           {views.map((id, index) => {
@@ -182,7 +182,7 @@ export function AnswerDataPanel({
                 tabIndex={active === id ? 0 : -1}
                 onClick={() => setView(id)}
                 onKeyDown={onTabKeyDown}
-                className={`flex h-8 flex-1 items-center justify-center gap-1.5 px-2 text-body-14-medium @xs:px-3 @[30.5rem]:flex-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-500 [&+button]:border-l [&+button]:border-slate-350 ${
+                className={`flex h-8 flex-1 items-center justify-center gap-1.5 px-2 text-body-14-medium @xs:px-3 @answer-toolbar:flex-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-500 [&+button]:border-l [&+button]:border-slate-350 ${
                   active === id
                     ? "bg-sky-950 text-white"
                     : "bg-white text-gray-750 hover:bg-slate-75"
@@ -198,8 +198,8 @@ export function AnswerDataPanel({
           data-testid="answer-panel-title"
           className={`min-w-0 grow text-descriptions-12-regular text-gray-650 ${
             active === "sql"
-              ? "@max-[30.5rem]:order-last @max-[30.5rem]:basis-full"
-              : "basis-3/4 @[30.5rem]:basis-auto"
+              ? "@max-answer-toolbar:order-last @max-answer-toolbar:basis-full"
+              : "basis-3/4 @answer-toolbar:basis-auto"
           }`}
         >
           {active === "sql" ? (

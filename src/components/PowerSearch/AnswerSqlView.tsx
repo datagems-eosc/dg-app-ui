@@ -117,7 +117,7 @@ function Actions({
     return createPortal(
       <div
         className={`ml-auto flex flex-wrap items-center gap-2 ${
-          fillNarrowRow ? "@max-[30.5rem]:w-full" : ""
+          fillNarrowRow ? "@max-answer-toolbar:w-full" : ""
         }`}
       >
         {children}
@@ -240,7 +240,7 @@ export function AnswerSqlView({ sql: original }: AnswerSqlViewProps) {
   const status = powerSearch?.access.status;
   const canEdit = status === "granted";
   const actionClassName = canEdit
-    ? "@max-[30.5rem]:flex-1 @max-[30.5rem]:px-2"
+    ? "@max-answer-toolbar:flex-1 @max-answer-toolbar:px-2"
     : undefined;
 
   return (
