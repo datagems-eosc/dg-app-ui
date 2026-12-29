@@ -44,7 +44,7 @@ interface CollectionItemProps {
 }
 
 const getCollectionIcon = (code?: string, className?: string) => {
-  const baseClasses = "w-4 h-4 text-icon";
+  const baseClasses = "w-4 h-4 shrink-0 text-icon";
   const finalClasses = className ? `${baseClasses} ${className}` : baseClasses;
 
   switch (code?.toLowerCase()) {
@@ -214,14 +214,14 @@ export function CollectionsDropdown({
   };
 
   return (
-    <div className="relative" ref={dropdownRef}>
-      <div ref={triggerRef} className="inline-block">
+    <div className="relative min-w-0" ref={dropdownRef}>
+      <div ref={triggerRef} className="flex">
         <Button
           variant="outline"
           aria-expanded={isOpen}
           onClick={() => !disabled && setIsOpen(!isOpen)}
           disabled={disabled}
-          className="flex items-center gap-2"
+          className="flex min-w-0 items-center gap-2"
         >
           {selectedCollection ? (
             getCollectionIcon(
@@ -232,7 +232,10 @@ export function CollectionsDropdown({
                 : selectedCollection.code,
             )
           ) : (
-            <PackagePlus strokeWidth={1.25} className="w-4 h-4 text-icon" />
+            <PackagePlus
+              strokeWidth={1.25}
+              className="w-4 h-4 shrink-0 text-icon"
+            />
           )}
           <span title={selectedCollection?.name} className="truncate max-w-32">
             {selectedCollection ? selectedCollection.name : "Collections"}

@@ -74,9 +74,6 @@ export default function LoginScreen() {
             </Button>
           )}
         </div>
-        <div className="text-right mt-4 w-full">
-          <small className="text-body-8-light text-gray-300">v1.0.5</small>
-        </div>
       </div>
     </div>
   );

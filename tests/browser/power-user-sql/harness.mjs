@@ -29,9 +29,13 @@ const json = (body, status = 200) => ({
   body: JSON.stringify(body),
 });
 
-export function createWorld({ datasets = DATASETS } = {}) {
+export function createWorld({
+  datasets = DATASETS,
+  answerTable = ANSWER_TABLE,
+} = {}) {
   return {
     datasets,
+    answerTable,
     runs: new Map(),
     escaped: [],
     evaluations: [],
@@ -63,7 +67,7 @@ const datasetSummary = (dataset) => ({
   size: 1024 * 1024 * 42,
 });
 
-const history = () => {
+const history = (answerTable) => {
   const datasetIds = DATASETS.map((dataset) => dataset.id);
   return [
     {
@@ -82,7 +86,7 @@ const history = () => {
           entries: [
             {
               process: { sql: { query: GENERATED_SQL } },
-              result: { table: ANSWER_TABLE },
+              result: { table: answerTable },
             },
           ],
         },
@@ -196,7 +200,7 @@ async function answerGateway(route, world, local) {
   }
 
   if (method === "POST" && pathname === "/conversation/message/me/query") {
-    const items = history();
+    const items = history(world.answerTable);
     return route.fulfill(json({ items, count: items.length }));
   }
 
