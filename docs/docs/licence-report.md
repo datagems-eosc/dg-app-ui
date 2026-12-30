@@ -1,76 +1,107 @@
-# Licensing Compliance Report
+# Licence report
 
-**Date:** November 20, 2025  
-**Project:** DataGems Frontend (`dg-app-ui`)  
-**Primary License:** European Union Public Licence v. 1.2 (EUPL-1.2)
+| Field | Value |
+| --- | --- |
+| Project | DataGEMS user interface (`dg-app-ui`) |
+| Release | `v1.2.0` |
+| Project licence | European Union Public Licence v. 1.2 (EUPL-1.2), in [`LICENSE`](https://github.com/datagems-eosc/dg-app-ui/blob/main/LICENSE) |
 
----
+The tables list the direct dependencies in `package.json` with the licence that each installed package declares, as reported by `pnpm licenses list --prod` and `pnpm licenses list --dev` on an installation from the release's `pnpm-lock.yaml`.
 
-## 1. Executive Summary
+## EUPL-1.2 obligations
 
-All audited dependencies are compatible with the project's governing license (EUPL-1.2). Production and development packages are distributed under permissive terms (MIT, ISC, BSD, Apache-2.0) that allow sublicensing and integration with the strong copyleft EUPL. No blocking conflicts or remediation actions are required at this time.
+- Copyleft: the UI and works derived from it are distributed or communicated under the EUPL-1.2, or under a licence listed as compatible in the EUPL appendix where the EUPL allows it.
+- Source code: whoever distributes or communicates the UI, including providing online access to it, makes the corresponding source code available.
+- Notices: copyright notices, the licence text and the disclaimer stay with the code.
 
----
+## Production dependencies
 
-## 2. Main Project License
+`dependencies` holds 28 packages. Their licences are compatible with distributing the UI under the EUPL-1.2.
 
-| Attribute | Details |
-| :--- | :--- |
-| License Name | European Union Public Licence v. 1.2 (EUPL-1.2) |
-| Repository Location | `./LICENSE` |
-| License Type | Strong copyleft |
+| Package | Licence |
+| --- | --- |
+| `@codemirror/autocomplete` | MIT |
+| `@codemirror/commands` | MIT |
+| `@codemirror/lang-sql` | MIT |
+| `@codemirror/language` | MIT |
+| `@codemirror/state` | MIT |
+| `@codemirror/view` | MIT |
+| `@lezer/highlight` | MIT |
+| `@next/font` | MIT |
+| `@uiw/react-md-editor` | MIT |
+| `clsx` | MIT |
+| `flowbite-react` | MIT |
+| `geist` | OFL-1.1 |
+| `lucide-react` | ISC |
+| `maplibre-gl` | BSD-3-Clause |
+| `next` | MIT |
+| `next-auth` | ISC |
+| `pino` | MIT |
+| `pino-pretty` | MIT |
+| `react` | MIT |
+| `react-dom` | MIT |
+| `react-markdown` | MIT |
+| `react-pdf` | MIT |
+| `react-syntax-highlighter` | MIT |
+| `rehype-sanitize` | MIT |
+| `remark-gfm` | MIT |
+| `remark-math` | MIT |
+| `sass` | MIT |
+| `tailwind-merge` | MIT |
 
-**Key Obligations**
+`react-pdf` depends on `pdfjs-dist`, which provides the PDF renderer and is licensed under Apache-2.0.
 
-- **Source availability:** When distributing binaries or hosted services, corresponding source code must be made accessible under EUPL-1.2.  
-- **Reciprocity:** Modified or derivative works must retain the EUPL-1.2 (or another license listed as compatible in the EUPL appendix).  
-- **Attribution:** All copyright notices and original license texts must be preserved.
+## Development dependencies
 
----
+`devDependencies` holds 36 packages for building, checking and testing the UI. Their licences are compatible with the EUPL-1.2.
 
-## 3. Dependency License Breakdown
+| Package | Licence |
+| --- | --- |
+| `@biomejs/biome` | MIT OR Apache-2.0 |
+| `@chromatic-com/storybook` | MIT |
+| `@commitlint/cli` | MIT |
+| `@commitlint/config-conventional` | MIT |
+| `@eslint/eslintrc` | MIT |
+| `@storybook/addon-a11y` | MIT |
+| `@storybook/addon-docs` | MIT |
+| `@storybook/addon-onboarding` | MIT |
+| `@storybook/addon-vitest` | MIT |
+| `@storybook/nextjs-vite` | MIT |
+| `@tailwindcss/postcss` | MIT |
+| `@testing-library/jest-dom` | MIT |
+| `@testing-library/react` | MIT |
+| `@testing-library/user-event` | MIT |
+| `@types/node` | MIT |
+| `@types/react` | MIT |
+| `@types/react-dom` | MIT |
+| `@types/react-syntax-highlighter` | MIT |
+| `@vitejs/plugin-react` | MIT |
+| `@vitest/browser-playwright` | MIT |
+| `@vitest/coverage-v8` | MIT |
+| `cypress` | MIT |
+| `eslint` | MIT |
+| `eslint-config-next` | MIT |
+| `eslint-plugin-storybook` | MIT |
+| `husky` | MIT |
+| `jsdom` | MIT |
+| `lint-staged` | MIT |
+| `playwright` | Apache-2.0 |
+| `prettier` | MIT |
+| `storybook` | MIT |
+| `tailwindcss` | MIT |
+| `tsx` | MIT |
+| `typescript` | Apache-2.0 |
+| `vite` | MIT |
+| `vitest` | MIT |
 
-### 3.1 Production Dependencies
+## Compatibility rationale
 
-| Package | License | Compatibility |
-| :--- | :--- | :--- |
-| `next` | MIT | ✅ Compatible |
-| `react` | MIT | ✅ Compatible |
-| `react-dom` | MIT | ✅ Compatible |
-| `maplibre-gl` | BSD-3-Clause | ✅ Compatible |
-| `next-auth` | ISC | ✅ Compatible |
-| `lucide-react` | ISC | ✅ Compatible |
-| `@next/font` | MIT | ✅ Compatible |
-| `clsx` | MIT | ✅ Compatible |
-| `geist` | MIT | ✅ Compatible |
-| `pino` | MIT | ✅ Compatible |
-| `pino-pretty` | MIT | ✅ Compatible |
-| `tailwind-merge` | MIT | ✅ Compatible |
+1. MIT, ISC, BSD-3-Clause and Apache-2.0 allow use, modification and redistribution as part of a work under another licence, provided their copyright and licence notices are kept.
+2. None of the listed dependencies imposes copyleft terms that conflict with the EUPL-1.2.
+3. The patent grant of Apache-2.0 applies to the Apache-licensed code and does not restrict distribution of the UI under the EUPL-1.2.
+4. The `geist` package holds the Geist fonts under the SIL Open Font License 1.1 (OFL-1.1). The OFL allows the fonts to be bundled and redistributed with software under any licence. The fonts themselves stay under the OFL.
+5. `@biomejs/biome` is offered under MIT or Apache-2.0, at the user's choice.
 
-### 3.2 Development Dependencies
+## Conclusion
 
-| Package | License | Compatibility |
-| :--- | :--- | :--- |
-| `typescript` | Apache-2.0 | ✅ Compatible |
-| `tailwindcss` | MIT | ✅ Compatible |
-| `@biomejs/biome` | MIT / Apache-2.0 | ✅ Compatible |
-| `eslint` | MIT | ✅ Compatible |
-| `prettier` | MIT | ✅ Compatible |
-| `cypress` | MIT | ✅ Compatible |
-| `husky` | MIT | ✅ Compatible |
-| `lint-staged` | MIT | ✅ Compatible |
-
----
-
-## 4. Compatibility Analysis
-
-**Compatibility Rationale**
-
-1. Permissive licenses (MIT, ISC, BSD, Apache-2.0) allow use, modification, and redistribution within derivative works, provided attribution is retained.  
-2. None of the listed dependencies impose copyleft terms that would conflict with, or exceed, the reciprocity obligations of the EUPL-1.2.  
-3. Apache-2.0's patent provisions are compatible with the EUPL-1.2 when the EUPL remains the outbound license.
-
-**Conclusion**
-
-The DataGems Frontend (`dg-app-ui`) can be safely distributed under the EUPL-1.2. All current dependencies align with the project's licensing strategy, and no conflicts or mitigation steps are required. Continue to preserve upstream notices and monitor new dependencies for compatibility in future releases.
-
+The direct dependencies of release `v1.2.0` and `pdfjs-dist` are licensed under terms that permit distribution of the UI under the EUPL-1.2.

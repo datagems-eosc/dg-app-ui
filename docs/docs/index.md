@@ -1,24 +1,20 @@
-# DataGEMS Frontend & Design Overview
+# Overview
 
-This is the central documentation site for the **DataGEMS Frontend** application, which serves as the primary **user interface (UI)** for the entire DataGEMS platform.
+This is the documentation site for the DataGEMS user interface (UI). The service is part of the wider [DataGEMS](https://datagems.eu/) platform. This is part of the overall [platform documentation](https://datagems-eosc.github.io/).
 
-The Frontend service acts as the presentation layer, focused on delivering a high-performance, intuitive, and consistent user experience for dataset discovery, management, and AI interaction. It translates complex API structures into clear, manageable workflows for end-users.
+The UI is the web application through which people use DataGEMS in a browser. You sign in with your DataGEMS account, find datasets and read their details, and add datasets of your own. In **Chat** you ask questions about the datasets you select, and the answers come with tables, charts and the sources they used. **Favourites** and **My collections** keep sets of datasets together, and use-case spaces such as **Weather**, **Math**, **Lifelong Learning** and **Language** group the datasets and questions of one domain. The UI reads and changes data through the DataGEMS Gateway and signs people in through the DataGEMS authentication and authorisation infrastructure (AAI).
 
----
+## Who this site is for
 
-## Key Documentation Areas
+- People using DataGEMS: the [User Guide](user-guide.md) and the [FAQ](faq.md).
+- Integrators from other components: [Architecture](architecture.md), [Security](security.md) and [Interfaces](interfaces.md).
+- Operators: [Configuration](configuration.md), [Deployment](deployment.md), [Automations](automations.md) and [Logging](logging.md).
+- Contributors: [Developer onboarding](onboarding.md), the [Design System](storybook.md), [Code Quality](code-quality.md) and [Testing](qa.md).
 
-You can use the navigation menu to the left to explore the various aspects of the DataGEMS UI and its underlying architecture.
+## Source code
 
-You may be interested to jump directly to:
+The code is in the [dg-app-ui repository](https://github.com/datagems-eosc/dg-app-ui) on GitHub.
 
-- **Architecture & Tech Stack:** A deep dive into why we chose **Next.js 15 (App Router)**, **React 19**, and **Tailwind CSS** to achieve our performance and design goals. This section covers our use of **TypeScript** and **NextAuth.js** with Keycloak.
-- **Design System & Components:** Details on our **UI Kit**, including reusable components (like the `DatasetTile`) and the principles driving visual consistency, **accessibility**, and user experience across all views.
-- **Feature Workflows:** Step-by-step guides on complex user interactions, such as **Advanced Filtering**, **Custom Collection Management**, and the **AI Chat Interface** with source tracking and collection scoping.
-- **Performance & Reliability:** Documentation on our state management strategy (**React Context**), API caching principles, and how we address common issues like data synchronization delays.
+## Contact
 
----
-
-### Further Assistance
-
-For specific questions regarding the UI implementation, please consult the **Frontend FAQ**, check if a relevant **Issue** already exists, or contact the **DataGEMS Help Desk**.
+For questions, read the [FAQ](faq.md), look through the [repository's issues](https://github.com/datagems-eosc/dg-app-ui/issues), or contact the [DataGEMS Help Desk](https://datagems.eu/contact-us/).
