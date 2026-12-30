@@ -1,55 +1,65 @@
-# Service Architecture
+# Architecture
 
-## Technical Stack Deep Dive
+The DataGEMS user interface (UI) is a Next.js application delivered as one container image. It is a browser client of the DataGEMS Gateway, and it signs users in through the DataGEMS AAI (Keycloak).
 
-The DataGems Frontend is engineered for efficiency, data integrity, and architectural resilience. The core technologies define the application's comprehensive performance and maintenance profile, ensuring reliable operation within data-intensive workflows.
+## Stack
 
-### Framework and Architecture
+| Library | Role |
+| --- | --- |
+| Next.js 15, App Router | Routing, rendering, server routes and the standalone server |
+| React 19 | Components |
+| TypeScript | Language |
+| Tailwind CSS v4, Flowbite React | Styling and base components, next to the UI's own primitives in `src/components/ui` |
+| NextAuth v4 | Sign-in through Keycloak and the user session |
+| MapLibre GL | Maps in Chat answers |
+| CodeMirror 6 | SQL editor |
+| react-markdown, rehype-sanitize | Markdown rendering |
+| react-pdf | PDF previews on the dataset page |
+| pino | Logging |
 
-The application's foundational structure is built upon **Next.js 15**, strategically utilizing the **App Router** to enforce modern rendering and data-fetching paradigms. Next.js is the designated full-stack **React framework**, managing the entire process chain encompassing routing, compilation, and code splitting. This framework selection is pivotal for maximizing performance through a **hybrid rendering strategy**. Specifically, the implementation leverages **Server Components** to execute rendering logic and initial data fetching on the server. This mechanism significantly reduces the size of the JavaScript bundle transmitted to the client and minimizes client-side computational load, reserving client resources for complex interactivity. The DataGems implementation exploits this capability to achieve a **sub-second Largest Contentful Paint (LCP)**, which is a critical performance metric for a platform displaying large, dynamic data catalogues and ensuring immediate perceived responsiveness.
+Exact versions are listed in [`package.json`](https://github.com/datagems-eosc/dg-app-ui/blob/main/package.json).
 
-### Core Development Languages
+## How the parts fit
 
-The entire codebase is constructed with **React 19** and strictly implemented using **TypeScript**. **React** provides the declarative, component-driven model necessary for managing the complex user interactions inherent in the platform, allowing for isolated state management and predictable updates. **TypeScript**, a superset of JavaScript, is a mandatory requirement across all modules. It introduces **static typing** and compilation-time checks that eliminate an entire class of runtime errors, resulting in substantial improvements to code quality, safety during large-scale refactoring operations, and overall developer experience. The enforcement of **strong typing** is essential for validating and managing the diverse and evolving **metadata schemas** associated with external datasets, thereby ensuring robust data integrity throughout the application's state management layer.
+1. The Next.js server runs from the standalone build output. It serves the pages, the NextAuth routes under `/api/auth` and the health check at `/healthz`.
+2. When the container starts, `env.sh` writes the public settings to `__env.js`. The browser loads this file before the application code and reads the settings from `window.__env`.
+3. The user signs in on the Keycloak sign-in page. The NextAuth session holds the tokens, and the server gives the access token to the signed-in browser.
+4. The browser calls the Gateway directly at `<PUBLIC_DATAGEMS_API_BASE_URL>/gw/api` and sends the access token as a Bearer token. Every call goes through `useApi` in `src/hooks/useApi.ts` and the adapters in `src/lib`.
+5. The Gateway decides each read and write. It returns the data together with the user's permissions, and the UI shows its controls from those permissions.
 
-### Styling and UI Consistency
+The UI has no datastore of its own. It keeps per-browser state, such as feature-flag overrides and the datasets selected for Chat, in the browser's storage.
 
-Styling is systematically implemented using **Tailwind CSS**, integrated alongside a dedicated library of **Custom UI Components**. **Tailwind CSS** operates as a utility-first framework, generating styling based on atomic utility classes applied directly within the markup. This approach replaces complex, abstracted CSS class systems with composable utility chains, effectively reducing developer context switching and minimizing the risk of unintended style regressions. This methodology ensures the rapid and precise implementation of complex visual elements, such as dynamic side panels, adaptive layouts, and state-dependent controls. The integration guarantees **high fidelity** to the design specification and absolute **visual consistency** across the entire DataGems design system.
+[Gateway and AAI](interfaces.md) lists the endpoints the UI calls. [Security](security.md) describes the session, the tokens and the server routes.
 
-### Security and Authentication Layer
+## Application structure
 
-Authentication and authorization are managed by the **NextAuth.js** library, which securely interfaces with our **Keycloak** identity provider. NextAuth.js provides a secure and flexible abstraction layer responsible for handling user sessions and **JSON Web Tokens (JWTs)**. The implementation specifically utilizes the **OAuth 2.0 Authorization Code Flow with PKCE (Proof Key for Code Exchange)**. This robust security protocol mitigates the risk of token-hijacking vulnerabilities, even in public client environments like web browsers. Utilizing this industry-standard, secure flow is paramount for a platform managing access to potentially **restricted datasets**, as it ensures strict compliance with security standards and safeguards user access credentials.
+Routes live under `src/app`, grouped by area:
 
-### Authentication: Secure login via Keycloak
+| Area | Routes |
+| --- | --- |
+| Sign-in | `/`, `/logout` |
+| Home | `/dashboard` |
+| Datasets | `/browse`, `/datasets/[id]`, `/datasets/add`, `/datasets/onboarding/[processInstanceId]` |
+| Chat | `/chat`, `/chat/[conversationId]` |
+| Collections | `/collections`, `/collections/favorites`, `/collections/custom/[id]` |
+| Use-case spaces | `/use-case/weather`, `/use-case/math`, `/use-case/lifelong-learning`, `/use-case/language` |
+| Settings | `/settings` |
+| Feature flags | `/feature-flags` |
 
-The user login mechanism is delegated entirely to the external **Keycloak** Identity and Access Management (IAM) service. The frontend initiates the login process by redirecting the user's browser to the Keycloak authorization endpoint, adhering strictly to the **OpenID Connect (OIDC)** specification. Upon successful verification of user credentials by Keycloak, the service issues an Authorization Code back to the Next.js API layer. This code is then securely exchanged for the full set of JWT tokens (ID Token, Access Token, Refresh Token) using the secured PKCE method. This separation of concerns ensures that the DataGems frontend never handles or stores sensitive user passwords, offloading the responsibility of credential management and advanced security policies (such as MFA) to the dedicated Keycloak service.
+Feature components live in `src/components/<Feature>/` and shared primitives in `src/components/ui/`. Gateway calls are made in `src/hooks/useApi.ts` and the adapters under `src/lib/`. Route names and feature flags are defined in `src/config/`.
 
-### Data Visualization and Mapping
+Five React context providers wrap the application, from the outermost: `ErrorProvider`, `UserProvider`, `DatasetProvider`, `CollectionsProvider` and `FeatureFlagsProvider`. They are defined in `src/contexts/`.
 
-For the accurate and efficient display of geospatial data, the frontend employs a strategic, **hybrid technology approach**. The **Google Maps API** is utilized to handle the foundational rendering of base map layers, standard location services, and familiar user interaction paradigms. This is critically combined with **MapLibre GL**, an open-source library specialized in **hardware-accelerated rendering of vector tiles**. This combination allows the platform to leverage the global coverage and quality of Google Maps while using **MapLibre GL's** capabilities to achieve superior performance when rendering **custom, data-intensive overlays** derived directly from our source datasets, avoiding the UI thread blocking and performance degradation often associated with large-scale raster rendering.
+Public settings are read at runtime from `window.__env`. Feature flags have defaults per deployment type, compiled into the image, and each browser can override them. A route whose flag is off redirects to Home. Both are described in [Configuration](configuration.md).
 
----
+## External services
 
-## Frontend Architecture Layers
+| Service | Used for |
+| --- | --- |
+| DataGEMS Gateway | Datasets, search, Chat, conversations, collections, favourites, onboarding, profiles and dataset access |
+| DataGEMS AAI (Keycloak) | Sign-in, token refresh and the account page |
+| OpenStreetMap tile servers | Street map tiles in Chat answer maps |
+| Esri World Imagery | Satellite tiles in Chat answer maps |
+| unpkg | The pdf.js worker for PDF previews |
 
-The DataGems Frontend is structured into distinct, logical layers to ensure robust separation of concerns, enhance testability, and facilitate maintainability across a large application scale. The following layers govern data flow, presentation logic, and system integration.
-
-### Presentation Layer
-
-This layer is solely responsible for the visual rendering of the user interface and the precise handling of all direct user interaction events. The implementation utilizes **React Client Components** to manage dynamic state, process event listeners, and maintain a highly interactive user experience. Client Components execute exclusively within the user's browser environment, providing the necessary environment for managing granular element lifecycles, complex visual effects, and local component state. This distinction from Server Components is critical for features demanding immediate DOM manipulation, such as the dynamic filtering of datasets, the immediate update of the **"Selected Datasets"** panel, and the complex input handling within the **AI Chat Interface**.
-
-### State Management Layer
-
-Global and domain-specific application state is managed using the native **React Context API**. This method provides a centralized, yet logically partitioned, mechanism for reliable state distribution across the component tree without introducing external, monolithic state management libraries. Dedicated **Context Providers** are defined for each major application domain: **Dataset**, **Collections**, and **User**. Components retrieve necessary data and dispatch state-modifying actions via custom hooks tightly coupled to these specific Contexts. This structure ensures a straightforward and unidirectional data flow, effectively mitigating "prop drilling" while fully leveraging the native rendering optimizations provided by React for state changes. It guarantees immediate access to essential structural data, such as authentication status from the User Context, and large data structures like the current list of available Datasets.
-
-### API Communication Layer
-
-All network communication between the frontend client and the external backend microservices is securely routed through **Next.js API routes**. This layer functions as a mandatory intermediary, fulfilling the role of a **BFF (Backend for Frontend)** pattern. Client-side requests are dispatched to localized Next.js endpoints (e.g., `/api/datasets`). These server-side routes then execute several critical functions: they manage the secure injection of authentication tokens, handle any necessary data aggregation or transformation, and reliably forward the request to the designated upstream backend service. The utilization of Next.js API routes significantly enhances the security posture by preventing the exposure of sensitive backend service URLs and internal API keys directly to the client browser, while simultaneously allowing for precise data shaping to optimize payloads for UI consumption.
-
-### Authentication and Authorization
-
-User authorization is managed via **JWT-based** tokens, with the overall session lifecycle fully controlled by **NextAuth.js**, which integrates securely with the **Keycloak** identity provider. Upon successful user authentication, the system issues a **JSON Web Token (JWT)**. This token is then securely maintained and automatically attached to all subsequent outbound requests originating from the Next.js API layer. This mechanism allows for the efficient authorization of access to protected backend resources and enforces granular dataset permissions. Reliance on JWTs ensures a stateless and highly scalable authentication model, where authorization decisions can be executed by resource services with minimal latency.
-
-### Deployment Environment
-
-The application's deployment and operational lifecycle are strictly managed via containerization using **Docker** and orchestrated within a **Kubernetes** cluster environment. **Docker** provides standardized, immutable, and isolated environments for the Next.js application, ensuring perfect consistency between development, staging, and production environments. **Kubernetes** handles advanced service scaling, automated self-healing capabilities, and efficient load balancing across replicas. Crucially, configuration variances between deployment stages (e.g., API endpoints, security secrets) are managed meticulously using **environment overlays**. This robust container-based strategy ensures high availability, simplifies the continuous delivery pipeline, and guarantees that sensitive configuration is securely segregated across all operational stages.
+The browser loads the map tiles and the pdf.js worker directly from these hosts. The Geist fonts are fetched by `next/font` when the image is built and are served by the UI itself.

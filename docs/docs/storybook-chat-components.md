@@ -1,83 +1,29 @@
-### Chat Components
+# Chat and answer components
 
-Components for the AI chat interface.
+Components of Chat: the dataset proposal, the parts of an answer and the suggested questions under it. Each entry names its Storybook title and source file. [Storybook](storybook.md) explains how to open the stories.
 
-#### ChatInput
+## DatasetChoiceRow
 
-Text input for chat messages.
+One dataset in the dataset proposal that Chat shows before it answers. The row is a label with a checkbox, the dataset name and a headline, so a click on the name or the headline also toggles the checkbox and calls `onToggle`. The headline is cut to two lines, and the whole headline appears in a tooltip. `disabled` greys out the text and disables the checkbox.
 
-#### Features:
-- Multi-line support
-- Auto-resize
-- Submit button
-- File attachment option
-- Character limit indicator
-- Disabled state during processing
+Storybook title `UI/Chat/DatasetChoiceRow`, source [`src/components/ui/chat/DatasetChoiceRow.tsx`](https://github.com/datagems-eosc/dg-app-ui/blob/main/src/components/ui/chat/DatasetChoiceRow.tsx).
 
-#### ChatMessages
+## AnswerParts
 
-Container for displaying chat conversation.
+Renders the parts of a Chat answer in order. Text parts and Markdown parts appear in bordered boxes. Markdown is rendered as generated text, and its tables use `MarkdownTable`. A result table part is shown by `AnswerSection`, which holds the [Answer Data Panel](expert-mode.md). A result without rows shows "No rows returned." A part the UI does not show gets a neutral notice in its place.
 
-#### Features:
-- Auto-scroll to bottom
-- Loading states
-- Empty state handling
-- Message grouping
-- Date separators
+When `hasMissingPart` is set, the parts end with the note "Part of this answer couldn't be loaded." A service message passed as `error` appears with it through [ErrorMessage](storybook-display-components.md#errormessage). A part that fails to render is replaced by the same note. [Chat Answers](chat-answers.md#parts) lists the part kinds.
 
-#### AIMessage
+Storybook title `UI/Chat/AnswerParts`, source [`src/components/ui/chat/answer/AnswerParts.tsx`](https://github.com/datagems-eosc/dg-app-ui/blob/main/src/components/ui/chat/answer/AnswerParts.tsx).
 
-AI-generated message component.
+## ChatRecommendations
 
-#### Features:
-- Markdown rendering
-- Code syntax highlighting
-- Source citations
-- Copy to clipboard
-- Expandable sections
+Suggested next questions under a Chat answer, headed **You could also ask**. Each suggestion is a `tertiary` [Button](storybook-form-components.md#button) with a search icon, and long suggestions wrap inside it. A click passes the question to `onRecommendationClick`. While `isLoading` is set, the component shows [RecommendationsSkeleton](#recommendationsskeleton). Without suggestions it renders nothing.
 
-#### DatasetChoiceRow
+Storybook title `UI/Chat/ChatRecommendations`, source [`src/components/ui/chat/ChatRecommendations.tsx`](https://github.com/datagems-eosc/dg-app-ui/blob/main/src/components/ui/chat/ChatRecommendations.tsx).
 
-One proposed dataset in a Chat dataset proposal, shown as a selectable row.
+## RecommendationsSkeleton
 
-#### Features:
-- Checkbox that ticks or unticks the dataset in the chat selection
-- Dataset name, with the dataset headline in smaller grey text under it
-- Headline cut to 2 lines with an ellipsis; when it is cut, the full headline shows in the tooltip on hover and keyboard focus
-- Name only when the dataset has no headline
-- The whole row is clickable; Space toggles the focused checkbox
-- Screen readers announce the name as the label and the headline as the description
-- Disabled while Chat is waiting for an answer
+The loading placeholder for suggested questions: a pulsing grey bar for the heading and four for the suggestions. Screen readers hear "Loading recommendations".
 
-#### UserMessage
-
-User-sent message component.
-
-#### Features:
-- User avatar
-- Timestamp
-- Edit capability
-- Delete option
-- Consistent styling
-
-#### DataTable
-
-Table component for displaying data in AI responses.
-
-#### Features:
-- Sortable columns
-- Responsive design
-- Cell formatting
-- Striped rows
-- Loading states
-
-#### TemperatureMap
-
-Visualization component for temperature data.
-
-#### Features:
-- Color-coded heatmap
-- Interactive tooltips
-- Legend
-- Responsive sizing
-- Data point highlighting
+Storybook title `UI/Chat/RecommendationsSkeleton`, source [`src/components/ui/chat/RecommendationsSkeleton.tsx`](https://github.com/datagems-eosc/dg-app-ui/blob/main/src/components/ui/chat/RecommendationsSkeleton.tsx).
