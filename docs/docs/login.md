@@ -28,7 +28,21 @@ If you need to reproduce the full login flow locally while developing or trouble
 
 - The app reads the NextAuth session in React components using `useSession()`.
 - Where an `accessToken` is required for API calls, the app retrieves it from the session (the project copies the token into the session object using NextAuth callbacks on the server side).
-- API calls to the backend attach the access token in the `Authorization: Bearer <token>` header (see `src/lib/apiClient.ts`).
+- Gateway calls attach the access token in the `Authorization: Bearer <token>` header (see `src/hooks/useApi.ts`).
+
+## Token renewal
+
+The access token is short-lived. The server renews it with the refresh token, which never reaches the browser.
+
+1. **Before a call.** `useApi` checks how long the token still lasts. With less than 60 seconds left, the call waits for a renewal and is sent with the new token. If that renewal fails, the call is sent with the current token.
+2. **After a 401.** The UI asks the server for a new token, even when the rejected one has time left. Reads and other calls that may be repeated are sent once more, and so are file uploads. Changes that must not be repeated return their 401 at once, and the renewal runs in the background for the next call.
+3. **When renewal fails.** After a 401 the user is sent to sign in, unless the call opted out of that.
+
+All calls in a tab share one renewal, and tabs of the same browser take turns through `navigator.locks` (`dg-token-refresh`). A renewal that takes longer than 10 seconds counts as failed. The access token is kept in memory only.
+
+The session carries `accessTokenExpiresAt` and `serverTime`, so the check does not depend on the browser's clock. On the server, requests that carry the same token near expiry are answered from one renewal.
+
+A 401 with `code` 101 means no access, not an expired session. See [Error messages](error-messages.md#no-access-versus-an-expired-session).
 
 ## Troubleshooting and common failures
 
@@ -42,7 +56,11 @@ The test-specific relaxations (browser flags, header rewriting) intentionally lo
 
 ## References in the codebase
 
-- `src/lib/apiClient.ts` — where the frontend attaches the `Authorization` header for API calls.
+- `src/app/api/auth/[...nextauth]/route.ts`: the Keycloak provider and the server side of the renewal.
+- `src/lib/auth/sharedRefresh.ts`: the tab's current session and the shared renewal.
+- `src/lib/auth/tokenTiming.ts`: the 60-second margin and the 10-second limit.
+- `src/hooks/useApi.ts`: attaches the `Authorization` header to Gateway calls and uploads.
+- `src/lib/utils.ts` (`fetchWithAuth`): what happens after a 401.
 
 ---
 

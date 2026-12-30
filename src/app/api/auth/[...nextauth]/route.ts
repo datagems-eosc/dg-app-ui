@@ -1,5 +1,9 @@
 /* eslint-disable */
 // @ts-nocheck
+import {
+  TOKEN_RENEWAL_MARGIN_MS,
+  TOKEN_RENEWAL_TIME_LIMIT_MS,
+} from "@/lib/auth/tokenTiming";
 import { getKeycloakIssuer, keycloakTokenUrl } from "@/lib/keycloak";
 
 const NextAuth = require("next-auth").default;
@@ -79,6 +83,10 @@ const handler = issuer
           if (token) {
             session.accessToken = token.access_token;
             session.user = token.user || session.user;
+            session.serverTime = Date.now();
+            if (token.expires_at) {
+              session.accessTokenExpiresAt = token.expires_at * 1000;
+            }
 
             if (token.error) {
               logger.error({ error: token.error }, "Session error");
@@ -87,7 +95,7 @@ const handler = issuer
           }
           return session;
         },
-        async jwt({ token, account, user }) {
+        async jwt({ token, account, user, trigger, session }) {
           if (account) {
             token.access_token = account.access_token;
             token.refresh_token = account.refresh_token;
@@ -96,7 +104,12 @@ const handler = issuer
             return token;
           }
 
-          if (Date.now() < token.expires_at * 1000 - 30000) {
+          const renewalRequested =
+            trigger === "update" && session?.forceRefresh === true;
+          const hasTimeLeft =
+            Date.now() < token.expires_at * 1000 - TOKEN_RENEWAL_MARGIN_MS;
+
+          if (hasTimeLeft && !renewalRequested && !token.error) {
             return token;
           }
 
@@ -105,9 +118,9 @@ const handler = issuer
               expiresAt: new Date(token.expires_at * 1000),
               currentTime: new Date(),
             },
-            "Access token expired, attempting refresh",
+            "Renewing the access token",
           );
-          return refreshAccessToken(token);
+          return renewToken(token);
         },
       },
     })
@@ -117,47 +130,61 @@ const handler = issuer
         { status: 503 },
       );
 
-/**
- * Takes a token, and returns a new token with updated
- * `access_token` and `expires_at`. If an error occurs,
- * returns the old token and an error property
- */
-async function refreshAccessToken(token) {
+const FINISHED_RENEWAL_LIFETIME_MS = 10_000;
+
+const renewalsByReplacedToken = new Map();
+
+async function renewToken(token) {
+  const { error: _previousError, ...currentToken } = token;
   try {
-    const url = keycloakTokenUrl(issuer);
-
-    const response = await fetch(url, {
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      method: "POST",
-      body: new URLSearchParams({
-        client_id: process.env.KEYCLOAK_CLIENT_ID ?? "dg-app-ui",
-        grant_type: "refresh_token",
-        refresh_token: token.refresh_token,
-      }),
-    });
-
-    const refreshedTokens = await response.json();
-
-    if (!response.ok) {
-      throw new Error(`Token refresh failed with status ${response.status}`);
-    }
-
-    logger.info("Token refresh successful");
-
-    return {
-      ...token,
-      access_token: refreshedTokens.access_token,
-      expires_at: Math.floor(Date.now() / 1000 + refreshedTokens.expires_in),
-      refresh_token: refreshedTokens.refresh_token ?? token.refresh_token, // Fall back to old refresh token, but note that
-      // many providers give a new refresh token when you use the old one
-    };
+    return { ...currentToken, ...(await sharedRenewal(token)) };
   } catch {
     logger.error({}, "Error refreshing access token");
-    return {
-      ...token,
-      error: "RefreshAccessTokenError",
-    };
+    return { ...currentToken, error: "RefreshAccessTokenError" };
   }
+}
+
+function sharedRenewal(token) {
+  const replacedToken = token.access_token;
+  if (!replacedToken) return requestRenewedTokens(token.refresh_token);
+
+  const running = renewalsByReplacedToken.get(replacedToken);
+  if (running) return running;
+
+  const renewal = requestRenewedTokens(token.refresh_token);
+  const forget = () => renewalsByReplacedToken.delete(replacedToken);
+  renewalsByReplacedToken.set(replacedToken, renewal);
+  renewal.then(() => {
+    setTimeout(forget, FINISHED_RENEWAL_LIFETIME_MS);
+  }, forget);
+  return renewal;
+}
+
+async function requestRenewedTokens(refreshToken) {
+  const response = await fetch(keycloakTokenUrl(issuer), {
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    method: "POST",
+    body: new URLSearchParams({
+      client_id: process.env.KEYCLOAK_CLIENT_ID ?? "dg-app-ui",
+      grant_type: "refresh_token",
+      refresh_token: refreshToken,
+    }),
+    signal: AbortSignal.timeout(TOKEN_RENEWAL_TIME_LIMIT_MS),
+  });
+
+  const renewedTokens = await response.json();
+
+  if (!response.ok) {
+    throw new Error(`Token refresh failed with status ${response.status}`);
+  }
+
+  logger.info("Token refresh successful");
+
+  return {
+    access_token: renewedTokens.access_token,
+    expires_at: Math.floor(Date.now() / 1000 + renewedTokens.expires_in),
+    refresh_token: renewedTokens.refresh_token ?? refreshToken,
+  };
 }
 
 export { handler as GET, handler as POST };

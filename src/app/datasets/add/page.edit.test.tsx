@@ -584,7 +584,7 @@ describe("/datasets/add metadata editor", () => {
       expect(title).toHaveValue("Unsaved edit");
       expect(save).toBeDisabled();
       expect(update).toHaveBeenCalledOnce();
-      expect(mockGetSession).not.toHaveBeenCalled();
+      expect(mockGetSession).toHaveBeenCalledTimes(code === 101 ? 0 : 1);
     },
   );
 
@@ -621,7 +621,7 @@ describe("/datasets/add metadata editor", () => {
       await screen.findByText("You can't save changes to this dataset");
       expect(title).toHaveValue("Title still in the draft");
       expect(save).toBeDisabled();
-      expect(mockGetSession).not.toHaveBeenCalled();
+      expect(mockGetSession).toHaveBeenCalled();
       expect(update).not.toHaveBeenCalled();
 
       preflightUnauthorized = false;
@@ -823,7 +823,7 @@ describe("/datasets/add metadata editor", () => {
       );
       expect(dataset.fieldOfScience).toEqual(savedFields);
       expect(fieldsOfScience).toHaveBeenCalledTimes(2);
-      expect(mockGetSession).not.toHaveBeenCalled();
+      expect(mockGetSession.mock.calls.length > 0).toBe(status === 401);
     },
   );
 

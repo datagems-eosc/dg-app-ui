@@ -1,8 +1,15 @@
 "use client";
 
 import { useSession } from "next-auth/react";
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useState } from "react";
 import { ApiErrorMessage } from "@/lib/apiErrors";
+import {
+  currentSession,
+  ensureFreshToken,
+  principalOf,
+  publishSession,
+  renewRejectedToken,
+} from "@/lib/auth/sharedRefresh";
 import type {
   ConversationDatasetLink,
   ConversationDatasetLinks,
@@ -65,8 +72,9 @@ import {
   type AuthRetryPolicy,
   fetchWithAuth,
   getApiBaseUrl,
-  getLogoutUrl,
   isFetchRejection,
+  isNoAccessBody,
+  redirectToLogout,
 } from "@/lib/utils";
 import type { ContextGrant } from "@/types/contextGrants";
 import type {
@@ -177,6 +185,32 @@ const warnQueryRecommendationsUnavailable: typeof reportGatewayError = (
   return error;
 };
 
+interface UploadAnswer {
+  readonly status: number;
+  readonly body: unknown;
+}
+
+const uploadAnswer = (status: number, text: string): UploadAnswer => {
+  try {
+    return { status, body: JSON.parse(text) };
+  } catch {
+    return { status, body: undefined };
+  }
+};
+
+const isExpiredSession = ({ status, body }: UploadAnswer): boolean =>
+  status === 401 && !isNoAccessBody(body);
+
+const uploadedPaths = (body: unknown): string[] =>
+  (Array.isArray(body) ? body : []).map((item: unknown) => {
+    if (typeof item === "string") return item;
+    if (typeof item !== "object" || item === null) return "";
+    const entry = item as Record<string, unknown>;
+    const location =
+      entry.Location ?? entry.location ?? entry.path ?? entry.Path;
+    return typeof location === "string" ? location : "";
+  });
+
 export function useApi() {
   const { data: session, status: sessionStatus } = useSession();
   const token = session?.accessToken;
@@ -193,10 +227,17 @@ export function useApi() {
 
   // Publish refreshed credentials before request effects run. A callback
   // retained by an earlier account must never send the new account's token.
-  const credentialsRef = useRef({ token, principalId });
   useLayoutEffect(() => {
-    credentialsRef.current = { token, principalId };
-  }, [token, principalId]);
+    if (sessionStatus !== "loading") publishSession(session);
+  }, [session, sessionStatus]);
+
+  const usableToken = useCallback((): string => {
+    const held = currentSession();
+    if (!hasToken || !held?.accessToken || principalOf(held) !== principalId) {
+      throw new Error(ApiErrorMessage.NO_AUTH_TOKEN);
+    }
+    return held.accessToken;
+  }, [hasToken, principalId]);
 
   // Identity resolves only when all four conditions hold. A missing or blank
   // id is never substituted with an email, a display name or claims decoded
@@ -227,9 +268,13 @@ export function useApi() {
       policy?: AuthRetryPolicy,
       reportNetworkFailure: typeof reportGatewayError = reportGatewayError,
     ): Promise<Response> => {
-      const { token, principalId: currentPrincipalId } = credentialsRef.current;
-      if (!hasToken || !token || principalId !== currentPrincipalId) {
-        throw new Error(ApiErrorMessage.NO_AUTH_TOKEN);
+      let token = usableToken();
+      const renewal = ensureFreshToken(
+        policy?.cancelBeforeSending ?? options.signal,
+      );
+      if (renewal) {
+        await renewal;
+        token = usableToken();
       }
 
       const url = gatewayRequestUrl(baseUrl, endpoint);
@@ -274,7 +319,7 @@ export function useApi() {
         throw error;
       }
     },
-    [hasToken, baseUrl, principalId],
+    [usableToken, baseUrl],
   );
 
   // -------------------------------------------------------------------------
@@ -605,7 +650,7 @@ export function useApi() {
             "X-Request-Type": "addDatasetToCollection",
           },
         },
-        signal ? { retryOn401: false } : undefined,
+        signal ? { retryOn401: false, cancelBeforeSending: signal } : undefined,
       );
 
       if (!response.ok) {
@@ -846,7 +891,7 @@ export function useApi() {
       query: string,
       options: { signal?: AbortSignal } = {},
     ): Promise<ClassificationOutcome> => {
-      if (!credentialsRef.current.token) return { ok: false, kind: "auth" };
+      if (!currentSession()?.accessToken) return { ok: false, kind: "auth" };
       return classifyIntentRequest(makeRequest, query, options);
     },
     [makeRequest],
@@ -1254,7 +1299,7 @@ export function useApi() {
       datasetId: string,
       { signal }: { signal?: AbortSignal } = {},
     ): Promise<DatasetRecommendationsResult> => {
-      if (!credentialsRef.current.token) return { status: "failed" };
+      if (!currentSession()?.accessToken) return { status: "failed" };
 
       // Everything below answers with a result: building the URL can throw
       // too (a URIError on a malformed id).
@@ -1321,7 +1366,7 @@ export function useApi() {
       datasetId: string,
       { signal }: { signal?: AbortSignal } = {},
     ): Promise<DatasetFeatures | FeaturesUnread> => {
-      if (!credentialsRef.current.token) return featuresUnread();
+      if (!currentSession()?.accessToken) return featuresUnread();
       try {
         const endpoint = `/dataset/${encodeURIComponent(
           datasetId,
@@ -1603,10 +1648,6 @@ export function useApi() {
       onProgress?: (loaded: number, total: number) => void,
     ): Promise<string[]> => {
       if (!files.length) return [];
-      const { token, principalId: currentPrincipalId } = credentialsRef.current;
-      if (!hasToken || !token || principalId !== currentPrincipalId) {
-        throw new Error(ApiErrorMessage.NO_AUTH_TOKEN);
-      }
       const url = gatewayRequestUrl(baseUrl, "/storage/upload/dataset");
       logApiRequest("uploadDatasetFiles", {
         endpoint: "/storage/upload/dataset",
@@ -1618,84 +1659,81 @@ export function useApi() {
         formData.append(`file${index + 1}`, file);
       });
 
-      return new Promise((resolve, reject) => {
-        const xhr = new XMLHttpRequest();
+      const sendFiles = (token: string) =>
+        new Promise<UploadAnswer>((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
 
-        xhr.upload.addEventListener("progress", (event) => {
-          if (event.lengthComputable && onProgress) {
-            onProgress(event.loaded, event.total);
-          }
-        });
+          xhr.upload.addEventListener("progress", (event) => {
+            if (event.lengthComputable && onProgress) {
+              onProgress(event.loaded, event.total);
+            }
+          });
 
-        xhr.addEventListener("load", () => {
-          if (xhr.status === 401 && typeof window !== "undefined") {
-            if (window.location.pathname !== getLogoutUrl()) {
-              window.location.href = getLogoutUrl();
-            }
-            reject(new Error(ApiErrorMessage.NO_AUTH_TOKEN));
-            return;
-          }
-          if (xhr.status < 200 || xhr.status >= 300) {
-            let errorData: unknown;
-            try {
-              errorData = JSON.parse(xhr.responseText);
-            } catch {
-              /* not JSON: classified as generic */
-            }
+          xhr.addEventListener("load", () => {
+            resolve(uploadAnswer(xhr.status, xhr.responseText));
+          });
+
+          xhr.addEventListener("error", (event) => {
             reject(
               reportGatewayError(
                 "uploadDatasetFiles",
-                gatewayErrorFromResponse(xhr.status, errorData),
+                gatewayErrorFromNetworkFailure(event),
               ),
             );
-            return;
-          }
-          try {
-            const result = JSON.parse(xhr.responseText);
-            const rawPaths = Array.isArray(result) ? result : [];
-            const paths = rawPaths.map((item: unknown) => {
-              if (typeof item === "string") return item;
-              if (typeof item === "object" && item !== null) {
-                const obj = item as Record<string, unknown>;
-                const loc =
-                  obj.Location ?? obj.location ?? obj.path ?? obj.Path;
-                return typeof loc === "string" ? loc : "";
-              }
-              return "";
-            });
-            logApiResponse("uploadDatasetFiles", {
-              pathCount: paths.length,
-            });
-            resolve(paths);
-          } catch {
+          });
+
+          xhr.addEventListener("abort", () => {
             reject(new Error(ApiErrorMessage.UPLOAD_DATASET_FAILED));
-          }
-        });
+          });
 
-        xhr.addEventListener("error", (event) => {
-          reject(
-            reportGatewayError(
-              "uploadDatasetFiles",
-              gatewayErrorFromNetworkFailure(event),
-            ),
+          xhr.open("POST", url);
+          xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+          xhr.setRequestHeader("oauth2", token);
+          xhr.setRequestHeader(
+            "Cache-Control",
+            "no-cache, no-store, must-revalidate",
           );
+          xhr.send(formData);
         });
 
-        xhr.addEventListener("abort", () => {
-          reject(new Error(ApiErrorMessage.UPLOAD_DATASET_FAILED));
-        });
+      let token = usableToken();
+      const renewal = ensureFreshToken();
+      if (renewal) {
+        await renewal;
+        token = usableToken();
+      }
+      let answer = await sendFiles(token);
 
-        xhr.open("POST", url);
-        xhr.setRequestHeader("Authorization", `Bearer ${token}`);
-        xhr.setRequestHeader("oauth2", token);
-        xhr.setRequestHeader(
-          "Cache-Control",
-          "no-cache, no-store, must-revalidate",
+      if (isExpiredSession(answer)) {
+        const renewed = await renewRejectedToken(token);
+        if (renewed?.accessToken && !renewed.error) {
+          if (principalOf(renewed) !== principalId) {
+            throw new Error(ApiErrorMessage.NO_AUTH_TOKEN);
+          }
+          if (renewed.accessToken !== token) {
+            answer = await sendFiles(renewed.accessToken);
+          }
+        }
+      }
+
+      if (isExpiredSession(answer)) {
+        redirectToLogout();
+        throw new Error(ApiErrorMessage.NO_AUTH_TOKEN);
+      }
+      if (answer.status < 200 || answer.status >= 300) {
+        throw reportGatewayError(
+          "uploadDatasetFiles",
+          gatewayErrorFromResponse(answer.status, answer.body),
         );
-        xhr.send(formData);
-      });
+      }
+      if (answer.body === undefined) {
+        throw new Error(ApiErrorMessage.UPLOAD_DATASET_FAILED);
+      }
+      const paths = uploadedPaths(answer.body);
+      logApiResponse("uploadDatasetFiles", { pathCount: paths.length });
+      return paths;
     },
-    [hasToken, baseUrl, principalId],
+    [usableToken, baseUrl, principalId],
   );
 
   const onboardDataset = useCallback(

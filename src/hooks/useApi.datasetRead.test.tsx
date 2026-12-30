@@ -215,7 +215,7 @@ it("retries a read's 401 once when the same account refreshes during the request
   finishRequest(new Response(null, { status: 401 }));
 
   await expect(pending).resolves.toEqual({ id: "ds" });
-  expect(getSession).toHaveBeenCalledTimes(1);
+  expect(getSession).not.toHaveBeenCalled();
   expect(
     fetch.mock.calls.map(([, init]) =>
       new Headers(init.headers).get("Authorization"),

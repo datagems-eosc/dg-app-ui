@@ -4,9 +4,11 @@ declare module "next-auth" {
   interface Session {
     accessToken?: string;
     error?: string;
+    accessTokenExpiresAt?: number;
+    serverTime?: number;
     /**
-     * The existing `DefaultSession` fields are kept exactly as they are; the
-     * only addition is an **optional** stable principal id.
+     * The existing `DefaultSession` fields are kept exactly as they are, with
+     * an **optional** stable principal id added.
      *
      * Source basis at the pinned revision: the installed Keycloak provider maps
      * `profile.sub` to `user.id`, the JWT callback stores `token.user = user`

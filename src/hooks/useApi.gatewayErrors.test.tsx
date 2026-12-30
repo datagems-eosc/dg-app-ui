@@ -1,4 +1,4 @@
-import { renderHook } from "@testing-library/react";
+import { renderHook, waitFor } from "@testing-library/react";
 import { getSession } from "next-auth/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -89,8 +89,8 @@ describe("useApi Gateway error messages", () => {
         new AbortController().signal,
       ),
     ).rejects.toMatchObject({ details: { status: 401 } });
+    await waitFor(() => expect(getSession).toHaveBeenCalledOnce());
     expect(fetch).toHaveBeenCalledTimes(1);
-    expect(getSession).not.toHaveBeenCalled();
   });
 
   it("fails before sending a request when the Gateway URL is missing", async () => {

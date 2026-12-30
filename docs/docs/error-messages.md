@@ -56,7 +56,7 @@ Gateway versions before v2.0.0 return `message` as an object (`source`, `statusC
 
 ## No access versus an expired session
 
-On a 401 the UI normally refreshes the session, retries once, and sends the user to sign in if that fails. Some Gateway endpoints answer "no access" with 401 and `code` 101 instead of 403. Such a response is handed back to the screen as it is: no refresh, no retry and no sign-out. Any other 401, including one with an empty body, keeps the refresh and sign-in behaviour.
+On a 401 the UI normally renews the session, sends the call once more, and sends the user to sign in if that fails. Changes that must not be repeated return the 401 to the screen and only start the renewal. See [Login](login.md#token-renewal). Some Gateway endpoints answer "no access" with 401 and `code` 101 instead of 403. Such a response, also for a file upload, is handed back to the screen as it is: no renewal, no second attempt and no sign-out. Any other 401, including one with an empty body, keeps the renewal and sign-in behaviour.
 
 ## Dataset onboarding
 
