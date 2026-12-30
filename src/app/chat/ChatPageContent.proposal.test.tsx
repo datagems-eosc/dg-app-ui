@@ -159,6 +159,9 @@ const READ_FAILED =
 const proposalButton = () =>
   screen.findByRole("button", { name: /^Answer from/ });
 
+const requestsSettled = () =>
+  waitFor(() => expect(screen.getByRole("textbox")).toBeEnabled());
+
 beforeEach(() => {
   vi.clearAllMocks();
   sessionStorage.clear();
@@ -294,8 +297,6 @@ describe("ChatPageContent – a proposal in an open conversation", () => {
     userEvent.type(screen.getByRole("textbox"), `${QUESTION}{Enter}`);
   const row = (name: string) =>
     screen.getAllByRole("checkbox", { name: new RegExp(name) })[0];
-  const requestsSettled = () =>
-    waitFor(() => expect(screen.getByRole("textbox")).toBeEnabled());
 
   it("is answered by the same question typed again, even when that fails", async () => {
     await openConversation();
@@ -531,6 +532,44 @@ describe("ChatPageContent – the first turn while its conversation opens", () =
     await waitFor(async () => expect(await proposalButton()).toBeEnabled());
     expect(screen.getByText(NOT_PROPOSED)).toBeInTheDocument();
   });
+
+  const searchable = DATASETS.map((dataset) => ({
+    dataset: { ...dataset, permissions: ["searchdataset"] },
+  }));
+  const leftOut = {
+    dataset: { id: "ds-3", permissions: ["browsedataset"] },
+  };
+
+  it.each([
+    ["nothing", [leftOut], []],
+    [
+      "the same datasets and leaves none out",
+      [...searchable, leftOut],
+      searchable,
+    ],
+  ])(
+    "drops that notice when the next search finds %s",
+    async (_name, first, next) => {
+      api.searchCrossDataset.mockResolvedValue({ result: first });
+      await askFirst();
+      render(<ChatPageContent />);
+      expect(await screen.findByText(NOT_PROPOSED)).toBeInTheDocument();
+      await requestsSettled();
+      for (const checkbox of screen.queryAllByRole("checkbox")) {
+        await userEvent.click(checkbox);
+        expect(screen.queryByText(NOT_PROPOSED)).toBeNull();
+      }
+
+      api.searchCrossDataset.mockResolvedValue({ result: next });
+      await userEvent.type(screen.getByRole("textbox"), "wind in Bern{Enter}");
+      await waitFor(() =>
+        expect(api.searchCrossDataset).toHaveBeenCalledTimes(2),
+      );
+      await requestsSettled();
+
+      expect(screen.queryByText(NOT_PROPOSED)).toBeNull();
+    },
+  );
 
   it("keeps the same reply when nothing found can be searched", async () => {
     api.searchCrossDataset.mockResolvedValue({

@@ -31,7 +31,7 @@ import {
   dropNotice,
   type ResolvedHandover,
 } from "@/lib/chatSelection/resolve";
-import { firstTurns } from "@/lib/firstTurns";
+import { type FirstTurn, firstTurns } from "@/lib/firstTurns";
 import { type ShownError, shownError } from "@/lib/gatewayError";
 import { handoffStore } from "@/lib/intentRouting/handoffStore";
 import { logError } from "@/lib/logger";
@@ -64,7 +64,7 @@ interface ChatProps {
   onSelectedDatasetsChange: (selected: string[]) => void;
   followSelection?: (selected: readonly string[]) => void;
   conversationId?: string | null;
-  firstTurn?: Message[];
+  firstTurn?: FirstTurn;
   initialMessages?: ConversationMessage[]; // undefined while loading, [] when loaded and empty
   historyError?: ShownError;
   /** The conversation continues beyond `initialMessages`. */
@@ -105,7 +105,7 @@ export default function Chat({
   onSelectedDatasetsChange,
   followSelection,
   conversationId,
-  firstTurn = [],
+  firstTurn,
   initialMessages,
   historyError,
   hasLaterMessages = false,
@@ -116,9 +116,11 @@ export default function Chat({
   saveSelection,
 }: ChatProps) {
   // Store only Message[] for UI rendering
-  const [messages, setMessages] = useState<Message[]>(firstTurn);
+  const [messages, setMessages] = useState<Message[]>(
+    firstTurn?.messages ?? [],
+  );
   const [firstTurnIds] = useState(
-    () => new Set(firstTurn.map((message) => message.id)),
+    () => new Set(firstTurn?.messages.map((message) => message.id)),
   );
   const askedBeforeHistoryRef = useRef<string | null>(null);
   const [failedQuestionId, setFailedQuestionId] = useState<string>();
@@ -282,15 +284,26 @@ export default function Chat({
     text: string;
     selection: string;
   }>();
+  const [isFirstTurnNoticeCurrent, setIsFirstTurnNoticeCurrent] =
+    useState(true);
   const raiseNotice = useCallback(
-    (text: string | undefined, selection: string[]) =>
-      setLocalNotice(text ? { text, selection: selection.join() } : undefined),
+    (text: string | undefined, selection: string[]) => {
+      setIsFirstTurnNoticeCurrent(false);
+      setLocalNotice(text ? { text, selection: selection.join() } : undefined);
+    },
     [],
   );
+  const firstTurnNotice =
+    isFirstTurnNoticeCurrent &&
+    firstTurn?.datasetIds.join() === selectedDatasets.join()
+      ? firstTurn.notice
+      : undefined;
   const notice =
     (localNotice?.selection === selectedDatasets.join()
       ? localNotice.text
-      : undefined) ?? selectionNotice;
+      : undefined) ??
+    selectionNotice ??
+    firstTurnNotice;
 
   useEffect(() => {
     if (notice) setShowSelectedPanel(true);

@@ -13,6 +13,12 @@ Chat reads two response shapes into the same parts:
 
 The first question and answer of a new chat stay on screen while the address changes to the new conversation. `src/lib/firstTurns.ts` hands them over in memory, and the stored conversation replaces them once it is read. After a reload only the stored conversation is shown.
 
+When the first question of a new chat fails after its conversation was created, the next question is asked in that conversation, and the datasets selected at that time are saved to it.
+
+A search that finds no datasets the user can search is answered with "No datasets matched your question. Try rephrasing it or ask about another topic." When a reopened conversation has a search result whose datasets can't be checked, the answer is "The datasets found for this question aren't available now." instead.
+
+A reopened conversation selects the datasets chosen in this tab, else those saved to the conversation, else those of its latest proposal. Only datasets the user can still search are selected.
+
 A user who leaves a new chat while its first question runs, or clicks **Chat** in the menu, is not brought back when the answer arrives. The question still finishes, and its conversation stays in Recent Chats.
 
 ## Parts

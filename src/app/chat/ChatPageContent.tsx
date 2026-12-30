@@ -331,20 +331,12 @@ export function ChatPageContent({
       : keepSearchableStoredResults(historyPage.items, reopened.searchable);
   }, [historyPage, conversationId, reopened]);
 
-  const firstTurnNotice =
-    firstTurn?.conversationId === conversationId &&
-    firstTurn?.datasetIds.join() === selectedDatasets.join()
-      ? firstTurn.notice
-      : undefined;
-
   const chat = (
     <Chat
       key={conversationId ?? "new"}
       selectedDatasets={selectedDatasets}
       selectedDatasetNames={handover.names}
-      selectionNotice={
-        handover.notice ?? shownReopenedNotice ?? firstTurnNotice
-      }
+      selectionNotice={handover.notice ?? shownReopenedNotice}
       followSelection={handover.follow}
       isSelectionLoading={handover.isLoading || isReopening}
       onSelectedDatasetsChange={(datasets) => {
@@ -373,9 +365,7 @@ export function ChatPageContent({
       }}
       conversationId={conversationId}
       firstTurn={
-        firstTurn?.conversationId === conversationId
-          ? firstTurn?.messages
-          : undefined
+        firstTurn?.conversationId === conversationId ? firstTurn : undefined
       }
       initialMessages={historyMessages}
       historyError={historyError}
