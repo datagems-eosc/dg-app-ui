@@ -2,7 +2,7 @@
 
 import ChatInitialView from "@ui/chat/ChatInitialView";
 import { ChatInput, type ChatInputRef } from "@ui/chat/ChatInput";
-import ChatMessages, { type FailedQuestion } from "@ui/chat/ChatMessages";
+import ChatMessages from "@ui/chat/ChatMessages";
 import { ChatMessagesSkeleton } from "@ui/chat/ChatMessagesSkeleton";
 import type { ChatWorkingStep } from "@ui/chat/chatWorkingStatus";
 import { ErrorMessage } from "@ui/ErrorMessage";
@@ -121,7 +121,7 @@ export default function Chat({
     () => new Set(firstTurn.map((message) => message.id)),
   );
   const askedBeforeHistoryRef = useRef<string | null>(null);
-  const [failedQuestion, setFailedQuestion] = useState<FailedQuestion>();
+  const [failedQuestionId, setFailedQuestionId] = useState<string>();
   const createdConversationRef = useRef<string | null>(null);
   const [isHistoryPending, setIsHistoryPending] = useState(
     Boolean(conversationId),
@@ -195,7 +195,8 @@ export default function Chat({
       newChatCountRef.current += 1;
       createdConversationRef.current = null;
       setMessages([]);
-      setFailedQuestion(undefined);
+      setFailedQuestionId(undefined);
+      setError(null);
       setIsLoading(false);
       setIsGeneratingAIResponse(false);
     });
@@ -527,9 +528,9 @@ export default function Chat({
   };
 
   const dropFailedQuestion = () => {
-    if (!failedQuestion) return;
-    setFailedQuestion(undefined);
-    setMessages((prev) => prev.filter(({ id }) => id !== failedQuestion.id));
+    if (!failedQuestionId) return;
+    setFailedQuestionId(undefined);
+    setMessages((prev) => prev.filter(({ id }) => id !== failedQuestionId));
   };
 
   const appendQuestion = (question: Message) => {
@@ -609,13 +610,10 @@ export default function Chat({
       }
     } catch (err: unknown) {
       if (hasLeftNewChat()) return;
-      setFailedQuestion({
-        id: question.id,
-        error: shownError(
-          err,
-          uiMessageOr(err, ApiErrorMessage.UNEXPECTED_ERROR),
-        ),
-      });
+      setFailedQuestionId(question.id);
+      setError(
+        shownError(err, uiMessageOr(err, ApiErrorMessage.UNEXPECTED_ERROR)),
+      );
     } finally {
       if (!hasLeftNewChat()) {
         setIsLoading(false);
@@ -882,7 +880,6 @@ export default function Chat({
                 >
                   <ChatMessages
                     messages={shownMessages}
-                    failedQuestion={failedQuestion}
                     isMessagesLoading={isMessagesLoading}
                     pendingStep={
                       isGeneratingAIResponse ? workingStep : undefined

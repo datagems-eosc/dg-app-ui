@@ -240,7 +240,7 @@ export const ChatInput = React.forwardRef<ChatInputRef, ChatInputProps>(
           </div>
 
           {error && (
-            <div className="text-red-500 text-sm mt-2">
+            <div role="alert" className="text-red-500 text-sm mt-2">
               <ErrorMessage error={error} />
             </div>
           )}

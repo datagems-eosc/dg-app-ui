@@ -76,9 +76,13 @@ vi.mock("@ui/chat/ChatInput", () => ({
     selection?: { count: number | undefined; onOpen: () => void };
   }) => (
     <div>
-      {props.error ? <p>Input error: {props.error.text}</p> : null}
-      {props.error?.reference ? (
-        <p>{`reference ${props.error.reference}`}</p>
+      {props.error ? (
+        <div role="alert">
+          <p>Input error: {props.error.text}</p>
+          {props.error.reference ? (
+            <p>{`reference ${props.error.reference}`}</p>
+          ) : null}
+        </div>
       ) : null}
       {props.isLoading ? <p>Sending...</p> : null}
       {props.disabled ? <p>Input locked</p> : null}
@@ -111,7 +115,6 @@ vi.mock("@ui/chat/ChatInput", () => ({
 vi.mock("@ui/chat/ChatMessages", () => ({
   default: ({
     messages,
-    failedQuestion,
     pendingStep,
     onDatasetProposalConfirm,
     onDatasetProposalToggle,
@@ -129,10 +132,6 @@ vi.mock("@ui/chat/ChatMessages", () => ({
       datasetProposalSubmitting?: boolean;
       datasetProposalResolved?: boolean;
     }[];
-    failedQuestion?: {
-      id: string;
-      error: { text: string; reference?: string };
-    };
     pendingStep?: string;
     onDatasetProposalConfirm?: (id: string) => void;
     onDatasetProposalToggle?: (id: string, title: string) => void;
@@ -186,14 +185,6 @@ vi.mock("@ui/chat/ChatMessages", () => ({
             <button type="button" onClick={() => onSourcesClick?.(m.id)}>
               Sources
             </button>
-          ) : null}
-          {failedQuestion?.id === m.id ? (
-            <p role="alert">
-              {failedQuestion.error.text}
-              {failedQuestion.error.reference
-                ? ` reference ${failedQuestion.error.reference}`
-                : null}
-            </p>
           ) : null}
         </li>
       ))}
@@ -858,17 +849,19 @@ describe("Chat – working status", () => {
     expect(screen.queryByText(/^Working:/)).not.toBeInTheDocument();
   });
 
-  it("shows the classified message and its reference under the question", async () => {
+  it("shows the classified message and its reference at the question box", async () => {
     api.searchCrossDataset.mockRejectedValue(
       gatewayErrorFromResponse(424, upstreamFailureBody(503)),
     );
     renderChat();
     await send();
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      `The service is temporarily unavailable. reference ${CORRELATION_ID}`,
-    );
-    expect(screen.queryByText(/^Input error/)).toBeNull();
+    expect(
+      await screen.findByText(
+        "Input error: The service is temporarily unavailable.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText(`reference ${CORRELATION_ID}`)).toBeInTheDocument();
   });
 
   it("shows fixed copy, not the text of an error the UI did not write", async () => {
@@ -879,7 +872,7 @@ describe("Chat – working status", () => {
     await send();
 
     expect(
-      await screen.findByText("An unexpected error occurred"),
+      await screen.findByText("Input error: An unexpected error occurred"),
     ).toBeInTheDocument();
     expect(screen.queryByText(/Unexpected token/)).not.toBeInTheDocument();
   });
@@ -1011,7 +1004,9 @@ describe("Chat – working status", () => {
     expect(await screen.findByText("Working: in-dataset")).toBeInTheDocument();
     await act(async () => answer.resolve({}));
     expect(screen.queryByText(/^Working:/)).not.toBeInTheDocument();
-    expect(screen.getByText("Failed to search in data")).toBeInTheDocument();
+    expect(
+      screen.getByText("Input error: Failed to search in data"),
+    ).toBeInTheDocument();
   });
 
   it("removes the working status when answering from confirmed datasets fails", async () => {
@@ -1160,15 +1155,16 @@ describe("Chat – a failed question", () => {
         selectedDatasets: ["ds-1"],
       },
     ],
-  ])("stays in %s with its error under it", async (_name, props) => {
+  ])("stays in %s with its error at the question box", async (_name, props) => {
     failNext();
     renderChat(props);
     await send();
 
     expect(questions()).toHaveLength(1);
-    expect(questions()[0]).toContainElement(screen.getByRole("alert"));
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Input error: An unexpected error occurred",
+    );
     expect(screen.getByLabelText("Message")).toHaveValue("");
-    expect(screen.queryByText(/^Input error/)).toBeNull();
     expect(push).not.toHaveBeenCalled();
     if (!props.initialMessages) return;
     expect(
@@ -1182,7 +1178,8 @@ describe("Chat – a failed question", () => {
     renderChat();
     await send();
 
-    expect(questions()[0]).toHaveTextContent(
+    expect(questions()).toHaveLength(1);
+    expect(screen.getByRole("alert")).toHaveTextContent(
       "No authentication token found. Please log in again.",
     );
   });
@@ -1202,7 +1199,7 @@ describe("Chat – a failed question", () => {
     expect(push).toHaveBeenCalledExactlyOnceWith("/chat/conv-1");
   });
 
-  it("moves its error when another question fails too", async () => {
+  it("is replaced by another question that fails too", async () => {
     failNext();
     renderChat();
     await send();
@@ -1210,9 +1207,8 @@ describe("Chat – a failed question", () => {
     await send("snow in Bern");
 
     expect(questions()).toHaveLength(0);
-    expect(questions("snow in Bern")[0]).toContainElement(
-      screen.getByRole("alert"),
-    );
+    expect(questions("snow in Bern")).toHaveLength(1);
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
   });
 
   it("asks the next question with the changed selection, saved to its conversation first", async () => {
@@ -1254,7 +1250,8 @@ describe("Chat – a failed question", () => {
     api.persistConversation.mockRejectedValueOnce(new Error("502"));
     renderChat();
     await send();
-    expect(questions()[0]).toContainElement(screen.getByRole("alert"));
+    expect(questions()).toHaveLength(1);
+    expect(screen.getByRole("alert")).toBeInTheDocument();
     await send();
 
     expect(api.persistConversation).toHaveBeenCalledTimes(2);
@@ -1378,7 +1375,6 @@ describe("Chat – a failed question", () => {
     });
 
     expect(screen.getByText(/^Input error/)).toBeInTheDocument();
-    expect(screen.queryByRole("alert")).toBeNull();
   });
 });
 
@@ -1986,9 +1982,7 @@ describe("Chat – Home handoff", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "An unexpected error occurred",
     );
-    expect(screen.getByText(ORIGINAL, { selector: "li" })).toContainElement(
-      screen.getByRole("alert"),
-    );
+    expect(screen.getByText(ORIGINAL, { selector: "li" })).toBeVisible();
     expect(screen.getByLabelText("Message")).toHaveValue("");
     expect(api.persistConversation).toHaveBeenCalledTimes(1);
   });
