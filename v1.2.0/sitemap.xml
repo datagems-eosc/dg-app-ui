@@ -49,6 +49,10 @@
          <lastmod>2026-12-30</lastmod>
     </url>
     <url>
+         <loc>https://datagems-eosc.github.io/dg-app-ui/v1.2.0/interfaces/</loc>
+         <lastmod>2026-12-30</lastmod>
+    </url>
+    <url>
          <loc>https://datagems-eosc.github.io/dg-app-ui/v1.2.0/licence-report/</loc>
          <lastmod>2026-12-30</lastmod>
     </url>
@@ -61,19 +65,15 @@
          <lastmod>2026-12-30</lastmod>
     </url>
     <url>
-         <loc>https://datagems-eosc.github.io/dg-app-ui/v1.2.0/login/</loc>
-         <lastmod>2026-12-30</lastmod>
-    </url>
-    <url>
          <loc>https://datagems-eosc.github.io/dg-app-ui/v1.2.0/onboarding/</loc>
          <lastmod>2026-12-30</lastmod>
     </url>
     <url>
-         <loc>https://datagems-eosc.github.io/dg-app-ui/v1.2.0/security/</loc>
+         <loc>https://datagems-eosc.github.io/dg-app-ui/v1.2.0/qa/</loc>
          <lastmod>2026-12-30</lastmod>
     </url>
     <url>
-         <loc>https://datagems-eosc.github.io/dg-app-ui/v1.2.0/smart-search/</loc>
+         <loc>https://datagems-eosc.github.io/dg-app-ui/v1.2.0/security/</loc>
          <lastmod>2026-12-30</lastmod>
     </url>
     <url>
@@ -93,31 +93,11 @@
          <lastmod>2026-12-30</lastmod>
     </url>
     <url>
-         <loc>https://datagems-eosc.github.io/dg-app-ui/v1.2.0/storybook-interactive-components/</loc>
-         <lastmod>2026-12-30</lastmod>
-    </url>
-    <url>
-         <loc>https://datagems-eosc.github.io/dg-app-ui/v1.2.0/storybook-modal-components/</loc>
-         <lastmod>2026-12-30</lastmod>
-    </url>
-    <url>
-         <loc>https://datagems-eosc.github.io/dg-app-ui/v1.2.0/storybook-navigation-components/</loc>
-         <lastmod>2026-12-30</lastmod>
-    </url>
-    <url>
-         <loc>https://datagems-eosc.github.io/dg-app-ui/v1.2.0/storybook-specialized-components/</loc>
-         <lastmod>2026-12-30</lastmod>
-    </url>
-    <url>
          <loc>https://datagems-eosc.github.io/dg-app-ui/v1.2.0/storybook/</loc>
          <lastmod>2026-12-30</lastmod>
     </url>
     <url>
-         <loc>https://datagems-eosc.github.io/dg-app-ui/v1.2.0/ui-components/</loc>
-         <lastmod>2026-12-30</lastmod>
-    </url>
-    <url>
-         <loc>https://datagems-eosc.github.io/dg-app-ui/v1.2.0/images/storybook/</loc>
+         <loc>https://datagems-eosc.github.io/dg-app-ui/v1.2.0/user-guide/</loc>
          <lastmod>2026-12-30</lastmod>
     </url>
 </urlset>
