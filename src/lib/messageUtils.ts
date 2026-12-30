@@ -1,37 +1,123 @@
 import type { ConversationMessage } from "@/app/chat/page";
+import type { ReadAnswer } from "@/lib/answerParts/parts";
+import { readAnswer } from "@/lib/answerParts/readAnswer";
+import { type OutputsAnswer, readOutputs } from "@/lib/answerParts/readOutputs";
 import { ApiErrorMessage } from "@/lib/apiErrors";
+import { type GatewayError, ownCopy } from "@/lib/gatewayError";
 import { logWarn } from "@/lib/logger";
-import type { Message } from "@/types/chat";
+import { toProposedDatasets } from "@/lib/proposedDataset";
+import type { Message, ProposedDataset } from "@/types/chat";
 
-/**
- * The Gateway's in-data answer status: a numeric enum (0 Success, 1 Error;
- * dg-app-api InDataExplorationBuilder), accepted as text too. Anything else,
- * including a missing status, is not a failure.
- */
-const isFailedAnswer = (status: unknown): boolean =>
-  status === 1 ||
-  (typeof status === "string" && status.toLowerCase() === "error");
+const errorField = (
+  error: GatewayError | null,
+  text: ApiErrorMessage,
+): Pick<Message, "error"> => (error ? { error: ownCopy(error, text) } : {});
 
-const isEmptyAnswer = (entries: unknown): boolean => {
-  const result = Array.isArray(entries)
-    ? (entries[0] as { result?: { kind?: unknown; table?: unknown } })?.result
-    : undefined;
-  return !result?.table || result.kind === 0;
-};
-
-/** A failed answer shows only the cannot-answer copy: no SQL, table or map. */
 const failedAnswerMessage = (
   id: string,
   timestamp: Message["timestamp"],
   datasetIds: string[],
+  error: GatewayError | null,
 ): Message => ({
   id,
   type: "ai",
   content: ApiErrorMessage.ANSWER_FAILED,
+  ...errorField(error, ApiErrorMessage.ANSWER_FAILED),
   timestamp,
   sources: datasetIds.length,
   relatedDatasetIds: datasetIds,
 });
+
+type Coordinates = Pick<Message, "latitude" | "longitude">;
+
+interface AnswerPayload extends OutputsAnswer {
+  data?: { InputParams?: unknown };
+  entries?: unknown;
+}
+
+const hasOutputsShape = ({ outputs, errors }: AnswerPayload): boolean =>
+  outputs != null || errors != null;
+
+function readPayload(
+  payload: AnswerPayload,
+  askedDatasetIds: string[],
+): ReadAnswer {
+  return hasOutputsShape(payload)
+    ? readOutputs(payload, askedDatasetIds)
+    : readAnswer(payload, askedDatasetIds);
+}
+
+function answerMessage(
+  id: string,
+  timestamp: Message["timestamp"],
+  answer: ReadAnswer,
+  askedDatasetIds: string[],
+  coordinates: Coordinates,
+): Message {
+  const { parts, hasMissingPart, sourceIds, error } = answer;
+  if (parts.length === 0) {
+    return failedAnswerMessage(id, timestamp, askedDatasetIds, error);
+  }
+  const hasTable = parts.some((part) => part.type === "table");
+  return {
+    id,
+    type: "ai",
+    content: "",
+    timestamp,
+    parts,
+    hasMissingPart,
+    ...errorField(error, ApiErrorMessage.ANSWER_PART_FAILED),
+    sources: sourceIds.length,
+    relatedDatasetIds: sourceIds,
+    ...(hasTable && coordinates),
+  };
+}
+
+const numberOrUndefined = (value: unknown): number | undefined =>
+  typeof value === "number" ? value : undefined;
+
+function savedCoordinates(payload: AnswerPayload): Coordinates {
+  const params = payload.data?.InputParams;
+  if (!Array.isArray(params)) return {};
+  const param = params.find(
+    (item) =>
+      item && typeof item === "object" && "lat" in item && "lon" in item,
+  );
+  return {
+    latitude: numberOrUndefined(param?.lat),
+    longitude: numberOrUndefined(param?.lon),
+  };
+}
+
+function newCoordinates(payload: AnswerPayload): Coordinates {
+  const params = payload.data?.InputParams;
+  const param = Array.isArray(params) ? params[0] : undefined;
+  if (!param?.lat || !param?.lon) return {};
+  return {
+    latitude: numberOrUndefined(param.lat),
+    longitude: numberOrUndefined(param.lon),
+  };
+}
+
+function logNewAnswer({
+  parts,
+  hasMissingPart,
+  hasFailed,
+  error,
+  logDetails,
+}: ReadAnswer): void {
+  const tracedError = error?.correlationId ? { error: error.details } : null;
+  if (parts.length === 0) {
+    logWarn(
+      hasFailed ? "In-data answer failed" : "In-data answer had no result",
+      ...(tracedError ? [tracedError] : []),
+    );
+    return;
+  }
+  if (hasMissingPart || parts.some((part) => part.type === "unsupported")) {
+    logWarn("In-data answer shown in part", { ...logDetails, ...tracedError });
+  }
+}
 
 function getMessageId(msg: unknown, idx: number): string {
   if (
@@ -45,18 +131,19 @@ function getMessageId(msg: unknown, idx: number): string {
   return String(idx);
 }
 
-interface DatasetPayloadItem {
-  dataset?: { id?: string; code?: string; name?: string };
-}
-
 type MessageType = "user" | "ai";
+
+export const NO_DATASETS_MATCHED =
+  "No datasets matched your question. Try rephrasing it or ask about another topic.";
+
+export const DATASETS_UNAVAILABLE =
+  "The datasets found for this question aren't available now.";
 
 export function parseConversationMessage(
   msg: ConversationMessage,
   idx: number,
 ): Message {
   let content = "";
-  let tableData: Message["tableData"] | undefined;
 
   if (msg.kind === 0) {
     // User message (old format) - extract query
@@ -74,25 +161,13 @@ export function parseConversationMessage(
   } else if (msg.kind === 1) {
     // AI message (old format) - extract dataset names from payload array
     let relatedDatasetIds: string[] = [];
-    let datasetProposal: Array<{ id: string; title: string }> = [];
+    let datasetProposal: ProposedDataset[] = [];
     if (Array.isArray(msg.data?.payload)) {
-      const names = (msg.data.payload as DatasetPayloadItem[])
-        .map((item) => item.dataset?.name)
-        .filter((n: string | undefined) => typeof n === "string");
-
-      relatedDatasetIds = (msg.data.payload as DatasetPayloadItem[])
-        .map((item) => item.dataset?.id)
-        .filter((id: string | undefined) => typeof id === "string") as string[];
-
-      datasetProposal = (msg.data.payload as DatasetPayloadItem[])
-        .map((item) => ({
-          id: item.dataset?.id,
-          title: item.dataset?.name,
-        }))
-        .filter(
-          (entry): entry is { id: string; title: string } =>
-            typeof entry.id === "string" && typeof entry.title === "string",
-        );
+      datasetProposal = toProposedDatasets(
+        msg.data.payload.map((item) => item.dataset),
+      );
+      relatedDatasetIds = datasetProposal.map((dataset) => dataset.id);
+      const names = datasetProposal.map((dataset) => dataset.title);
 
       if (names.length > 0) {
         if (names.length === 1) {
@@ -103,8 +178,7 @@ export function parseConversationMessage(
             .join("\n")}`;
         }
       } else {
-        content =
-          "Given your question, some datasets might be useful, but no names were found.";
+        content = NO_DATASETS_MATCHED;
       }
     } else {
       content =
@@ -118,7 +192,6 @@ export function parseConversationMessage(
       type: "ai" as MessageType,
       content,
       timestamp: msg.createdAt,
-      tableData,
       sources: relatedDatasetIds.length,
       relatedDatasetIds,
       datasetProposal,
@@ -151,102 +224,14 @@ export function parseConversationMessage(
       datasetIds: userDatasetIds,
     };
   } else if (msg.kind === 3) {
-    // AI message (new format) - extract table data if available
-    const payload = msg.data?.payload;
-    if (
-      !payload ||
-      typeof payload !== "object" ||
-      isFailedAnswer((payload as { status?: unknown }).status) ||
-      isEmptyAnswer((payload as { entries?: unknown }).entries)
-    ) {
-      // Logged when it happened, not on every history render.
-      return failedAnswerMessage(
-        msg.id || getMessageId(msg, idx),
-        msg.createdAt,
-        [],
-      );
-    }
-    const relatedDatasetIds: string[] = [];
-    let latitude: number | undefined;
-    let longitude: number | undefined;
-    let sqlQuery: string | undefined;
-
-    // Extract coordinates from InputParams if available
-    if (
-      payload &&
-      typeof payload === "object" &&
-      !Array.isArray(payload) &&
-      "data" in payload &&
-      payload.data &&
-      typeof payload.data === "object" &&
-      "InputParams" in payload.data &&
-      Array.isArray(payload.data.InputParams)
-    ) {
-      const inputParams = payload.data.InputParams;
-      for (const param of inputParams) {
-        if (
-          param &&
-          typeof param === "object" &&
-          "lat" in param &&
-          "lon" in param
-        ) {
-          latitude = typeof param.lat === "number" ? param.lat : undefined;
-          longitude = typeof param.lon === "number" ? param.lon : undefined;
-          break;
-        }
-      }
-    }
-
-    if (
-      payload &&
-      typeof payload === "object" &&
-      !Array.isArray(payload) &&
-      "entries" in payload
-    ) {
-      const entries = (
-        payload as { entries?: Array<{ result?: { table?: any } }> }
-      ).entries;
-      if (entries && entries.length > 0 && entries[0].result?.table) {
-        const entrySql = (entries[0] as any)?.process?.sql as
-          | { query?: unknown; pattern?: unknown }
-          | undefined;
-        const extractedSql =
-          typeof entrySql?.query === "string"
-            ? entrySql.query
-            : typeof entrySql?.pattern === "string"
-              ? entrySql.pattern
-              : null;
-        if (extractedSql && extractedSql.trim().length > 0) {
-          sqlQuery = extractedSql.trim();
-        }
-
-        tableData = entries[0].result.table;
-        const table = entries[0].result.table;
-        if (table.columns && table.rows) {
-          // The data panel is the answer; no heading text above it.
-          content = "";
-        } else {
-          content = "Data analysis completed.";
-        }
-      } else {
-        content = "Analysis completed.";
-      }
-    } else {
-      content = "Analysis completed.";
-    }
-
-    return {
-      id: msg.id || getMessageId(msg, idx),
-      type: "ai" as MessageType,
-      content,
-      timestamp: msg.createdAt,
-      tableData,
-      sqlQuery,
-      sources: relatedDatasetIds.length,
-      relatedDatasetIds,
-      latitude,
-      longitude,
-    };
+    const payload = (msg.data?.payload ?? {}) as AnswerPayload;
+    return answerMessage(
+      msg.id || getMessageId(msg, idx),
+      msg.createdAt,
+      readPayload(payload, []),
+      [],
+      savedCoordinates(payload),
+    );
   }
 
   return {
@@ -254,12 +239,11 @@ export function parseConversationMessage(
     type: ((msg as any)?.kind % 2 === 0 ? "user" : "ai") as MessageType,
     content,
     timestamp: (msg as any)?.createdAt,
-    tableData,
   };
 }
 
-const temporaryMessageId = (): string =>
-  `temp-ai-${Date.now()}-${Math.random().toString(36).substring(7)}`;
+export const temporaryMessageId = (prefix: string): string =>
+  `${prefix}-${Date.now()}-${Math.random().toString(36).substring(7)}`;
 
 export function parseSearchInDataExploreResponse(
   apiResponse: unknown,
@@ -269,106 +253,20 @@ export function parseSearchInDataExploreResponse(
     return null;
   }
 
-  const response = apiResponse as {
-    result?: {
-      question?: string;
-      status?: unknown;
-      data?: {
-        InputParams?: Array<{
-          lat?: number;
-          lon?: number;
-        }>;
-      };
-      entries?: Array<{
-        result?: {
-          table?: {
-            columns: Array<{ columnNumber: number; name: string }>;
-            rows: Array<{
-              rowNumber: number;
-              cells: Array<{ column: string; value: string | number }>;
-            }>;
-          };
-        };
-      }>;
-    };
-  };
-
-  if (!response.result) {
+  const payload = (apiResponse as { result?: AnswerPayload }).result;
+  if (!payload) {
     return null;
   }
 
-  const result = response.result;
-  if (isFailedAnswer(result.status)) {
-    // SQL was generated but failed to run. The service's message is technical
-    // and can quote the question, so it is neither shown nor logged.
-    logWarn("In-data answer failed");
-    return failedAnswerMessage(temporaryMessageId(), new Date(), datasetIds);
-  }
-  if (isEmptyAnswer(result.entries)) {
-    logWarn("In-data answer had no result");
-    return failedAnswerMessage(temporaryMessageId(), new Date(), datasetIds);
-  }
-
-  let tableData: Message["tableData"] | undefined;
-  let sqlQuery: string | undefined;
-  let latitude: number | undefined;
-  let longitude: number | undefined;
-  let content = "Analysis completed.";
-
-  // Extract coordinates from InputParams
-  if (result.data?.InputParams && Array.isArray(result.data.InputParams)) {
-    const inputParam = result.data.InputParams[0];
-    if (inputParam?.lat && inputParam?.lon) {
-      latitude =
-        typeof inputParam.lat === "number" ? inputParam.lat : undefined;
-      longitude =
-        typeof inputParam.lon === "number" ? inputParam.lon : undefined;
-    }
-  }
-
-  // Extract table data from entries
-  if (
-    result.entries &&
-    Array.isArray(result.entries) &&
-    result.entries.length > 0
-  ) {
-    const firstEntry = result.entries[0];
-    const entrySql = (firstEntry as any)?.process?.sql as
-      | { query?: unknown; pattern?: unknown }
-      | undefined;
-    const extractedSql =
-      typeof entrySql?.query === "string"
-        ? entrySql.query
-        : typeof entrySql?.pattern === "string"
-          ? entrySql.pattern
-          : null;
-    if (extractedSql && extractedSql.trim().length > 0) {
-      sqlQuery = extractedSql.trim();
-    }
-
-    const extractedTableData = firstEntry?.result?.table;
-    if (extractedTableData) {
-      tableData = extractedTableData;
-      if (extractedTableData.columns && extractedTableData.rows) {
-        content = "";
-      } else {
-        content = "Data analysis completed.";
-      }
-    }
-  }
-
-  return {
-    id: temporaryMessageId(),
-    type: "ai",
-    content,
-    timestamp: new Date(),
-    tableData,
-    sqlQuery,
-    sources: datasetIds.length,
-    relatedDatasetIds: datasetIds,
-    latitude,
-    longitude,
-  };
+  const answer = readPayload(payload, datasetIds);
+  logNewAnswer(answer);
+  return answerMessage(
+    temporaryMessageId("temp-ai"),
+    new Date(),
+    answer,
+    datasetIds,
+    newCoordinates(payload),
+  );
 }
 
 export function extractRecommendations(

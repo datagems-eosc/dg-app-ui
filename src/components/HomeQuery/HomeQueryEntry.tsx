@@ -159,7 +159,7 @@ function PlaceholderPanel() {
       className="bg-slate-75 border border-slate-200 rounded-2xl p-5 flex flex-col gap-4"
     >
       <div className="flex flex-col gap-2">
-        <div className={`${bar} h-5 w-64`} />
+        <div className={`${bar} h-5 w-64 max-w-full`} />
         <div className={`${bar} h-3 w-96 max-w-full`} />
       </div>
       <div className="flex flex-col gap-3">
@@ -169,8 +169,8 @@ function PlaceholderPanel() {
             className="bg-white border border-slate-200 rounded-2xl p-5 flex items-center gap-4"
           >
             <div className={`${bar} w-11 h-11 rounded-lg shrink-0`} />
-            <div className="flex flex-col gap-2 w-full">
-              <div className={`${bar} h-4 w-32`} />
+            <div className="flex flex-col gap-2 w-full min-w-0">
+              <div className={`${bar} h-4 w-32 max-w-full`} />
               <div
                 className={`${bar} h-3 ${row === 0 ? "w-96" : "w-80"} max-w-full`}
               />
@@ -323,13 +323,15 @@ export function HomeQueryEntry({
             examples={examples.idle}
             onPickExample={onTextChange}
           />
-          <Link
-            href={createUrl(APP_ROUTES.BROWSE)}
-            className="self-start inline-flex items-center gap-1.5 text-body-14-medium text-blue-600 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-850 focus-visible:ring-offset-1 rounded-sm"
-          >
-            or browse all datasets
-            <ArrowRight className="w-4 h-4" aria-hidden="true" />
-          </Link>
+          <div className="flex max-sm:border-t max-sm:border-slate-200 max-sm:pt-3">
+            <Link
+              href={createUrl(APP_ROUTES.BROWSE)}
+              className="inline-flex items-center gap-1.5 text-body-14-medium text-blue-600 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-850 focus-visible:ring-offset-1 rounded-sm"
+            >
+              or browse all datasets
+              <ArrowRight className="w-4 h-4" aria-hidden="true" />
+            </Link>
+          </div>
         </>
       )}
 
@@ -382,6 +384,7 @@ export function HomeQueryEntry({
             <Button
               variant="outline"
               size="sm"
+              className="shrink-0 whitespace-nowrap"
               onClick={() => onChoose("dataset_search")}
             >
               <FolderSearch className="w-4 h-4 mr-2" aria-hidden="true" />
@@ -396,7 +399,12 @@ export function HomeQueryEntry({
           title="What would you like to do?"
           description="Try again, or choose how to continue."
           action={
-            <Button variant="outline" size="sm" onClick={onRetry}>
+            <Button
+              variant="outline"
+              size="sm"
+              className="shrink-0 whitespace-nowrap"
+              onClick={onRetry}
+            >
               <RotateCw className="w-4 h-4 mr-2" aria-hidden="true" />
               Try again
             </Button>

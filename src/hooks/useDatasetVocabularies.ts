@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { processLicenses } from "@/config/filterOptions";
 import { useApi } from "@/hooks/useApi";
 import type { FieldOfScienceCategory } from "@/lib/fieldsOfScience";
 import { logError } from "@/lib/logger";
-import { loadFieldsOfScience } from "@/lib/vocabularyService";
+import { loadFieldsOfScience, loadLicenses } from "@/lib/vocabularyService";
 
 type LicenseOption = { value: string; label: string };
 type Vocabulary = "fieldsOfScience" | "licenses";
@@ -17,7 +16,8 @@ const ALL: Vocabulary[] = ["fieldsOfScience", "licenses"];
  * `retryFailed` asks for it again (the filter dialog does on opening).
  */
 export function useDatasetVocabularies() {
-  const { hasToken, getFieldsOfScience, getLicenses } = useApi();
+  const { hasToken, sessionPrincipalId, getFieldsOfScience, getLicenses } =
+    useApi();
   // The retry callback reads the current vocabulary readers when invoked.
   const calls = useRef({ getFieldsOfScience, getLicenses });
   calls.current = { getFieldsOfScience, getLicenses };
@@ -30,31 +30,48 @@ export function useDatasetVocabularies() {
     licenses: "loading",
   });
 
-  const load = useCallback((vocabularies: Vocabulary[]) => {
-    for (const vocabulary of vocabularies) {
-      const settle = (next: Status) =>
-        setStatus((current) => ({ ...current, [vocabulary]: next }));
-      settle("loading");
-      const request =
-        vocabulary === "fieldsOfScience"
-          ? loadFieldsOfScience(() => calls.current.getFieldsOfScience()).then(
-              setFieldsOfScienceCategories,
-            )
-          : calls.current
-              .getLicenses()
-              .then((data) => setLicenses(processLicenses(data)));
-      request.then(
-        () => settle("loaded"),
-        (reason: unknown) => {
+  const generation = useRef(0);
+  const load = useCallback(
+    (vocabularies: Vocabulary[]) => {
+      const current = generation.current;
+      for (const vocabulary of vocabularies) {
+        const settle = (next: Status) => {
+          if (generation.current !== current) return;
+          setStatus((current) => ({ ...current, [vocabulary]: next }));
+        };
+        settle("loading");
+        const request =
+          vocabulary === "fieldsOfScience"
+            ? loadFieldsOfScience(() =>
+                calls.current.getFieldsOfScience(),
+              ).then((categories) => {
+                setFieldsOfScienceCategories(categories);
+                return "loaded" as const;
+              })
+            : loadLicenses(
+                () => calls.current.getLicenses(),
+                sessionPrincipalId,
+              ).then((options) => {
+                if (generation.current === current) setLicenses(options);
+                return options.length
+                  ? ("loaded" as const)
+                  : ("failed" as const);
+              });
+        request.then(settle, (reason: unknown) => {
           logError(`Failed to fetch ${vocabulary}`, reason);
           settle("failed");
-        },
-      );
-    }
-  }, []);
+        });
+      }
+    },
+    [sessionPrincipalId],
+  );
 
   useEffect(() => {
+    setLicenses([]);
     if (hasToken) load(ALL);
+    return () => {
+      generation.current++;
+    };
   }, [hasToken, load]);
 
   const retryFailed = useCallback(() => {

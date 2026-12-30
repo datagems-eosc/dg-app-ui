@@ -53,7 +53,31 @@ afterEach(() => {
 });
 
 describe("useApi Gateway error messages", () => {
-  it("returns the original unauthorized result for a cancellable collection add", async () => {
+  it("lets a submitted addition finish when the rest of the batch is cancelled", async () => {
+    let complete = () => {};
+    vi.stubGlobal(
+      "fetch",
+      (_url: string, init: RequestInit) =>
+        new Promise<Response>((resolve, reject) => {
+          init.signal?.addEventListener("abort", () =>
+            reject(new DOMException("cancelled", "AbortError")),
+          );
+          complete = () => resolve(Response.json({ id: "collection" }));
+        }),
+    );
+    const controller = new AbortController();
+    const { result } = renderHook(() => useApi());
+    const pending = result.current.addDatasetToUserCollection(
+      "collection",
+      "dataset",
+      controller.signal,
+    );
+    controller.abort();
+    complete();
+    await expect(pending).resolves.toEqual({ id: "collection" });
+  });
+
+  it("returns the original unauthorized result for a collection add without replay", async () => {
     const fetch = vi.fn(async () => new Response(null, { status: 401 }));
     vi.stubGlobal("fetch", fetch);
     const { result } = renderHook(() => useApi());
@@ -506,4 +530,20 @@ describe("dataset onboarding location retry", () => {
     );
     expect(fetch).toHaveBeenCalledTimes(1);
   });
+});
+it("creates safe collection codes and preserves the existing code when renaming", async () => {
+  stubFetch(async () => Response.json({ id: "mine" }));
+  const { result } = renderHook(() => useApi());
+  for (const name of ["日本語", "long".repeat(25)]) {
+    await result.current.createUserCollection(name);
+    const body = JSON.parse(
+      String(vi.mocked(fetch).mock.calls.at(-1)?.[1]?.body),
+    );
+    expect(body.name).toBe(name);
+    expect(body.code).toMatch(/^[a-z0-9-]{1,50}$/);
+  }
+  await result.current.renameCollection("mine", "Nazwa", "abc");
+  expect(
+    JSON.parse(String(vi.mocked(fetch).mock.calls.at(-1)?.[1]?.body)),
+  ).toEqual({ id: "mine", name: "Nazwa", code: "abc" });
 });

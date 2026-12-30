@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type React from "react";
 import { describe, expect, it, vi } from "vitest";
 import SelectedDatasetsPanel from "./SelectedDatasetsPanel";
 
@@ -35,6 +36,43 @@ describe("SelectedDatasetsPanel – notice", () => {
     );
 
     expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  });
+});
+
+describe("SelectedDatasetsPanel – adding datasets", () => {
+  const renderPanel = (
+    props: Partial<React.ComponentProps<typeof SelectedDatasetsPanel>>,
+  ) =>
+    render(
+      <SelectedDatasetsPanel
+        selectedDatasetIds={[]}
+        datasets={[]}
+        onRemoveDataset={vi.fn()}
+        {...props}
+      />,
+    );
+  const addButton = () =>
+    screen.queryByRole("button", { name: "Add datasets" });
+
+  it("offers it when nothing is selected", async () => {
+    const onAddDatasets = vi.fn();
+    renderPanel({ onAddDatasets });
+
+    await userEvent.click(addButton() as HTMLElement);
+
+    expect(onAddDatasets).toHaveBeenCalledOnce();
+  });
+
+  it("shows it disabled while the page is busy", () => {
+    renderPanel({ onAddDatasets: vi.fn(), isAddDisabled: true });
+
+    expect(addButton()).toBeDisabled();
+  });
+
+  it("is left out on pages that don't pass it", () => {
+    renderPanel({ onDeselectAll: vi.fn() });
+
+    expect(addButton()).toBeNull();
   });
 });
 

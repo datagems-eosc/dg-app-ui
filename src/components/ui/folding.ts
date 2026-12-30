@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { cutEnd } from "@/lib/datasetOverview";
 
 /** Focus ring and touch target shared by the fold toggles. */
 export const foldToggleClass =
@@ -20,6 +21,9 @@ const MEASURE = "data-measure-text";
  */
 export const rulerClass =
   "invisible absolute top-0 left-0 whitespace-nowrap after:content-[attr(data-measure-text)]";
+
+export const wrappingRulerClass =
+  "invisible absolute top-0 left-0 w-full after:content-[attr(data-measure-text)]";
 
 /**
  * Runs `update` with the node now, whenever the node or one of `watch`
@@ -85,6 +89,35 @@ export function useShortenedText(
       setMeasured({ text, shown });
     },
     [text, reserve],
+    [ruler],
+  );
+  return {
+    box,
+    ruler,
+    shown: measured.text === text ? measured.shown : text,
+  };
+}
+
+export function useClampedText(text: string, lines: number) {
+  const box = useRef<HTMLSpanElement>(null);
+  const ruler = useRef<HTMLSpanElement>(null);
+  const [measured, setMeasured] = useState({ text, shown: text });
+  useResize(
+    box,
+    (node) => {
+      const measure = ruler.current;
+      if (!measure || node.clientWidth <= 0) return;
+      const line = Number.parseFloat(getComputedStyle(measure).lineHeight);
+      if (!line) return;
+      const limit = line * lines + 1;
+      const shown = cutEnd(text, (value) => {
+        measure.setAttribute(MEASURE, value);
+        return measure.offsetHeight <= limit;
+      });
+      measure.setAttribute(MEASURE, text);
+      setMeasured({ text, shown });
+    },
+    [text, lines],
     [ruler],
   );
   return {

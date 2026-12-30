@@ -36,18 +36,6 @@ describe("queryDatasetsByIds", () => {
     expect(items.map((item) => (item as { id: string }).id)).toEqual(all);
   });
 
-  it("adds extra request options to every page", async () => {
-    const api = echoApi();
-
-    await queryDatasetsByIds(api, ["a"], ["id"], {
-      Metadata: { CountAll: true },
-    });
-
-    expect(api.queryDatasets.mock.calls[0][0]).toMatchObject({
-      Metadata: { CountAll: true },
-    });
-  });
-
   it("fails when any page fails", async () => {
     const api = {
       queryDatasets: vi

@@ -100,6 +100,98 @@ test("parseConversationMessage - kind 1 (old AI format) with single dataset", ()
   assert.equal(result.sources, 1);
 });
 
+test("parseConversationMessage - kind 1 reads an empty result as the empty-search reply", () => {
+  const result = parseConversationMessage(
+    createMockConversationMessage({
+      kind: 1,
+      data: { kind: 1, payload: [], version: "1.0" },
+    }),
+    0,
+  );
+
+  assert.equal(
+    result.content,
+    "No datasets matched your question. Try rephrasing it or ask about another topic.",
+  );
+  assert.equal(result.sources, 0);
+  assert.deepEqual(result.datasetProposal, []);
+});
+
+test("parseConversationMessage - kind 1 keeps a stored proposal's headlines", () => {
+  const msg = createMockConversationMessage({
+    kind: 1,
+    data: {
+      kind: 1,
+      payload: [
+        {
+          dataset: {
+            id: "dataset-1",
+            name: "Weather Data",
+            headline: "Hourly weather observations for Basel",
+          },
+        },
+        { dataset: { id: "dataset-2", name: "Temperature Data" } },
+      ],
+      version: "1.0",
+    },
+  });
+
+  const result = parseConversationMessage(msg, 0);
+
+  assert.deepEqual(result.datasetProposal, [
+    {
+      id: "dataset-1",
+      title: "Weather Data",
+      headline: "Hourly weather observations for Basel",
+    },
+    { id: "dataset-2", title: "Temperature Data" },
+  ]);
+});
+
+test("parseConversationMessage - kind 1 does not name a stored dataset without an id", () => {
+  const msg = createMockConversationMessage({
+    kind: 1,
+    data: {
+      kind: 1,
+      payload: [
+        { dataset: { name: "Orphan Data" } },
+        { dataset: { id: "dataset-1", name: "Weather Data" } },
+      ],
+      version: "1.0",
+    },
+  });
+
+  const result = parseConversationMessage(msg, 0);
+
+  assert.equal(
+    result.content,
+    "Given your question, the following dataset might be useful: Weather Data",
+  );
+  assert.deepEqual(result.relatedDatasetIds, ["dataset-1"]);
+  assert.deepEqual(result.datasetProposal, [
+    { id: "dataset-1", title: "Weather Data" },
+  ]);
+});
+
+test("parseConversationMessage - kind 1 does not relate a stored dataset without a name", () => {
+  const msg = createMockConversationMessage({
+    kind: 1,
+    data: {
+      kind: 1,
+      payload: [
+        { dataset: { id: "dataset-unnamed" } },
+        { dataset: { id: "dataset-1", name: "Weather Data" } },
+      ],
+      version: "1.0",
+    },
+  });
+
+  const result = parseConversationMessage(msg, 0);
+
+  assert.deepEqual(result.relatedDatasetIds, ["dataset-1"]);
+  assert.equal(result.sources, 1);
+});
+
 test("parseConversationMessage - kind 1 with multiple datasets", () => {
   const msg = createMockConversationMessage({
     kind: 1,
@@ -214,9 +306,10 @@ test("parseConversationMessage - kind 3 (new AI format) with table data", () => 
 
   assert.equal(result.type, "ai");
   assert.equal(result.content, "");
-  assert.ok(result.tableData);
-  assert.equal(result.tableData?.columns.length, 2);
-  assert.equal(result.tableData?.rows.length, 1);
+  const [part] = result.parts ?? [];
+  assert.ok(part?.type === "table");
+  assert.equal(part.table.columns.length, 2);
+  assert.equal(part.table.rows.length, 1);
 });
 
 test("parseConversationMessage - kind 3 with entries but no table", () => {
@@ -349,9 +442,10 @@ test("parseSearchInDataExploreResponse - returns message with table data", () =>
   assert.ok(result);
   assert.equal(result?.type, "ai");
   assert.equal(result?.content, "");
-  assert.ok(result?.tableData);
-  assert.equal(result?.tableData?.columns.length, 2);
-  assert.equal(result?.tableData?.rows.length, 1);
+  const [part] = result?.parts ?? [];
+  assert.ok(part?.type === "table");
+  assert.equal(part.table.columns.length, 2);
+  assert.equal(part.table.rows.length, 1);
   assert.equal(result?.sources, 1);
   assert.deepEqual(result?.relatedDatasetIds, ["dataset-1"]);
 });
@@ -375,7 +469,7 @@ test("parseSearchInDataExploreResponse - an answer without table data reads as u
     result?.content,
     "This question can't be answered from the selected data.",
   );
-  assert.equal(result?.tableData, undefined);
+  assert.equal(result?.parts, undefined);
 });
 
 test("parseSearchInDataExploreResponse - extracts coordinates from InputParams", () => {

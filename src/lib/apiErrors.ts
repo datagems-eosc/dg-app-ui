@@ -16,6 +16,7 @@ export enum ApiErrorMessage {
   LOAD_MORE_DATASETS_FAILED = "Couldn't load more datasets. Try again.",
   ANALYSIS_FAILED = "Analysis failed.",
   ANSWER_FAILED = "This question can't be answered from the selected data.",
+  ANSWER_PART_FAILED = "Part of this answer couldn't be loaded.",
   // Classified Gateway failures; see lib/gatewayError.
   GATEWAY_UNAVAILABLE = "The service is temporarily unavailable.",
   GATEWAY_GENERIC = "Something went wrong.",

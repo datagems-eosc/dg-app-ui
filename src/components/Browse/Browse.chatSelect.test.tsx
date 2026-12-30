@@ -17,7 +17,6 @@ vi.mock("@/hooks/useApi", () => ({
     hasToken: false,
     sessionPrincipalId: principal.id,
     getPrincipalPermissions: principal.getPrincipalPermissions,
-    getCollectionGrants: vi.fn(),
     getFieldsOfScience: vi.fn(),
     getLicenses: vi.fn(),
   }),
@@ -273,7 +272,6 @@ describe("Add datasets modal – Select follows what the modal adds to", () => {
         onClose={vi.fn()}
         search={{ datasets, isLoading: false } as never}
         onRecordsSelected={onRecordsSelected}
-        selectsForChat={false}
       />,
     );
 
@@ -281,6 +279,8 @@ describe("Add datasets modal – Select follows what the modal adds to", () => {
       name: "Select",
     });
     expect(select).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "0 Selected" })).toBeNull();
     await userEvent.click(select);
     await userEvent.click(
       screen.getByRole("button", { name: "Add Selected (1)" }),
@@ -291,28 +291,33 @@ describe("Add datasets modal – Select follows what the modal adds to", () => {
     ]);
   });
 
-  it("keeps the search check unless the caller lifts it", () => {
+  it("closes a custom collection's dialog on Escape", async () => {
+    const onClose = vi.fn();
+    render(
+      <AddDatasetsModal
+        isVisible
+        onClose={onClose}
+        search={{ datasets, isLoading: false } as never}
+        onRecordsSelected={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByRole("dialog", { name: "Add datasets" }),
+    ).toContainElement(document.activeElement as HTMLElement);
+
+    await userEvent.keyboard("{Escape}");
+
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the search check when it adds to a chat", () => {
     render(
       <AddDatasetsModal
         isVisible
         onClose={vi.fn()}
         search={{ datasets, isLoading: false } as never}
         onRecordsSelected={vi.fn()}
-      />,
-    );
-
-    expect(
-      within(cardOf("Census")).getByRole("button", { name: "Select" }),
-    ).toBeDisabled();
-  });
-
-  it("keeps the search check when the modal adds to the chat", () => {
-    render(
-      <AddDatasetsModal
-        isVisible
-        onClose={vi.fn()}
-        datasets={datasets}
-        onSelectedDatasetsChange={vi.fn()}
+        alreadyInChat={[]}
       />,
     );
 

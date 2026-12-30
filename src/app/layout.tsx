@@ -51,8 +51,8 @@ export default function RootLayout({
                     <FeatureFlagsProvider>
                       {children}
                       {appVersion ? (
-                        <div className="fixed bottom-3 right-4 text-[10px] leading-[150%] text-gray-650 tracking-[0.12px]">
-                          {appVersion}
+                        <div className="pointer-events-none fixed bottom-0.5 right-4 z-40 text-tiny leading-none text-gray-650 tracking-[0.12px]">
+                          v{appVersion}
                         </div>
                       ) : null}
                     </FeatureFlagsProvider>

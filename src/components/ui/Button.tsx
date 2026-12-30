@@ -1,20 +1,28 @@
+import Link from "next/link";
 import type React from "react";
 import { cn } from "@/lib/utils";
 
-interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+type ButtonProps = {
+  className?: string;
   variant?: "primary" | "outline" | "secondary" | "ghost" | "tertiary";
   size?: "icon" | "sm" | "smPlus" | "md" | "lg";
-  busy?: boolean;
+  disabledTone?: "light" | "dark";
   children: React.ReactNode;
-}
+} & (
+  | (React.ComponentPropsWithRef<"button"> & { href?: never; busy?: boolean })
+  | (React.ComponentProps<typeof Link> & {
+      busy?: never;
+      disabled?: never;
+      "aria-disabled"?: never;
+    })
+);
 
 export function Button({
   className,
   variant = "primary",
   size = "md",
   children,
-  busy = false,
-  onClick,
+  disabledTone = "light",
   ...props
 }: ButtonProps) {
   const baseStyles =
@@ -33,6 +41,9 @@ export function Button({
       "bg-slate-100 border border-transparent !text-gray-650 hover:bg-slate-200 hover:!text-gray-650 active:bg-slate-200 focus-visible:ring-gray-500 disabled:opacity-50 aria-disabled:opacity-50 [&>svg]:stroke-gray-650 hover:[&>svg]:stroke-gray-650 active:[&>svg]:stroke-gray-650 rounded-sm",
   };
 
+  const darkDisabledStyles =
+    "disabled:bg-sky-950/80 aria-disabled:bg-sky-950/80 disabled:border-transparent aria-disabled:border-transparent disabled:!text-white/60 aria-disabled:!text-white/60 disabled:[&>svg]:stroke-white/60 aria-disabled:[&>svg]:stroke-white/60";
+
   const sizes = {
     icon: "h-8 w-8 p-1",
     sm: "h-8 px-4 py-2",
@@ -49,34 +60,50 @@ export function Button({
     lg: "text-body-14-medium",
   };
 
-  const ariaDisabled = busy || props["aria-disabled"];
-
-  return (
-    <button
-      className={cn(
-        baseStyles,
-        variants[variant],
-        sizes[size],
-        typography[size],
-        className,
-      )}
-      {...props}
-      aria-busy={busy || props["aria-busy"]}
-      aria-disabled={ariaDisabled}
-      onClick={busy ? (event) => event.preventDefault() : onClick}
-    >
-      {/* Subtle shimmer effect for primary buttons */}
+  const styles = cn(
+    baseStyles,
+    variants[variant],
+    disabledTone === "dark" && darkDisabledStyles,
+    sizes[size],
+    typography[size],
+    className,
+  );
+  const ariaDisabled = props.busy || props["aria-disabled"];
+  const content = (
+    <>
       {variant === "primary" &&
         !props.disabled &&
         ariaDisabled !== true &&
         ariaDisabled !== "true" && (
-          <div
+          <span
+            aria-hidden="true"
             className="absolute inset-0 bg-gradient-to-r from-transparent via-white/10 to-transparent
                       transform -skew-x-12 -translate-x-full group-hover:translate-x-full
                       transition-transform duration-1000 ease-out pointer-events-none"
           />
         )}
       {children}
+    </>
+  );
+
+  if (props.href !== undefined) {
+    return (
+      <Link {...props} className={styles}>
+        {content}
+      </Link>
+    );
+  }
+
+  const { busy, onClick, ...buttonProps } = props;
+  return (
+    <button
+      {...buttonProps}
+      className={styles}
+      aria-busy={busy || buttonProps["aria-busy"]}
+      aria-disabled={ariaDisabled}
+      onClick={busy ? (event) => event.preventDefault() : onClick}
+    >
+      {content}
     </button>
   );
 }

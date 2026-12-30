@@ -9,7 +9,6 @@ interface MessageItemProps {
   onSourcesClick?: (messageId: string) => void;
   onRecommendationClick?: (recommendation: string) => void;
   onDatasetProposalConfirm?: (messageId: string) => void;
-  onDatasetProposalReselect?: (messageId: string) => void;
   onDatasetProposalToggle?: (id: string, title: string) => void;
   selectedDatasetIds?: string[];
   isRequestPending?: boolean;
@@ -22,7 +21,6 @@ export default function MessageItem({
   onSourcesClick,
   onRecommendationClick,
   onDatasetProposalConfirm,
-  onDatasetProposalReselect,
   onDatasetProposalToggle,
   selectedDatasetIds,
   isRequestPending,
@@ -40,9 +38,6 @@ export default function MessageItem({
           onRecommendationClick={onRecommendationClick}
           onDatasetProposalConfirm={() =>
             onDatasetProposalConfirm?.(message.id)
-          }
-          onDatasetProposalReselect={() =>
-            onDatasetProposalReselect?.(message.id)
           }
           onDatasetProposalToggle={onDatasetProposalToggle}
           selectedDatasetIds={selectedDatasetIds}

@@ -63,3 +63,35 @@ export const Sanitised: Story = {
     variant: "full",
   },
 };
+
+const quoteAndTable = [
+  "> Measured at the Athens station.",
+  "",
+  "| Month | Rain (mm) | Wettest day | Station | Instrument | Remarks |",
+  "| :--- | ---: | :---: | --- | --- | --- |",
+  "| January | 56.9 | 12 | Athens | Tipping bucket gauge | Two days missing |",
+  "| July | 5.8 | 3 | Athens | Tipping bucket gauge | Complete |",
+].join("\n");
+
+export const QuoteAndTable: Story = {
+  args: {
+    content: quoteAndTable,
+    variant: "full",
+  },
+};
+
+export const GeneratedText: Story = {
+  args: {
+    content: [
+      quoteAndTable,
+      "",
+      "![Station map](https://example.com/map.png)",
+      "",
+      "<div>An answer written as HTML</div>",
+      "",
+      "First line<br>Second line",
+    ].join("\n"),
+    variant: "full",
+    generated: true,
+  },
+};

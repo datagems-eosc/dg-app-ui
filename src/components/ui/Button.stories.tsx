@@ -35,6 +35,10 @@ export const Primary: Story = {
   },
 };
 
+export const Navigation: Story = {
+  args: { href: "/collections", children: "Open" },
+};
+
 export const Outline: Story = {
   args: {
     variant: "outline",
@@ -111,6 +115,15 @@ export const Disabled: Story = {
     size: "md",
     children: "Disabled Button",
     disabled: true,
+  },
+};
+
+export const DisabledDark: Story = {
+  args: {
+    variant: "primary",
+    children: "Disabled Button",
+    disabled: true,
+    disabledTone: "dark",
   },
 };
 

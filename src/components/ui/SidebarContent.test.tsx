@@ -1,7 +1,8 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FEATURE_FLAG_IDS } from "@/config/featureFlags";
 import { FeatureFlagsProvider } from "@/contexts/FeatureFlagsContext";
+import { onNewChatRequested } from "@/lib/newChatRequest";
 import { SidebarContent } from "./SidebarContent";
 
 vi.mock("next/navigation", () => ({
@@ -58,6 +59,23 @@ describe("SidebarContent – Home entry", () => {
     expect(chat).toHaveAttribute("href", "/chat");
     expect(screen.queryByRole("link", { name: /ask a question/i })).toBeNull();
   });
+
+  it("asks for a new chat from the Chat link only", () => {
+    const requested = vi.fn();
+    const stopListening = onNewChatRequested(requested);
+    renderSidebar();
+
+    fireEvent.click(screen.getByRole("link", { name: "Datasets" }));
+    expect(requested).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("link", { name: "Chat" }));
+    expect(requested).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("link", { name: "Chat" }), {
+      ctrlKey: true,
+    });
+    expect(requested).toHaveBeenCalledOnce();
+
+    stopListening();
+  });
 });
 
 describe("SidebarContent chat availability", () => {
@@ -98,5 +116,7 @@ describe("SidebarContent chat availability", () => {
 
     expect(browseIndex).toBeLessThan(askIndex);
     expect(askIndex).toBeLessThan(favouritesIndex);
+    expect(labels[favouritesIndex + 1]).toBe("My collections");
+    expect(links[favouritesIndex + 1]).toHaveAttribute("href", "/collections");
   });
 });

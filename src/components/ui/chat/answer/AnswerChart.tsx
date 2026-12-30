@@ -42,20 +42,21 @@ const NARROW_WIDTH = 480;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NARROW_SPACE = " ";
 
-/** The element's width; follows the element even when it is replaced. */
-function useWidth() {
-  const [width, setWidth] = useState(DEFAULT_WIDTH);
+/** The element's size; follows the element even when it is replaced. */
+function useSize() {
+  const [size, setSize] = useState({ width: DEFAULT_WIDTH, height: 0 });
   const observer = useRef<ResizeObserver | null>(null);
   const ref = useCallback((element: HTMLDivElement | null) => {
     observer.current?.disconnect();
     observer.current = null;
     if (!element || typeof ResizeObserver === "undefined") return;
     observer.current = new ResizeObserver(([entry]) => {
-      if (entry.contentRect.width > 0) setWidth(entry.contentRect.width);
+      const { width, height } = entry.contentRect;
+      if (width > 0) setSize({ width, height });
     });
     observer.current.observe(element);
   }, []);
-  return { ref, width };
+  return { ref, ...size };
 }
 
 /** Ticks on a 1/2/5 × 10ⁿ step, at most six of them; a flat line gets ±1. */
@@ -190,7 +191,7 @@ const shortLabel = (column: AnswerColumn) =>
  * table view carries the same data for anyone not using the chart.
  */
 export function AnswerChart({ data, drawn, colors, svgRef }: AnswerChartProps) {
-  const { ref, width } = useWidth();
+  const { ref, width, height: available } = useSize();
   const [active, setActive] = useState<number | null>(null);
   // Only keyboard moves are announced; hovering would flood a screen reader.
   const [announced, setAnnounced] = useState<number | null>(null);
@@ -205,7 +206,8 @@ export function AnswerChart({ data, drawn, colors, svgRef }: AnswerChartProps) {
   const labelled =
     !narrow && columns.length > 0 && columns.length <= MAX_LINE_LABELS;
   const right = PADDING.right + (labelled ? LABEL_SPACE : 0);
-  const height = narrow ? 200 : 240;
+  const minHeight = narrow ? 200 : 240;
+  const height = Math.max(minHeight, available);
 
   const values = points.flatMap((point) =>
     columns
@@ -285,8 +287,9 @@ export function AnswerChart({ data, drawn, colors, svgRef }: AnswerChartProps) {
       .join(", ")}`;
 
   return (
-    <div ref={ref} className="flex min-w-0 flex-col gap-2">
+    <div className="flex min-w-0 grow flex-col gap-2">
       <div
+        ref={ref}
         role="img"
         tabIndex={0}
         aria-label={`Line chart of ${columns.map((c) => c.label).join(", ")}, ${points.length} dates${
@@ -297,16 +300,15 @@ export function AnswerChart({ data, drawn, colors, svgRef }: AnswerChartProps) {
           setActive(null);
           setAnnounced(null);
         }}
-        className="relative rounded-md focus-visible:outline-2 focus-visible:outline-blue-500"
+        className="relative grow rounded-md focus-visible:outline-2 focus-visible:outline-blue-500"
+        style={{ minHeight }}
       >
         <svg
           ref={svgRef}
-          width="100%"
-          height={height}
           viewBox={`0 0 ${width} ${height}`}
-          // The SVG fills its container; its width never feeds back into
+          // The SVG fills its container; its size never feeds back into
           // the measurement, so narrow screens do not widen the answer.
-          className="block max-w-full overflow-visible"
+          className="absolute inset-0 h-full w-full overflow-visible"
           aria-hidden="true"
           onMouseMove={onMouseMove}
           onMouseLeave={() => setActive(null)}

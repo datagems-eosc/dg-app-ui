@@ -22,13 +22,14 @@ import type {
   ProcessingState,
   ProcessSnapshot,
   ProcessStatus,
+  ProcessStatusCode,
   ProcessStepSnapshot,
   StageState,
   StageView,
   StepDefinitionId,
 } from "./types";
 
-const STATUS_TO_STAGE_STATE: Record<number, StageState> = {
+const STATUS_TO_STAGE_STATE: Record<ProcessStatusCode, StageState> = {
   0: "running",
   1: "failed",
   2: "succeeded",

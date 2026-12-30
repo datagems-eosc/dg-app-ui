@@ -34,11 +34,11 @@ export function ChatRecommendations({
             key={`recommendation-${idx}`}
             variant="tertiary"
             size="smPlus"
-            className="!px-3"
+            className="!px-3 h-auto min-h-8 max-w-full py-1 text-left"
             onClick={() => onRecommendationClick(recommendation)}
           >
-            <SearchIcon className="w-4 h-4 mr-2" />
-            {recommendation}
+            <SearchIcon className="w-4 h-4 mr-2 shrink-0" />
+            <span className="min-w-0 break-words">{recommendation}</span>
           </Button>
         ))}
       </div>

@@ -29,7 +29,9 @@ Every screen follows this order. A missing or unknown `visibility` counts as `sy
 
 In the example above the user sees "The question cannot be answered from this dataset."
 
-Some screens show their own copy in place of rule 3, and still show a message from rules 1 and 2 when there is one: Smart search and "Load more" on the Datasets page, the use-case collection pages, chat history (loading, searching and loading more chats), the collection picker of "Add to Collection", the group permissions of the earlier permissions window, the dataset page ("We couldn't load this dataset."), file preview and download on the dataset page, the SQL run panel in expert mode and Recommended datasets. The dataset page's "not found" and "no access" states, permission management and Home intent routing always keep their own copy.
+Some screens show their own copy in place of rule 3, and still show a message from rules 1 and 2 when there is one: Smart search and "Load more" on the Datasets page, the use-case collection pages, chat history (loading, searching and loading more chats), the messages of a conversation ("We couldn't load this conversation. Reload the page to try again."), the collection picker of "Add to Collection", the group permissions of the earlier permissions window, the dataset page ("We couldn't load this dataset."), file preview and download on the dataset page, the SQL run panel in expert mode, Personal Settings and Recommended datasets. The dataset page's "not found" and "no access" states, permission management and Home intent routing always keep their own copy.
+
+In Chat, the error of a failed question is shown under the question box. The question stays in the conversation until the next question, and the box is empty and ready for another one. A search that finds no datasets is not an error; Chat answers it in the conversation.
 
 ## Error details
 
@@ -41,6 +43,10 @@ Some messages are followed by an info button ("Show error details") that opens a
 The browser log keeps the ID next to the HTTP status, the Gateway code and the original cause's service and status.
 
 The message, the reference and the chain travel apart (`GatewayError.message`, `GatewayError.reference` and `GatewayError.chain`); screens keep them together as `{ text, reference?, chain? }` and render them with `ui/ErrorMessage`.
+
+## Errors inside an answer
+
+An answer in Chat can arrive with HTTP 200 and hold errors in `result.errors`. They are read and shown by the same rules, with Chat's own copy in place of rule 3. See [Chat answers](chat-answers.md#errors-next-to-outputs).
 
 ## Responses without a readable body
 
@@ -60,7 +66,7 @@ When onboarding is rejected with a validation error that names the `DataLocation
 
 ## Where the code lives
 
-- `src/lib/gatewayError.ts`: reads both formats, chooses the message and the kind, keeps the reference of fixed copy and the chain of user messages, and logs the details; `shownError` turns any error into what a screen shows.
+- `src/lib/gatewayError.ts`: reads both formats, chooses the message and the kind, keeps the reference of fixed copy and the chain of user messages, and logs the details; `shownError` turns any error into what a screen shows; `gatewayErrorFromAnswer` reads the errors inside an answer.
 - `src/components/ui/ErrorMessage.tsx`: the message, and its info button and "Error details" dialog.
 - `src/hooks/useApi.ts`: every Gateway call turns a failed response into that error; onboarding's location retry.
 - `src/lib/utils.ts` (`fetchWithAuth`): the 401 handling, including the no-access case.

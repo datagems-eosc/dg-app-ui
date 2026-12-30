@@ -3,6 +3,7 @@ import {
   Bot,
   Calculator,
   CloudSun,
+  Folder,
   FolderSearch,
   GraduationCap,
   Languages,
@@ -10,12 +11,17 @@ import {
   Star,
 } from "lucide-react";
 import type React from "react";
+import type { MouseEvent } from "react";
 import { Suspense } from "react";
 import { APP_ROUTES } from "@/config/appUrls";
 import type { FeatureFlagId } from "@/config/featureFlags";
 import { useFeatureFlags } from "@/contexts/FeatureFlagsContext";
+import { requestNewChat } from "@/lib/newChatRequest";
 import { ChatHistoryList } from "./chat/ChatHistoryList";
 import { MenuItem } from "./MenuItem";
+
+const staysInTab = ({ metaKey, ctrlKey, shiftKey, altKey }: MouseEvent) =>
+  !(metaKey || ctrlKey || shiftKey || altKey);
 
 // Component that wraps MenuItem in Suspense
 function MenuItemWithSuspense(props: any) {
@@ -59,6 +65,12 @@ const menuItems = [
     label: "Favourites",
     href: APP_ROUTES.COLLECTIONS.FAVORITES,
     icon: Star,
+  },
+  {
+    id: "collections",
+    label: "My collections",
+    href: APP_ROUTES.COLLECTIONS.ROOT,
+    icon: Folder,
   },
 ];
 
@@ -138,7 +150,7 @@ export function SidebarContent({
     menuItems[0],
     menuItems[1],
     askAQuestionItem,
-    menuItems[2],
+    ...menuItems.slice(2),
   ];
 
   return (
@@ -158,7 +170,12 @@ export function SidebarContent({
                 href={item.href}
                 icon={item.icon}
                 label={item.label}
-                onClick={onMobileSidebarClose}
+                onClick={(event: MouseEvent) => {
+                  onMobileSidebarClose();
+                  if (item.id === askAQuestionItem.id && staysInTab(event)) {
+                    requestNewChat();
+                  }
+                }}
               />
             ))}
           </nav>
