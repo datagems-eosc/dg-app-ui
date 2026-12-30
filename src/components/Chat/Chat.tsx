@@ -5,7 +5,6 @@ import { ChatInput, type ChatInputRef } from "@ui/chat/ChatInput";
 import ChatMessages, { type FailedQuestion } from "@ui/chat/ChatMessages";
 import { ChatMessagesSkeleton } from "@ui/chat/ChatMessagesSkeleton";
 import type { ChatWorkingStep } from "@ui/chat/chatWorkingStatus";
-import { datasetProposalPrompt } from "@ui/chat/DatasetProposalBlock";
 import { ErrorMessage } from "@ui/ErrorMessage";
 import { InlineNotice } from "@ui/Notice";
 import { useRouter } from "next/navigation";
@@ -26,7 +25,6 @@ import { useDatasetDetails } from "@/hooks/useDatasetDetails";
 import { ApiErrorMessage, uiMessageOr } from "@/lib/apiErrors";
 import { collectionSelection } from "@/lib/chatSelection/collection";
 import { loadGlobalPermissions } from "@/lib/chatSelection/globalPermissions";
-import { canChatWithDataset } from "@/lib/chatSelection/permission";
 import {
   COLLECTION_EMPTY_NOTICE,
   COLLECTION_FAILED_NOTICE,
@@ -39,17 +37,22 @@ import { handoffStore } from "@/lib/intentRouting/handoffStore";
 import { logError } from "@/lib/logger";
 import { alignWithStoredTurn, mergeMessages } from "@/lib/messageMergeUtils";
 import {
-  NO_DATASETS_MATCHED,
   parseConversationMessage,
-  parseSearchInDataExploreResponse,
+  temporaryMessageId,
 } from "@/lib/messageUtils";
-import { toProposedDatasets } from "@/lib/proposedDataset";
+import { onNewChatRequested } from "@/lib/newChatRequest";
 import { getNavigationUrl } from "@/lib/utils";
 import type { Message } from "@/types/chat";
 import type { ApiCollection, Collection } from "@/types/collection";
 import { PowerSearchProvider } from "../PowerSearch/PowerSearchContext";
 import SelectedDatasetsPanel from "../SelectedDatasetsPanel";
 import ChatDatasetPicker from "./ChatDatasetPicker";
+import {
+  answerFromDatasets,
+  type ChatReply,
+  createConversation,
+  findDatasets,
+} from "./chatRequests";
 import { useChatPowerSearch } from "./useChatPowerSearch";
 import { useFollowUpSuggestions } from "./useFollowUpSuggestions";
 
@@ -75,17 +78,6 @@ interface ChatProps {
     conversationId: string,
     datasetIds: string[],
   ) => Promise<unknown>;
-}
-
-// Add type for cross-dataset search result
-interface CrossDatasetSearchResult {
-  dataset?: {
-    id: string;
-    code?: string;
-    name: string;
-    headline?: string;
-    permissions?: string[];
-  };
 }
 
 const resolveProposal = (message: Message): Message =>
@@ -206,8 +198,7 @@ export default function Chat({
       setMessages([]);
       setFailedQuestion(undefined);
     };
-    window.addEventListener("newChatRequested", startNewChat);
-    return () => window.removeEventListener("newChatRequested", startNewChat);
+    return onNewChatRequested(startNewChat);
   }, [conversationId, failedQuestion]);
 
   // Sync messages with initialMessages when it changes
@@ -535,20 +526,6 @@ export default function Chat({
     } catch {}
   };
 
-  const searchInData = (id: string, query: string, datasetIds: string[]) =>
-    api.searchInDataExplore({
-      conversationOptions: {
-        conversationId: id,
-        autoCreateConversation: false,
-      },
-      project: {
-        fields: ["question", "data", "status", "entries"],
-      },
-      query,
-      resultCount: 100,
-      datasetIds,
-    });
-
   const dropFailedQuestion = () => {
     if (!failedQuestion) return;
     setFailedQuestion(undefined);
@@ -571,129 +548,29 @@ export default function Chat({
     ]);
   };
 
-  const createConversation = async (name: string, datasetIds: string[]) => {
-    const { id } =
-      datasetIds.length > 0
-        ? await api.persistConversationDeep(
-            {
-              name,
-              conversationDatasets: datasetIds.map((datasetId) => ({
-                datasetId,
-              })),
-            },
-            "?f=id&f=etag",
-          )
-        : await api.persistConversation({ name }, "?f=id&f=etag");
-    if (!id) throw new Error(ApiErrorMessage.NO_CONVERSATION_ID);
-    return id as string;
-  };
-
-  const discoverDatasets = async (id: string, query: string) => {
-    const [data, globalPermissions] = await Promise.all([
-      api.searchCrossDataset({
-        conversationOptions: {
-          conversationId: id,
-          autoCreateConversation: false,
-        },
-        project: {
-          fields: [
-            "conversationId",
-            "content",
-            "useCase",
-            "dataset.id",
-            "dataset.code",
-            "dataset.name",
-            "dataset.headline",
-            "dataset.permissions.searchDataset",
-            "sourceId",
-            "chunkId",
-            "language",
-            "distance",
-          ],
-        },
-        query,
-        resultCount: 100,
-      }),
-      loadGlobalPermissions(api, api.sessionPrincipalId),
-    ]);
-    const found = Array.isArray(data.result)
-      ? (data.result as CrossDatasetSearchResult[])
-      : [];
-    const results = found.filter((item) =>
-      canChatWithDataset(
-        { permissions: item.dataset?.permissions },
-        globalPermissions,
-      ),
-    );
-    const kept = new Set(results.map((item) => item.dataset?.id));
-    const leftOut = new Set(
-      found
-        .map((item) => item.dataset?.id)
-        .filter((id) => typeof id === "string" && !kept.has(id)),
-    );
-    return {
-      proposal: toProposedDatasets(results.map((item) => item.dataset)),
-      leftOutCount: leftOut.size,
-    };
-  };
-
-  const replyWithDatasets = async (
+  const proposeDatasets = async (
     id: string,
     query: string,
-  ): Promise<{ reply: Message; notice?: string }> => {
-    const { proposal, leftOutCount } = await discoverDatasets(id, query);
-    const proposedIds = proposal.map((dataset) => dataset.id);
-    const notice = dropNotice("proposal", leftOutCount);
-    raiseNotice(notice, proposedIds);
-    if (proposal.length === 0) {
-      return {
-        notice,
-        reply: {
-          id: `no-datasets-${Date.now()}`,
-          type: "ai",
-          content: NO_DATASETS_MATCHED,
-          timestamp: new Date(),
-        },
-      };
+  ): Promise<ChatReply> => {
+    const found = await findDatasets(api, id, query);
+    raiseNotice(found.notice, found.datasetIds);
+    const proposal = found.reply.datasetProposal;
+    if (proposal) {
+      setSelectedDatasetNamesMap(
+        Object.fromEntries(
+          proposal.map((dataset) => [dataset.id, dataset.title]),
+        ),
+      );
+      onSelectedDatasetsChange(found.datasetIds);
     }
-    setSelectedDatasetNamesMap(
-      Object.fromEntries(
-        proposal.map((dataset) => [dataset.id, dataset.title]),
-      ),
-    );
-    onSelectedDatasetsChange(proposedIds);
-    return {
-      notice,
-      reply: {
-        id: `proposal-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        type: "ai",
-        content: datasetProposalPrompt(proposal.length),
-        timestamp: new Date(),
-        sources: proposal.length,
-        relatedDatasetIds: proposedIds,
-        datasetProposal: proposal,
-      },
-    };
-  };
-
-  const answerFromDatasets = async (
-    id: string,
-    query: string,
-    datasetIds: string[],
-  ): Promise<Message> => {
-    const answer = parseSearchInDataExploreResponse(
-      await searchInData(id, query, datasetIds),
-      datasetIds,
-    );
-    if (!answer) throw new Error(ApiErrorMessage.SEARCH_IN_DATA_FAILED);
-    return answer;
+    return found;
   };
 
   const sendMessage = async (text: string) => {
     if (!text.trim()) return;
     const datasetIds = [...selectedDatasets];
     const question: Message = {
-      id: `question-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      id: temporaryMessageId("question"),
       type: "user",
       content: text,
       timestamp: new Date(),
@@ -709,18 +586,19 @@ export default function Chat({
       if (!api.hasToken) throw new Error(ApiErrorMessage.NO_AUTH_TOKEN_FOUND);
       const existingId = conversationId ?? createdConversationRef.current;
       if (existingId) await saveBeforeAsking(existingId, datasetIds);
-      const id = existingId ?? (await createConversation(text, datasetIds));
+      const id =
+        existingId ?? (await createConversation(api, text, datasetIds));
       if (!conversationId) createdConversationRef.current = id;
-      const { reply, notice } =
-        datasetIds.length > 0
-          ? {
-              reply: await answerFromDatasets(id, text, datasetIds),
-              notice: undefined,
-            }
-          : await replyWithDatasets(id, text);
+      const {
+        reply,
+        notice,
+        isAnswered,
+        datasetIds: usedDatasetIds,
+      } = datasetIds.length > 0
+        ? await answerFromDatasets(api, id, text, datasetIds)
+        : await proposeDatasets(id, text);
       const asked = alignWithStoredTurn(question, reply);
       appendReply(asked, reply);
-      const isAnswered = datasetIds.length > 0 || !!reply.datasetProposal;
       if (conversationId) {
         if (isAnswered) answerArrived(reply.id, text);
       } else {
@@ -728,9 +606,7 @@ export default function Chat({
         firstTurns.put({
           conversationId: id,
           messages: [asked, reply],
-          datasetIds: reply.datasetProposal
-            ? (reply.relatedDatasetIds ?? [])
-            : datasetIds,
+          datasetIds: usedDatasetIds,
           notice,
         });
         router.push(getNavigationUrl(`/chat/${id}`));
@@ -852,7 +728,7 @@ export default function Chat({
     );
 
     const simulatedUserMessage: Message = {
-      id: `sim-user-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      id: temporaryMessageId("sim-user"),
       type: "user",
       content: previousUserQuestion,
       timestamp: new Date(),
@@ -867,7 +743,8 @@ export default function Chat({
 
     try {
       await saveBeforeAsking(conversationId, datasetIds);
-      const answer = await answerFromDatasets(
+      const { reply: answer } = await answerFromDatasets(
+        api,
         conversationId,
         previousUserQuestion,
         datasetIds,

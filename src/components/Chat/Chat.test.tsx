@@ -314,6 +314,7 @@ vi.mock("./ChatDatasetPicker", () => ({
 
 import { forgetGlobalPermissions } from "@/lib/chatSelection/globalPermissions";
 import { handoffStore } from "@/lib/intentRouting/handoffStore";
+import { requestNewChat } from "@/lib/newChatRequest";
 import Chat from "./Chat";
 
 const crossDatasetResult = {
@@ -1264,7 +1265,7 @@ describe("Chat – a failed question", () => {
     renderChat();
     await send();
     act(() => {
-      window.dispatchEvent(new CustomEvent("newChatRequested"));
+      requestNewChat();
     });
     expect(questions()).toHaveLength(0);
     expect(screen.queryByRole("alert")).toBeNull();

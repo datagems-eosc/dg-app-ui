@@ -16,6 +16,7 @@ import { Suspense } from "react";
 import { APP_ROUTES } from "@/config/appUrls";
 import type { FeatureFlagId } from "@/config/featureFlags";
 import { useFeatureFlags } from "@/contexts/FeatureFlagsContext";
+import { requestNewChat } from "@/lib/newChatRequest";
 import { ChatHistoryList } from "./chat/ChatHistoryList";
 import { MenuItem } from "./MenuItem";
 
@@ -172,7 +173,7 @@ export function SidebarContent({
                 onClick={(event: MouseEvent) => {
                   onMobileSidebarClose();
                   if (item.id === askAQuestionItem.id && staysInTab(event)) {
-                    window.dispatchEvent(new CustomEvent("newChatRequested"));
+                    requestNewChat();
                   }
                 }}
               />

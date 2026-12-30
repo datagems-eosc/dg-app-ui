@@ -244,8 +244,8 @@ export function parseConversationMessage(
   };
 }
 
-const temporaryMessageId = (): string =>
-  `temp-ai-${Date.now()}-${Math.random().toString(36).substring(7)}`;
+export const temporaryMessageId = (prefix: string): string =>
+  `${prefix}-${Date.now()}-${Math.random().toString(36).substring(7)}`;
 
 export function parseSearchInDataExploreResponse(
   apiResponse: unknown,
@@ -263,7 +263,7 @@ export function parseSearchInDataExploreResponse(
   const answer = readPayload(payload, datasetIds);
   logNewAnswer(answer);
   return answerMessage(
-    temporaryMessageId(),
+    temporaryMessageId("temp-ai"),
     new Date(),
     answer,
     datasetIds,

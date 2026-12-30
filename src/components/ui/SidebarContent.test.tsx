@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FEATURE_FLAG_IDS } from "@/config/featureFlags";
 import { FeatureFlagsProvider } from "@/contexts/FeatureFlagsContext";
+import { onNewChatRequested } from "@/lib/newChatRequest";
 import { SidebarContent } from "./SidebarContent";
 
 vi.mock("next/navigation", () => ({
@@ -61,7 +62,7 @@ describe("SidebarContent – Home entry", () => {
 
   it("asks for a new chat from the Chat link only", () => {
     const requested = vi.fn();
-    window.addEventListener("newChatRequested", requested);
+    const stopListening = onNewChatRequested(requested);
     renderSidebar();
 
     fireEvent.click(screen.getByRole("link", { name: "Datasets" }));
@@ -73,7 +74,7 @@ describe("SidebarContent – Home entry", () => {
     });
     expect(requested).toHaveBeenCalledOnce();
 
-    window.removeEventListener("newChatRequested", requested);
+    stopListening();
   });
 });
 
