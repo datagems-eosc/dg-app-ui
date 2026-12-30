@@ -4,34 +4,27 @@ import { useMemo } from "react";
 import { AnswerSqlView } from "@/components/PowerSearch/AnswerSqlView";
 import { InlineNotice } from "@/components/ui/Notice";
 import { interpretAnswerData } from "@/lib/answerData/interpret";
-import type { QueryLocation } from "@/lib/answerData/queryLocation";
-import type { Message } from "@/types/chat";
+import { resolveQueryLocation } from "@/lib/answerData/queryLocation";
+import type { TablePart } from "@/types/chat";
 import { AnswerDataPanel } from "./AnswerDataPanel";
 import { downloadAnswerCsv, downloadChartImage } from "./downloads";
 import { QueryLocationMap } from "./QueryLocationMap";
 
 interface AnswerSectionProps {
-  message: Pick<Message, "tableData" | "sqlQuery">;
-  location: QueryLocation | null;
+  part: TablePart;
 }
 
 /**
  * An answer's data: one panel with Table, Chart and SQL views, then the
  * query-location map when the answer's location can be read.
  */
-export function AnswerSection({ message, location }: AnswerSectionProps) {
-  const data = useMemo(
-    () => interpretAnswerData(message.tableData),
-    [message.tableData],
-  );
-  const sqlView = message.sqlQuery ? (
-    <AnswerSqlView sql={message.sqlQuery} />
-  ) : undefined;
+export function AnswerSection({ part }: AnswerSectionProps) {
+  const { table, sqlQuery } = part;
+  const data = useMemo(() => interpretAnswerData(table), [table]);
+  const location = resolveQueryLocation(part);
+  const sqlView = sqlQuery ? <AnswerSqlView sql={sqlQuery} /> : undefined;
   // An empty table (no columns) is no table, not an unreadable one.
-  const unreadable =
-    data === null &&
-    Array.isArray(message.tableData?.columns) &&
-    message.tableData.columns.length > 0;
+  const unreadable = data === null && table.columns.length > 0;
   if (!data && !sqlView && !location && !unreadable) return null;
 
   return (
@@ -46,10 +39,9 @@ export function AnswerSection({ message, location }: AnswerSectionProps) {
         <AnswerDataPanel
           data={data}
           sqlView={sqlView}
-          onDownloadCsv={() => {
-            if (message.tableData)
-              downloadAnswerCsv(message.tableData, data?.dateRange ?? null);
-          }}
+          onDownloadCsv={() =>
+            downloadAnswerCsv(table, data?.dateRange ?? null)
+          }
           onDownloadChart={(chart) =>
             downloadChartImage(chart, data?.dateRange ?? null)
           }

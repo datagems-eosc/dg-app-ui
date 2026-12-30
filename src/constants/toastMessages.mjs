@@ -3,12 +3,12 @@ export const TOAST_MESSAGES = {
     message: "Dataset added successfully to the collection!",
     type: "success",
   },
-  datasetAddedToNamedCollection: (collectionName) => ({
-    message: `Dataset added to ${collectionName} successfully.`,
+  datasetAddedToNamedCollection: (collectionName, count = 1) => ({
+    message: `${count === 1 ? "Dataset" : `${count} datasets`} added to ${collectionName}.`,
     type: "success",
   }),
   datasetAddedToMultipleCollections: (count) => ({
-    message: `Dataset added to ${count} collections successfully.`,
+    message: `${count} collections updated.`,
     type: "success",
   }),
   datasetRemovedFromCollection: (collectionName) => ({
@@ -25,14 +25,6 @@ export const TOAST_MESSAGES = {
   }),
   datasetRemoveFailed: {
     message: "Failed to remove dataset from collection. Please try again.",
-    type: "error",
-  },
-  collectionDeleted: {
-    message: "Collection deleted successfully!",
-    type: "success",
-  },
-  collectionDeleteFailed: {
-    message: "Failed to delete collection. Please try again.",
     type: "error",
   },
 };

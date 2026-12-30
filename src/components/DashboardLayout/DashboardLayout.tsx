@@ -10,6 +10,7 @@ import { usePathname } from "next/navigation";
 import { signOut, useSession } from "next-auth/react";
 import type React from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useCollections } from "@/contexts/CollectionsContext";
 import { useApi } from "@/hooks/useApi";
 import { clearConversationSelection } from "@/lib/chatSelection/conversationSelection";
@@ -32,8 +33,16 @@ const widthRangeOf = (width: number): WidthRange => {
   return "wide";
 };
 
-// The layout renders only on the client (behind the session check), so the
-// first width is measured before paint and the navigation does not flash open.
+const COLLAPSED_NAVIGATION = "desktopNavigationCollapsed";
+
+function desktopSidebarOpen() {
+  try {
+    return sessionStorage.getItem(COLLAPSED_NAVIGATION) !== "true";
+  } catch {
+    return true;
+  }
+}
+
 const useIsomorphicLayoutEffect =
   typeof window === "undefined" ? useEffect : useLayoutEffect;
 
@@ -45,7 +54,10 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
   const api = useApi();
   const pathname = usePathname();
   const mainRef = useRef<HTMLElement>(null);
+  const openButton = useRef<HTMLButtonElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [hasToggledSidebar, setHasToggledSidebar] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
   const [isTablet, setIsTablet] = useState(false);
   const [isCollectionSettingsOpen, setIsCollectionSettingsOpen] =
@@ -82,9 +94,6 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
     }
   };
 
-  // The navigation follows the default for the width range (open only on
-  // wide screens) and keeps the user's own open/close choice until the width
-  // moves into another range.
   const widthRangeRef = useRef<WidthRange | null>(null);
   useIsomorphicLayoutEffect(() => {
     const handleResize = () => {
@@ -94,7 +103,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
       setIsTablet(width >= TABLET_MIN_WIDTH && width < TABLET_MAX_WIDTH);
       if (range !== widthRangeRef.current) {
         widthRangeRef.current = range;
-        setIsSidebarOpen(range === "wide");
+        setIsSidebarOpen(range === "wide" && desktopSidebarOpen());
       }
     };
 
@@ -163,11 +172,20 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
   };
 
   const toggleSidebar = () => {
+    setHasToggledSidebar(true);
     const nextOpen = !isSidebarOpen;
-    setIsSidebarOpen(nextOpen);
+    flushSync(() => setIsSidebarOpen(nextOpen));
+    const target = nextOpen ? closeButton : openButton;
+    target.current?.focus({ preventScroll: true });
     // When opening the sidebar on tablets, notify pages to close their right panels
     if (nextOpen && isTablet) {
       window.dispatchEvent(new CustomEvent("sidebarOpenedForTablet"));
+    } else if (widthRangeRef.current === "wide") {
+      try {
+        sessionStorage.setItem(COLLAPSED_NAVIGATION, String(!nextOpen));
+      } catch {
+        // Navigation still works when browser storage is blocked.
+      }
     }
   };
 
@@ -228,14 +246,15 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
 
   return (
     <div
-      className="min-h-screen bg-gray-50 flex"
+      className={`min-h-screen bg-gray-50 flex ${hasToggledSidebar ? "" : "*:transition-none!"}`}
       style={{ ["--sidebar-offset" as any]: isSidebarOpen ? "20rem" : "0" }}
     >
       <a
         href={`#${MAIN_CONTENT_ID}`}
         onClick={() => {
           // The open phone sidebar covers main content completely.
-          if (isMobile) setIsSidebarOpen(false);
+          if (isMobile && isSidebarOpen)
+            flushSync(() => setIsSidebarOpen(false));
           // Let the fragment jump use main's sticky-header scroll margin.
           mainRef.current?.focus({ preventScroll: true });
         }}
@@ -251,18 +270,16 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
           focus or is read out. */}
       <aside
         inert={!isSidebarOpen}
-        className={`fixed top-0 left-0 z-50 bg-white border-r border-gray-200 h-screen flex flex-col transition-all duration-300 ease-in-out ${
-          isSidebarOpen
-            ? isMobile
-              ? "w-full translate-x-0"
-              : "w-80 translate-x-0"
-            : "w-0 -translate-x-full"
-        } ${isMobile && isSidebarOpen ? "shadow-lg" : ""} overflow-x-hidden`}
+        className={`fixed top-0 left-0 z-50 bg-white border-r border-gray-200 h-screen flex flex-col transition-transform duration-300 ease-in-out motion-reduce:transition-none ${
+          isMobile ? "w-full" : "w-80"
+        } ${isSidebarOpen ? "translate-x-0" : "-translate-x-full"} ${
+          isMobile && isSidebarOpen ? "shadow-lg" : ""
+        } overflow-x-hidden`}
       >
         {/* Sidebar Header */}
         <SidebarHeader
+          toggleRef={closeButton}
           isMobile={isMobile}
-          isSidebarOpen={isSidebarOpen}
           session={session as any}
           onToggleSidebar={toggleSidebar}
           onLogout={handleLogout}
@@ -286,12 +303,14 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
 
       {/* Main content area */}
       <div
-        className={`flex-1 min-w-0 transition-all duration-300 ${
+        inert={isMobile && isSidebarOpen}
+        className={`flex-1 min-w-0 transition-[margin-left] duration-300 ease-in-out motion-reduce:transition-none ${
           isSidebarOpen && !isMobile ? "ml-80" : "ml-0"
         }`}
       >
         {/* Header */}
         <MainHeader
+          toggleRef={openButton}
           isMobile={isMobile}
           isSidebarOpen={isSidebarOpen}
           session={session as any}

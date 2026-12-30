@@ -26,6 +26,11 @@ function areMessagesDuplicates(msg1: Message, msg2: Message): boolean {
   return timeDiff <= 5000;
 }
 
+export const withStoredQuestionTime = (
+  question: Message,
+  reply: Message,
+): Message => ({ ...question, timestamp: reply.timestamp });
+
 export function mergeMessages(
   serverMessages: Message[],
   localMessages: Message[],
@@ -100,15 +105,4 @@ export function mergeMessages(
   });
 
   return merged;
-}
-
-export function detectNewAIMessages(
-  serverMessages: Message[],
-  currentMessages: Message[],
-): Message[] {
-  const currentMessageIds = new Set(currentMessages.map((msg) => msg.id));
-
-  return serverMessages.filter(
-    (msg) => msg.type === "ai" && !currentMessageIds.has(msg.id),
-  );
 }

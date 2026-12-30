@@ -196,5 +196,5 @@ Cypress.Commands.add("login", (opts = {}) => {
 
   // After returning from cy.origin the app should redirect back to browse
   cy.url({ timeout: 30000 }).should("include", "/browse");
-  cy.contains(/Add Dataset/i, { timeout: 10000 }).should("be.visible");
+  cy.contains(/Onboard Dataset/i, { timeout: 10000 }).should("be.visible");
 });

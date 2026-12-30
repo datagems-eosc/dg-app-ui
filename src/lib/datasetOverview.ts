@@ -118,6 +118,32 @@ function longest(
   return make(low);
 }
 
+const LOOSE_END_CHARACTER = /[\s.,;:!?…\-–—]/;
+
+function withoutLooseEnd(text: string): string {
+  let end = text.length;
+  while (end > 0 && LOOSE_END_CHARACTER.test(text.charAt(end - 1))) end -= 1;
+  return text.slice(0, end);
+}
+
+function wholeWords(text: string, count: number): string {
+  const start = text.slice(0, count);
+  const midWord = /\S/.test(text.charAt(count));
+  const lastSpace = start.search(/\s\S*$/);
+  return midWord && lastSpace > 0 ? start.slice(0, lastSpace) : start;
+}
+
+export function cutEnd(text: string, fits: (value: string) => boolean): string {
+  if (fits(text)) return text;
+  return (
+    longest(
+      text.length - 1,
+      (count) => `${withoutLooseEnd(wholeWords(text, count))}…`,
+      fits,
+    ) ?? "…"
+  );
+}
+
 /** Shortens text in the middle, keeping its start and its end. */
 export function cutMiddle(
   text: string,

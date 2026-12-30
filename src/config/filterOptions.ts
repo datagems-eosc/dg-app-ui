@@ -51,6 +51,17 @@ export interface FilterState {
   license: string[];
 }
 
+export const hasFilters = (filters: FilterState): boolean =>
+  [
+    filters.access,
+    filters.creationYear.start,
+    filters.creationYear.end,
+    filters.datasetSize.start,
+    filters.datasetSize.end,
+    filters.fieldsOfScience.length,
+    filters.license.length,
+  ].some(Boolean);
+
 export const getDefaultFilters = (): FilterState => ({
   access: "",
   creationYear: { start: "", end: "" },
@@ -125,6 +136,3 @@ export const VALIDATION_CONFIG = {
     min: 0,
   },
 } as const;
-
-// Export vocabulary processing functions (not fetch - use useApi for fetching)
-export { processLicenses } from "../lib/vocabularyService";

@@ -47,7 +47,7 @@ export default function TabsHeader({ activeTab, setActiveTab }: Props) {
             <button
               key={key}
               onClick={() => setActiveTab(key)}
-              className={`relative flex items-center gap-2 h-[55px] px-2 pb-[14px] whitespace-nowrap ${
+              className={`relative flex cursor-pointer items-center gap-2 h-[55px] px-2 pb-[14px] whitespace-nowrap ${
                 isHidden ? "hidden" : ""
               }`}
             >

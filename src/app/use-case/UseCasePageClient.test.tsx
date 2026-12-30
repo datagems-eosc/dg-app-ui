@@ -179,6 +179,7 @@ describe("UseCasePageClient – Chat with your data", () => {
 describe("UseCasePageClient – opening", () => {
   it("lists the use case's collection once, after the collection is known", async () => {
     collectionsState.apiCollections = [];
+    collectionsState.extraCollections = [{ id: "mine", name: "Math" }];
     collectionsState.isLoadingApiCollections = true;
     const view = renderMath();
     await act(async () => {});
@@ -218,8 +219,9 @@ describe("UseCasePageClient – opening", () => {
     expect(catalogueCalls()[0].collectionIds).toEqual(["col-meteo"]);
   });
 
-  it("says the collections failed to load rather than that the collection is missing", async () => {
+  it("reports a platform lookup failure even if a managed collection has the same name", async () => {
     collectionsState.apiCollections = [];
+    collectionsState.extraCollections = [{ id: "mine", name: "Math" }];
     collectionsState.apiCollectionsError = {
       text: "Failed to fetch collections",
       reference: "ref-1",
@@ -236,18 +238,20 @@ describe("UseCasePageClient – opening", () => {
     expect(view.getByTestId("shown")).toHaveTextContent("0");
   });
 
-  it("does not take the user's own collection of the same name for the use case", async () => {
-    collectionsState.apiCollections = [{ id: "col-x", name: "Weather" }];
-    collectionsState.extraCollections = [{ id: "mine", name: "Math" }];
-    const view = renderMath();
-
-    await waitFor(() =>
-      expect(view.getByTestId("error")).toHaveTextContent(
-        "The Math collection could not be found.",
-      ),
-    );
-    expect(api.queryDatasets).not.toHaveBeenCalled();
-  });
+  it.each([true, false])(
+    "finds the managed collection if there is no platform match (platform present: %s)",
+    async (platform) => {
+      collectionsState.apiCollections = platform
+        ? [{ id: "platform", name: "Math" }]
+        : [];
+      collectionsState.extraCollections = [{ id: "mine", name: "Math" }];
+      renderMath();
+      await waitFor(() => expect(api.queryDatasets).toHaveBeenCalledTimes(1));
+      expect(catalogueCalls()[0].collectionIds).toEqual([
+        platform ? "platform" : "mine",
+      ]);
+    },
+  );
 
   it("shows each dataset's own access, not one guessed from permissions", async () => {
     api.queryDatasets.mockResolvedValue({ items: mathItems(1, 2), count: 2 });

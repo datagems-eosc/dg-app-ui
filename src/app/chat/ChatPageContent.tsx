@@ -15,9 +15,12 @@ import {
 import { loadGlobalPermissionsOrThrow } from "@/lib/chatSelection/globalPermissions";
 import { dropNotice, REOPEN_FAILED_NOTICE } from "@/lib/chatSelection/resolve";
 import {
+  hideUncheckedStoredResults,
   keepSearchableStoredResults,
   reopenedSelection,
 } from "@/lib/chatSelection/stored";
+import { firstTurns } from "@/lib/firstTurns";
+import { ownCopy, type ShownError } from "@/lib/gatewayError";
 import { handoffStore } from "@/lib/intentRouting/handoffStore";
 import { logWarn } from "@/lib/logger";
 
@@ -56,6 +59,7 @@ export interface ConversationMessage {
             id?: string;
             code?: string;
             name?: string;
+            headline?: string;
           };
         }>;
     version: string;
@@ -63,11 +67,21 @@ export interface ConversationMessage {
   createdAt: string;
 }
 
+const CHAT_TURN_KINDS = [0, 1, 2, 3];
+
+const READ_FAILED =
+  "We couldn't load this conversation. Reload the page to try again.";
+
+interface HistoryPage {
+  conversationId: string | null;
+  items: ConversationMessage[];
+  hasLaterMessages: boolean;
+}
+
 interface ReopenedSelectionState {
   conversationId: string;
   outcome: "applied" | "failed" | "forced";
-  searchable: ReadonlySet<string> | null;
-  notice?: { text: string; selection: string };
+  searchable: ReadonlySet<string> | "unchecked" | null;
 }
 
 export interface ChatPageContentProps {
@@ -88,19 +102,25 @@ export function ChatPageContent({
   const params = useParams();
   const routeConversationId = params?.conversationId as string | undefined;
   const searchParams = useSearchParams();
+  const [firstTurn] = useState(() =>
+    routeConversationId ? firstTurns.peek(routeConversationId) : undefined,
+  );
+  useEffect(() => firstTurns.clear(), []);
+  const firstTurnOf = (id: string | null) =>
+    firstTurn?.conversationId === id ? firstTurn : undefined;
   const [selectedDatasets, setSelectedDatasets] = useState<string[]>(
-    forcedDatasetIds ?? [],
+    forcedDatasetIds ?? firstTurn?.datasetIds ?? [],
   );
   const api = useApi();
   const [isMounted, setIsMounted] = useState(false);
-  const [chatInitialMessages, setChatInitialMessages] = useState<
-    ConversationMessage[] | undefined
-  >(undefined);
-  const [conversationId, setConversationId] = useState<string | null>(null);
+  const [historyPage, setHistoryPage] = useState<HistoryPage>();
+  const [historyError, setHistoryError] = useState<ShownError>();
+  const [conversationId, setConversationId] = useState<string | null>(
+    routeConversationId ?? null,
+  );
   const [initialCollectionId, setInitialCollectionId] = useState<string | null>(
     null,
   );
-  const isInitializedRef = useRef(false);
   const lastConversationIdRef = useRef<string | null>(null);
   // A Home question handoff (UI #352) applies only to a new general chat.
   // `peek` is pure; `Chat` consumes the handoff when it submits.
@@ -114,11 +134,13 @@ export function ChatPageContent({
   });
 
   const [reopened, setReopened] = useState<ReopenedSelectionState>();
+  const [reopenedNotice, setReopenedNotice] = useState<string>();
   const reopenedRef = useRef(reopened);
   reopenedRef.current = reopened;
-  const settleReopened = (next: ReopenedSelectionState) => {
+  const settleReopened = (next: ReopenedSelectionState, notice?: string) => {
     reopenedRef.current = next;
     setReopened(next);
+    setReopenedNotice(notice);
   };
   const isApplied = (id: string) =>
     reopenedRef.current?.conversationId === id &&
@@ -128,10 +150,7 @@ export function ChatPageContent({
     routeConversationId !== undefined &&
     reopened?.conversationId !== routeConversationId;
   const shownReopenedNotice =
-    reopened?.conversationId === conversationId &&
-    reopened.notice?.selection === selectedDatasets.join()
-      ? reopened.notice.text
-      : undefined;
+    reopened?.conversationId === conversationId ? reopenedNotice : undefined;
 
   const handover = useHandedOverSelection(searchParams, {
     enabled: !forcedDatasetIds && !routeConversationId,
@@ -160,11 +179,10 @@ export function ChatPageContent({
     const lastConversationId = sessionStorage.getItem("lastConversationId");
     const isTransitioningFromConversation = lastConversationId !== null && !id;
 
-    if (id && id !== conversationId) {
+    if (id && id !== lastConversationIdRef.current) {
       sessionStorage.setItem("lastConversationId", id);
       setConversationId(id);
       lastConversationIdRef.current = id;
-      isInitializedRef.current = true;
 
       const isCurrent = () => lastConversationIdRef.current === id;
       const fetchHistory = async () => {
@@ -189,66 +207,62 @@ export function ChatPageContent({
           setSelectedDatasets(forcedDatasetIds);
           return;
         }
+        const askedDatasetIds = firstTurnOf(id)?.datasetIds ?? null;
         const selection = await reopenedSelection(
           api,
           {
-            tab: readConversationSelection(id, api.sessionPrincipalId),
+            tab:
+              readConversationSelection(id, api.sessionPrincipalId) ??
+              askedDatasetIds,
             saved: datasetIds,
             messages: Array.isArray(data.messages) ? data.messages : [],
           },
           await loadGlobalPermissionsOrThrow(api, api.sessionPrincipalId),
         );
         if (!isCurrent()) return;
-        const text = dropNotice("reopened", selection.dropped);
-        settleReopened({
-          conversationId: id,
-          outcome: "applied",
-          searchable: new Set(selection.searchable),
-          notice: text ? { text, selection: selection.ids.join() } : undefined,
-        });
+        settleReopened(
+          {
+            conversationId: id,
+            outcome: "applied",
+            searchable: new Set(selection.searchable),
+          },
+          dropNotice("reopened", selection.dropped),
+        );
         setSelectedDatasets(selection.ids);
+        if (askedDatasetIds) {
+          storeConversationSelection(id, api.sessionPrincipalId, selection.ids);
+        }
       };
       fetchHistory().catch(() => {
         if (!isCurrent()) return;
         logWarn("Conversation selection could not be loaded");
-        settleReopened({
-          conversationId: id,
-          outcome: "failed",
-          searchable: new Set(),
-          notice: forcedDatasetIds
-            ? undefined
-            : { text: REOPEN_FAILED_NOTICE, selection: "" },
-        });
+        settleReopened(
+          { conversationId: id, outcome: "failed", searchable: "unchecked" },
+          forcedDatasetIds ? undefined : REOPEN_FAILED_NOTICE,
+        );
         setSelectedDatasets(forcedDatasetIds ?? []);
       });
     } else if (!id && conversationId !== null) {
       setConversationId(null);
-      setChatInitialMessages([]);
+      setHistoryPage({
+        conversationId: null,
+        items: [],
+        hasLaterMessages: false,
+      });
       lastConversationIdRef.current = null;
-      isInitializedRef.current = true;
 
       if (isTransitioningFromConversation) {
         setSelectedDatasets(forcedDatasetIds ?? []);
         sessionStorage.removeItem("lastConversationId");
       }
-    } else if (!id && !isInitializedRef.current) {
-      isInitializedRef.current = true;
     }
   }, [isMounted, routeConversationId, api.hasToken, forcedDatasetIds]);
 
   useEffect(() => {
-    const id = routeConversationId;
-    if (
-      (id && id !== lastConversationIdRef.current) ||
-      (!id && lastConversationIdRef.current !== null)
-    ) {
-      isInitializedRef.current = false;
-    }
-  }, [routeConversationId]);
-
-  useEffect(() => {
+    setHistoryError(undefined);
     if (!conversationId) return;
-    setChatInitialMessages(undefined);
+    let isCurrent = true;
+    setHistoryPage(undefined);
     const fetchMessages = async () => {
       if (!api.hasToken) return;
       const payload = {
@@ -263,31 +277,43 @@ export function ChatPageContent({
           ],
         },
         conversationIds: [conversationId],
+        kinds: CHAT_TURN_KINDS,
         page: { Offset: 0, Size: 100 },
-        Order: { Items: ["+createdAt"] },
+        Order: { Items: ["+createdAt", "+kind"] },
         Metadata: { CountAll: true },
       };
       const data = await api.queryMessages(payload);
-      if (Array.isArray(data.items)) {
-        setChatInitialMessages(data.items);
-      } else {
-        setChatInitialMessages([]);
-      }
+      if (!isCurrent) return;
+      const items = Array.isArray(data.items) ? data.items : [];
+      setHistoryPage({
+        conversationId,
+        items,
+        hasLaterMessages:
+          Number.isInteger(data.count) && data.count > items.length,
+      });
     };
-    fetchMessages();
+    fetchMessages().catch((error: unknown) => {
+      if (!isCurrent) return;
+      logWarn("Conversation messages could not be loaded");
+      setHistoryError(ownCopy(error, READ_FAILED));
+    });
+    return () => {
+      isCurrent = false;
+    };
   }, [conversationId, api.hasToken]);
 
   const historyMessages = useMemo(() => {
-    if (!chatInitialMessages || !conversationId) return chatInitialMessages;
+    if (historyPage?.conversationId !== conversationId) return undefined;
+    if (!conversationId) return historyPage.items;
     if (reopened?.conversationId !== conversationId) return undefined;
-    return keepSearchableStoredResults(
-      chatInitialMessages,
-      reopened.searchable,
-    );
-  }, [chatInitialMessages, conversationId, reopened]);
+    return reopened.searchable === "unchecked"
+      ? hideUncheckedStoredResults(historyPage.items)
+      : keepSearchableStoredResults(historyPage.items, reopened.searchable);
+  }, [historyPage, conversationId, reopened]);
 
   const chat = (
     <Chat
+      key={conversationId ?? "new"}
       selectedDatasets={selectedDatasets}
       selectedDatasetNames={handover.names}
       selectionNotice={handover.notice ?? shownReopenedNotice}
@@ -300,6 +326,7 @@ export function ChatPageContent({
         }
         const changed = datasets.join() !== selectedDatasets.join();
         setSelectedDatasets(datasets);
+        if (changed) setReopenedNotice(undefined);
         if (!conversationId) return;
         const current = reopenedRef.current;
         if (
@@ -307,7 +334,7 @@ export function ChatPageContent({
           current?.conversationId === conversationId &&
           current.outcome === "failed"
         ) {
-          settleReopened({ ...current, outcome: "applied", notice: undefined });
+          settleReopened({ ...current, outcome: "applied" });
         }
         if (isApplied(conversationId)) {
           storeConversationSelection(
@@ -318,7 +345,10 @@ export function ChatPageContent({
         }
       }}
       conversationId={conversationId}
-      initialMessages={historyMessages ?? undefined}
+      firstTurn={firstTurnOf(conversationId)}
+      initialMessages={historyMessages}
+      historyError={historyError}
+      hasLaterMessages={historyPage?.hasLaterMessages}
       showConversationName={showConversationName}
       hideCollectionActions={hideCollectionActions}
       initialCollectionId={initialCollectionId}
@@ -327,7 +357,7 @@ export function ChatPageContent({
         forcedDatasetIds
           ? undefined
           : (id, datasetIds) =>
-              isApplied(id)
+              isApplied(id) || !conversationId
                 ? saveConversationSelection(api, id, datasetIds)
                 : Promise.resolve(false)
       }

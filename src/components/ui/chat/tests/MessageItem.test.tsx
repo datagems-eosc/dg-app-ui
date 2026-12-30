@@ -128,15 +128,20 @@ describe("MessageItem", () => {
       sources: 5,
       latitude: 40.7128,
       longitude: -74.006,
-      tableData: {
-        columns: [{ columnNumber: 1, name: "A" }],
-        rows: [
-          {
-            rowNumber: 1,
-            cells: [{ column: "A", value: "1" }],
+      parts: [
+        {
+          type: "table",
+          table: {
+            columns: [{ columnNumber: 1, name: "A" }],
+            rows: [
+              {
+                rowNumber: 1,
+                cells: [{ column: "A", value: "1" }],
+              },
+            ],
           },
-        ],
-      },
+        },
+      ],
     };
 
     render(<MessageItem message={messageWithAllFields} />);
