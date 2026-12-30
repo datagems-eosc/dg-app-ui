@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  detectNewAIMessages,
   mergeMessages,
+  withStoredQuestionTime,
 } from "../src/lib/messageMergeUtils";
 import type { Message } from "../src/types/chat";
 
@@ -315,88 +315,32 @@ test("mergeMessages - leaves a proposal untouched locally as stored", () => {
   assert.equal(result[0].datasetProposalResolved, undefined);
 });
 
-test("detectNewAIMessages - should detect new AI messages not in current messages", () => {
-  const serverMessages: Message[] = [
-    {
-      id: "server-1",
-      type: "user",
-      content: "Hello",
-      timestamp: new Date(),
-    },
-    {
-      id: "server-2",
-      type: "ai",
-      content: "Hi there",
-      timestamp: new Date(),
-    },
-    {
-      id: "server-3",
-      type: "ai",
-      content: "Another response",
-      timestamp: new Date(),
-    },
-  ];
+test("withStoredQuestionTime - keeps a slowly answered question from appearing twice", () => {
+  const question: Message = {
+    id: "local",
+    type: "user",
+    content: "Hello",
+    timestamp: new Date("2024-01-01T10:00:00"),
+  };
+  const reply: Message = {
+    id: "reply",
+    type: "ai",
+    content: "Hi",
+    timestamp: new Date("2024-01-01T10:00:30"),
+  };
+  const stored: Message = {
+    ...question,
+    id: "stored",
+    timestamp: reply.timestamp,
+  };
 
-  const currentMessages: Message[] = [
-    {
-      id: "server-1",
-      type: "user",
-      content: "Hello",
-      timestamp: new Date(),
-    },
-    {
-      id: "server-2",
-      type: "ai",
-      content: "Hi there",
-      timestamp: new Date(),
-    },
-  ];
+  const merged = mergeMessages(
+    [stored],
+    [withStoredQuestionTime(question, reply)],
+  );
 
-  const result = detectNewAIMessages(serverMessages, currentMessages);
-
-  assert.equal(result.length, 1);
-  assert.equal(result[0].id, "server-3");
-  assert.equal(result[0].type, "ai");
-});
-
-test("detectNewAIMessages - should return empty array if no new AI messages", () => {
-  const serverMessages: Message[] = [
-    {
-      id: "server-1",
-      type: "user",
-      content: "Hello",
-      timestamp: new Date(),
-    },
-  ];
-
-  const currentMessages: Message[] = [
-    {
-      id: "server-1",
-      type: "user",
-      content: "Hello",
-      timestamp: new Date(),
-    },
-  ];
-
-  const result = detectNewAIMessages(serverMessages, currentMessages);
-
-  assert.equal(result.length, 0);
-});
-
-test("detectNewAIMessages - should not detect user messages as new", () => {
-  const serverMessages: Message[] = [
-    {
-      id: "server-1",
-      type: "user",
-      content: "New question",
-      timestamp: new Date(),
-    },
-  ];
-
-  const currentMessages: Message[] = [];
-
-  const result = detectNewAIMessages(serverMessages, currentMessages);
-
-  // Should not detect user messages
-  assert.equal(result.length, 0);
+  assert.deepEqual(
+    merged.map(({ id }) => id),
+    ["stored"],
+  );
 });

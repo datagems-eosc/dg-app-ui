@@ -339,7 +339,7 @@ describe("ChatInput", () => {
       <ChatInput {...defaultProps} error={{ text: "Test error message" }} />,
     );
 
-    expect(screen.getByText("Test error message")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Test error message");
   });
 
   it("keeps the reference of an error behind a button", () => {

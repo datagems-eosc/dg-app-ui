@@ -1,13 +1,14 @@
 import type { LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
+import type { MouseEventHandler } from "react";
 import { createUrl } from "@/lib/utils";
 
 interface MenuItemProps {
   href: string;
   icon: LucideIcon;
   label: string;
-  onClick?: () => void;
+  onClick?: MouseEventHandler<HTMLAnchorElement>;
   className?: string;
 }
 

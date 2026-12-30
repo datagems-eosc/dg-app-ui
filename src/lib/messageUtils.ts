@@ -133,6 +133,12 @@ function getMessageId(msg: unknown, idx: number): string {
 
 type MessageType = "user" | "ai";
 
+export const NO_DATASETS_MATCHED =
+  "No datasets matched your question. Try rephrasing it or ask about another topic.";
+
+export const DATASETS_UNAVAILABLE =
+  "The datasets found for this question aren't available now.";
+
 export function parseConversationMessage(
   msg: ConversationMessage,
   idx: number,
@@ -172,8 +178,7 @@ export function parseConversationMessage(
             .join("\n")}`;
         }
       } else {
-        content =
-          "Given your question, some datasets might be useful, but no names were found.";
+        content = NO_DATASETS_MATCHED;
       }
     } else {
       content =
@@ -237,8 +242,8 @@ export function parseConversationMessage(
   };
 }
 
-const temporaryMessageId = (): string =>
-  `temp-ai-${Date.now()}-${Math.random().toString(36).substring(7)}`;
+export const temporaryMessageId = (prefix: string): string =>
+  `${prefix}-${Date.now()}-${Math.random().toString(36).substring(7)}`;
 
 export function parseSearchInDataExploreResponse(
   apiResponse: unknown,
@@ -256,7 +261,7 @@ export function parseSearchInDataExploreResponse(
   const answer = readPayload(payload, datasetIds);
   logNewAnswer(answer);
   return answerMessage(
-    temporaryMessageId(),
+    temporaryMessageId("temp-ai"),
     new Date(),
     answer,
     datasetIds,

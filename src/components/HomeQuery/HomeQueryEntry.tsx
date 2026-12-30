@@ -159,7 +159,7 @@ function PlaceholderPanel() {
       className="bg-slate-75 border border-slate-200 rounded-2xl p-5 flex flex-col gap-4"
     >
       <div className="flex flex-col gap-2">
-        <div className={`${bar} h-5 w-64`} />
+        <div className={`${bar} h-5 w-64 max-w-full`} />
         <div className={`${bar} h-3 w-96 max-w-full`} />
       </div>
       <div className="flex flex-col gap-3">
@@ -169,8 +169,8 @@ function PlaceholderPanel() {
             className="bg-white border border-slate-200 rounded-2xl p-5 flex items-center gap-4"
           >
             <div className={`${bar} w-11 h-11 rounded-lg shrink-0`} />
-            <div className="flex flex-col gap-2 w-full">
-              <div className={`${bar} h-4 w-32`} />
+            <div className="flex flex-col gap-2 w-full min-w-0">
+              <div className={`${bar} h-4 w-32 max-w-full`} />
               <div
                 className={`${bar} h-3 ${row === 0 ? "w-96" : "w-80"} max-w-full`}
               />

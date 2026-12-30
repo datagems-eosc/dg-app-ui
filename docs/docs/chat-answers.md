@@ -11,6 +11,18 @@ Chat reads two response shapes into the same parts:
 
 `src/lib/messageUtils.ts` chooses the reader. The rules both readers share are in `parts.ts`. Chat still calls `in-data-explore`. The chat endpoint is described in `dg-app-api#152` and is not implemented yet, so the JSON names below are assumptions to compare with the Gateway's model. How a saved answer of that endpoint is stored is not known either.
 
+The first question and answer of a new chat stay on screen while the address changes to the new conversation. `src/lib/firstTurns.ts` hands them over in memory, and the stored conversation replaces them once it is read. After a reload only the stored conversation is shown.
+
+When the first question of a new chat fails after its conversation was created, the next question is asked in that conversation, and the datasets selected at that time are saved to it.
+
+When a dataset search fails, the button of the latest proposal keeps working, so the user can still answer from the datasets found earlier. A later question that got a reply, or one asked with selected datasets, turns the button off.
+
+A search that finds no datasets is answered with "No datasets matched your question. Try rephrasing it or ask about another topic." When it finds datasets but the user can't search any of them, the answer is "The datasets found for this question aren't available now." A reopened conversation follows the same rule, and gives the second answer too when its datasets were removed or can't be checked.
+
+A reopened conversation selects the datasets chosen in this tab, else those saved to the conversation, else those of its latest proposal. Only datasets the user can still search are selected.
+
+A user who leaves a new chat while its first question runs, or clicks **Chat** in the menu, is not brought back when the answer arrives. The question still finishes, and its conversation stays in Recent Chats.
+
 ## Parts
 
 The number in `result.kind` decides how an entry is shown. `kindName` is not used.
@@ -85,7 +97,7 @@ The Chart view needs a column of ISO dates (`2020-07-01`, `2020-07` or a date wi
 
 ## Sources
 
-The Sources button lists the datasets of the parts that are shown, each once. A part with a `sources` list gives those datasets. A part without one gives the datasets the question was asked with, which only a new answer knows, so a table answer without the list has no Sources button when it is reopened or answers the first question of a chat (that answer is read from history).
+The Sources button lists the datasets of the parts that are shown, each once. A part with a `sources` list gives those datasets. A part without one gives the datasets the question was asked with, which only a new answer knows, so a table answer without the list has no Sources button when it is reopened or once the first answer of a chat has been replaced by the stored one.
 
 For outputs, the sources are the datasets named in the `sources` of the shown outputs and by `datasetId` in the shown tables. When none is named, they are the datasets the question was asked with, again only for a new answer. A `Message` gives none.
 

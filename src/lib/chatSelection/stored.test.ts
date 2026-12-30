@@ -9,6 +9,9 @@ const D = "d4e5f6a7-1b2c-4d3e-8f90-a1b2c3d4e5f6";
 const results = (...payload: unknown[]) => [{ data: { payload } }];
 const stored = (id: string) => ({ dataset: { id } });
 
+const at = (second: number) =>
+  new Date(Date.UTC(2026, 10, 20, 10, 0, second)).toISOString();
+
 const gatewayWith = (...items: unknown[]) => ({
   queryDatasets: vi.fn().mockResolvedValue({ items }),
 });
@@ -59,17 +62,21 @@ describe("reopenedSelection", () => {
     ).resolves.toEqual({ ids: [A], dropped: 0, searchable: [A, B] });
   });
 
-  it("selects the proposed datasets when there is nothing else, as before", async () => {
-    const api = gatewayWith(...searchable(B, C));
+  it("selects only the latest proposal's datasets when there is nothing else, whatever the message order", async () => {
+    const api = gatewayWith(...searchable(A, B, C));
 
     await expect(
       reopenedSelection(
         api,
         sources({
-          messages: [...results(stored(B), stored(C)), ...results(stored(C))],
+          messages: [
+            { ...results(stored(B), stored(C))[0], createdAt: at(3) },
+            { ...results(stored(A))[0], createdAt: at(1) },
+            { ...results()[0], createdAt: at(5) },
+          ],
         }),
       ),
-    ).resolves.toEqual({ ids: [B, C], dropped: 0, searchable: [B, C] });
+    ).resolves.toEqual({ ids: [B, C], dropped: 0, searchable: [B, C, A] });
   });
 
   it("selects nothing and sends no lookup without any source", async () => {
