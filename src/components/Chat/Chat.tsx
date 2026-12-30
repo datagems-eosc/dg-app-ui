@@ -37,7 +37,7 @@ import { firstTurns } from "@/lib/firstTurns";
 import { type ShownError, shownError } from "@/lib/gatewayError";
 import { handoffStore } from "@/lib/intentRouting/handoffStore";
 import { logError } from "@/lib/logger";
-import { mergeMessages } from "@/lib/messageMergeUtils";
+import { alignWithStoredTurn, mergeMessages } from "@/lib/messageMergeUtils";
 import {
   NO_DATASETS_MATCHED,
   parseConversationMessage,
@@ -239,12 +239,12 @@ export default function Chat({
 
   const shownMessages = useMemo(
     () =>
-      initialMessages || historyError
-        ? messages
-        : messages.map((message) =>
+      isMessagesLoading
+        ? messages.map((message) =>
             firstTurnIds.has(message.id) ? resolveProposal(message) : message,
-          ),
-    [initialMessages, historyError, messages, firstTurnIds],
+          )
+        : messages,
+    [isMessagesLoading, messages, firstTurnIds],
   );
 
   const [inputValue, setInputValue] = useState("");
@@ -461,91 +461,62 @@ export default function Chat({
       messages.length > 0 &&
       (apiCollections.length > 0 || extraCollections.length > 0)
     ) {
-      // Find the last message with dataset information (either AI with relatedDatasetIds or user with datasetIds)
-      const lastMessageWithDatasets = [...messages].reverse().find((msg) => {
-        const hasAIDatasets =
-          msg.type === "ai" &&
-          msg.relatedDatasetIds &&
-          msg.relatedDatasetIds.length > 0;
-        const hasUserDatasets =
-          msg.type === "user" && msg.datasetIds && msg.datasetIds.length > 0;
+      const hasDatasetTurn = messages.some(
+        (msg) =>
+          (msg.type === "ai" ? msg.relatedDatasetIds : msg.datasetIds)?.length,
+      );
 
-        return hasAIDatasets || hasUserDatasets;
-      });
+      if (hasDatasetTurn) {
+        // Try to find a matching collection
+        const allCollections = [...apiCollections, ...extraCollections];
+        const matchingCollection = allCollections.find((collection) => {
+          let collectionDatasetIds: string[] = [];
 
-      if (lastMessageWithDatasets) {
-        // Get dataset IDs from either relatedDatasetIds (AI) or datasetIds (user)
-        const messageDatasetIds =
-          lastMessageWithDatasets.type === "ai"
-            ? lastMessageWithDatasets.relatedDatasetIds
-            : lastMessageWithDatasets.datasetIds;
-
-        if (messageDatasetIds && messageDatasetIds.length > 0) {
-          // Only update selected datasets if they don't match message datasets AND we're not in an existing conversation
-          // In existing conversations, preserve user's dataset selection
-          // Also don't override if user has manually selected a collection
           if (
-            !conversationId &&
-            !selectedCollection &&
-            !arraysEqual(selectedDatasets, messageDatasetIds)
+            "datasets" in collection &&
+            collection.datasets &&
+            Array.isArray(collection.datasets) &&
+            collection.datasets.length > 0
           ) {
-            onSelectedDatasetsChange(messageDatasetIds);
+            const apiCollection = collection as ApiCollection;
+            collectionDatasetIds =
+              apiCollection.datasets
+                ?.map((dataset) => dataset.id)
+                .filter((id): id is string => !!id) || [];
+          }
+          // Handle API collections with datasets array
+          else if (
+            "datasets" in collection &&
+            collection.datasets &&
+            collection.datasets.length > 0
+          ) {
+            collectionDatasetIds = collection.datasets
+              .map((dataset) => dataset.id)
+              .filter((id): id is string => !!id);
+          }
+          // Handle user collections with datasetIds array
+          else if (collection.datasetIds && collection.datasetIds.length > 0) {
+            collectionDatasetIds = collection.datasetIds.filter(
+              (id): id is string => !!id,
+            );
           }
 
-          // Try to find a matching collection
-          const allCollections = [...apiCollections, ...extraCollections];
-          const matchingCollection = allCollections.find((collection) => {
-            let collectionDatasetIds: string[] = [];
-
-            if (
-              "datasets" in collection &&
-              collection.datasets &&
-              Array.isArray(collection.datasets) &&
-              collection.datasets.length > 0
-            ) {
-              const apiCollection = collection as ApiCollection;
-              collectionDatasetIds =
-                apiCollection.datasets
-                  ?.map((dataset) => dataset.id)
-                  .filter((id): id is string => !!id) || [];
-            }
-            // Handle API collections with datasets array
-            else if (
-              "datasets" in collection &&
-              collection.datasets &&
-              collection.datasets.length > 0
-            ) {
-              collectionDatasetIds = collection.datasets
-                .map((dataset) => dataset.id)
-                .filter((id): id is string => !!id);
-            }
-            // Handle user collections with datasetIds array
-            else if (
-              collection.datasetIds &&
-              collection.datasetIds.length > 0
-            ) {
-              collectionDatasetIds = collection.datasetIds.filter(
-                (id): id is string => !!id,
-              );
-            }
-
-            // Check if the current selected datasets match this collection exactly
-            if (
-              collectionDatasetIds.length === selectedDatasets.length &&
-              collectionDatasetIds.length > 0
-            ) {
-              const allMatch = selectedDatasets.every((id) =>
-                collectionDatasetIds.includes(id),
-              );
-              return allMatch;
-            }
-            return false;
-          });
-
-          // Only auto-set collection if none is currently selected
-          if (matchingCollection && !selectedCollection) {
-            setSelectedCollection(matchingCollection);
+          // Check if the current selected datasets match this collection exactly
+          if (
+            collectionDatasetIds.length === selectedDatasets.length &&
+            collectionDatasetIds.length > 0
+          ) {
+            const allMatch = selectedDatasets.every((id) =>
+              collectionDatasetIds.includes(id),
+            );
+            return allMatch;
           }
+          return false;
+        });
+
+        // Only auto-set collection if none is currently selected
+        if (matchingCollection && !selectedCollection) {
+          setSelectedCollection(matchingCollection);
         }
       }
     }
@@ -554,8 +525,6 @@ export default function Chat({
     apiCollections,
     extraCollections,
     selectedDatasets,
-    conversationId,
-    onSelectedDatasetsChange,
     selectedCollection,
   ]);
 
@@ -579,11 +548,6 @@ export default function Chat({
       resultCount: 100,
       datasetIds,
     });
-
-  const askInData = async (id: string, query: string, datasetIds: string[]) => {
-    await saveBeforeAsking(id, datasetIds);
-    return searchInData(id, query, datasetIds);
-  };
 
   const dropFailedQuestion = () => {
     if (!failedQuestion) return;
@@ -676,16 +640,20 @@ export default function Chat({
   const replyWithDatasets = async (
     id: string,
     query: string,
-  ): Promise<Message> => {
+  ): Promise<{ reply: Message; notice?: string }> => {
     const { proposal, leftOutCount } = await discoverDatasets(id, query);
     const proposedIds = proposal.map((dataset) => dataset.id);
-    raiseNotice(dropNotice("proposal", leftOutCount), proposedIds);
+    const notice = dropNotice("proposal", leftOutCount);
+    raiseNotice(notice, proposedIds);
     if (proposal.length === 0) {
       return {
-        id: `no-datasets-${Date.now()}`,
-        type: "ai",
-        content: NO_DATASETS_MATCHED,
-        timestamp: new Date(),
+        notice,
+        reply: {
+          id: `no-datasets-${Date.now()}`,
+          type: "ai",
+          content: NO_DATASETS_MATCHED,
+          timestamp: new Date(),
+        },
       };
     }
     setSelectedDatasetNamesMap(
@@ -695,13 +663,16 @@ export default function Chat({
     );
     onSelectedDatasetsChange(proposedIds);
     return {
-      id: `proposal-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      type: "ai",
-      content: datasetProposalPrompt(proposal.length),
-      timestamp: new Date(),
-      sources: proposal.length,
-      relatedDatasetIds: proposedIds,
-      datasetProposal: proposal,
+      notice,
+      reply: {
+        id: `proposal-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        type: "ai",
+        content: datasetProposalPrompt(proposal.length),
+        timestamp: new Date(),
+        sources: proposal.length,
+        relatedDatasetIds: proposedIds,
+        datasetProposal: proposal,
+      },
     };
   };
 
@@ -740,11 +711,14 @@ export default function Chat({
       if (existingId) await saveBeforeAsking(existingId, datasetIds);
       const id = existingId ?? (await createConversation(text, datasetIds));
       if (!conversationId) createdConversationRef.current = id;
-      const reply =
+      const { reply, notice } =
         datasetIds.length > 0
-          ? await answerFromDatasets(id, text, datasetIds)
+          ? {
+              reply: await answerFromDatasets(id, text, datasetIds),
+              notice: undefined,
+            }
           : await replyWithDatasets(id, text);
-      const asked = { ...question, timestamp: reply.timestamp };
+      const asked = alignWithStoredTurn(question, reply);
       appendReply(asked, reply);
       const isAnswered = datasetIds.length > 0 || !!reply.datasetProposal;
       if (conversationId) {
@@ -757,6 +731,7 @@ export default function Chat({
           datasetIds: reply.datasetProposal
             ? (reply.relatedDatasetIds ?? [])
             : datasetIds,
+          notice,
         });
         router.push(getNavigationUrl(`/chat/${id}`));
       }
@@ -868,7 +843,6 @@ export default function Chat({
       return;
     }
 
-    dropFailedQuestion();
     setMessages((prev) =>
       prev.map((m) =>
         m.id === proposalMessageId
@@ -892,18 +866,15 @@ export default function Chat({
     setError(null);
 
     try {
-      const apiResponse = await askInData(
+      await saveBeforeAsking(conversationId, datasetIds);
+      const answer = await answerFromDatasets(
         conversationId,
         previousUserQuestion,
         datasetIds,
       );
-      const aiMessage = parseSearchInDataExploreResponse(
-        apiResponse,
-        datasetIds,
-      );
 
-      setMessages((prev) => {
-        const updated = prev.map((m) =>
+      setMessages((prev) => [
+        ...prev.map((m) =>
           m.id === proposalMessageId
             ? {
                 ...m,
@@ -911,10 +882,10 @@ export default function Chat({
                 datasetProposalResolved: true,
               }
             : m,
-        );
-        return aiMessage ? [...updated, aiMessage] : updated;
-      });
-      if (aiMessage) answerArrived(aiMessage.id, previousUserQuestion);
+        ),
+        answer,
+      ]);
+      answerArrived(answer.id, previousUserQuestion);
     } catch (err: unknown) {
       setError(
         shownError(err, uiMessageOr(err, ApiErrorMessage.UNEXPECTED_ERROR)),
@@ -1188,11 +1159,4 @@ export default function Chat({
       )}
     </div>
   );
-}
-
-function arraysEqual(a: string[], b: string[]): boolean {
-  if (a.length !== b.length) return false;
-  const sortedA = [...a].sort();
-  const sortedB = [...b].sort();
-  return sortedA.every((val, index) => val === sortedB[index]);
 }

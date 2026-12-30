@@ -46,6 +46,7 @@ vi.mock("@/components/ProtectedPage", () => ({
 import { forgetGlobalPermissions } from "@/lib/chatSelection/globalPermissions";
 import { chatUrlForDatasets } from "@/lib/chatSelection/handover";
 import { REOPEN_FAILED_NOTICE } from "@/lib/chatSelection/resolve";
+import { firstTurns } from "@/lib/firstTurns";
 import { handoffStore } from "@/lib/intentRouting/handoffStore";
 import { ChatPageContent } from "./ChatPageContent";
 
@@ -1112,6 +1113,34 @@ describe("ChatPageContent – a conversation keeps its own selection (D18)", () 
       ],
       "tag-1",
     );
+  });
+
+  it("saves the selection to a conversation a new chat created earlier", async () => {
+    params = {};
+    render(<ChatPageContent />);
+
+    await act(async () => {
+      await lastChatProps().saveSelection(CONV, [SEARCHABLE_B]);
+    });
+
+    expect(api.patchConversationDatasets).toHaveBeenCalledExactlyOnceWith(
+      CONV,
+      [{ id: null, datasetId: SEARCHABLE_B }],
+      "tag-1",
+    );
+  });
+
+  it("keeps the selection of a first turn over older saved datasets", async () => {
+    firstTurns.put({
+      conversationId: CONV,
+      messages: [],
+      datasetIds: [SEARCHABLE_B],
+    });
+    render(<ChatPageContent />);
+    await waitFor(() => expect(lastChatProps().isSelectionLoading).toBe(false));
+
+    expect(lastChatProps().selectedDatasets).toEqual([SEARCHABLE_B]);
+    expect(JSON.parse(stored() ?? "null")?.ids).toEqual([SEARCHABLE_B]);
   });
 
   it("saves nothing before the conversation's selection is applied", async () => {

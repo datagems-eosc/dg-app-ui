@@ -96,3 +96,17 @@ export function keepSearchableStoredResults<T extends StoredMessage>(
     return { ...message, data: { ...message.data, payload: kept } };
   });
 }
+
+export function hideUncheckedStoredResults<T extends StoredMessage>(
+  messages: T[],
+): T[] {
+  return messages.map((message) => {
+    const payload = message?.data?.payload;
+    if (!Array.isArray(payload) || payload.length === 0) return message;
+    return {
+      ...message,
+      data: { ...message.data, payload: [] },
+      hasUncheckedResults: true,
+    };
+  });
+}

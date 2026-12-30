@@ -26,6 +26,11 @@ function areMessagesDuplicates(msg1: Message, msg2: Message): boolean {
   return timeDiff <= 5000;
 }
 
+export const alignWithStoredTurn = (
+  question: Message,
+  reply: Message,
+): Message => ({ ...question, timestamp: reply.timestamp });
+
 export function mergeMessages(
   serverMessages: Message[],
   localMessages: Message[],

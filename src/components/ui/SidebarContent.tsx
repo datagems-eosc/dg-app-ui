@@ -11,12 +11,16 @@ import {
   Star,
 } from "lucide-react";
 import type React from "react";
+import type { MouseEvent } from "react";
 import { Suspense } from "react";
 import { APP_ROUTES } from "@/config/appUrls";
 import type { FeatureFlagId } from "@/config/featureFlags";
 import { useFeatureFlags } from "@/contexts/FeatureFlagsContext";
 import { ChatHistoryList } from "./chat/ChatHistoryList";
 import { MenuItem } from "./MenuItem";
+
+const staysInTab = ({ metaKey, ctrlKey, shiftKey, altKey }: MouseEvent) =>
+  !(metaKey || ctrlKey || shiftKey || altKey);
 
 // Component that wraps MenuItem in Suspense
 function MenuItemWithSuspense(props: any) {
@@ -165,9 +169,9 @@ export function SidebarContent({
                 href={item.href}
                 icon={item.icon}
                 label={item.label}
-                onClick={() => {
+                onClick={(event: MouseEvent) => {
                   onMobileSidebarClose();
-                  if (item.id === askAQuestionItem.id) {
+                  if (item.id === askAQuestionItem.id && staysInTab(event)) {
                     window.dispatchEvent(new CustomEvent("newChatRequested"));
                   }
                 }}

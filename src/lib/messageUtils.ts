@@ -136,6 +136,9 @@ type MessageType = "user" | "ai";
 export const NO_DATASETS_MATCHED =
   "No datasets matched your question. Try rephrasing it or ask about another topic.";
 
+export const DATASETS_UNAVAILABLE =
+  "The datasets found for this question aren't available now.";
+
 export function parseConversationMessage(
   msg: ConversationMessage,
   idx: number,
@@ -175,7 +178,9 @@ export function parseConversationMessage(
             .join("\n")}`;
         }
       } else {
-        content = NO_DATASETS_MATCHED;
+        content = msg.hasUncheckedResults
+          ? DATASETS_UNAVAILABLE
+          : NO_DATASETS_MATCHED;
       }
     } else {
       content =

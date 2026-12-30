@@ -15,6 +15,7 @@ import {
 import { loadGlobalPermissionsOrThrow } from "@/lib/chatSelection/globalPermissions";
 import { dropNotice, REOPEN_FAILED_NOTICE } from "@/lib/chatSelection/resolve";
 import {
+  hideUncheckedStoredResults,
   keepSearchableStoredResults,
   reopenedSelection,
 } from "@/lib/chatSelection/stored";
@@ -64,6 +65,7 @@ export interface ConversationMessage {
     version: string;
   };
   createdAt: string;
+  hasUncheckedResults?: boolean;
 }
 
 const CHAT_TURN_KINDS = [0, 1, 2, 3];
@@ -80,7 +82,7 @@ interface HistoryPage {
 interface ReopenedSelectionState {
   conversationId: string;
   outcome: "applied" | "failed" | "forced";
-  searchable: ReadonlySet<string> | null;
+  searchable: ReadonlySet<string> | "unchecked" | null;
   notice?: { text: string; selection: string };
 }
 
@@ -208,10 +210,14 @@ export function ChatPageContent({
           setSelectedDatasets(forcedDatasetIds);
           return;
         }
+        const askedDatasetIds =
+          firstTurn?.conversationId === id ? firstTurn.datasetIds : null;
         const selection = await reopenedSelection(
           api,
           {
-            tab: readConversationSelection(id, api.sessionPrincipalId),
+            tab:
+              readConversationSelection(id, api.sessionPrincipalId) ??
+              askedDatasetIds,
             saved: datasetIds,
             messages: Array.isArray(data.messages) ? data.messages : [],
           },
@@ -226,6 +232,9 @@ export function ChatPageContent({
           notice: text ? { text, selection: selection.ids.join() } : undefined,
         });
         setSelectedDatasets(selection.ids);
+        if (askedDatasetIds) {
+          storeConversationSelection(id, api.sessionPrincipalId, selection.ids);
+        }
       };
       fetchHistory().catch(() => {
         if (!isCurrent()) return;
@@ -233,7 +242,7 @@ export function ChatPageContent({
         settleReopened({
           conversationId: id,
           outcome: "failed",
-          searchable: new Set(),
+          searchable: "unchecked",
           notice: forcedDatasetIds
             ? undefined
             : { text: REOPEN_FAILED_NOTICE, selection: "" },
@@ -317,14 +326,24 @@ export function ChatPageContent({
     if (historyPage?.conversationId !== conversationId) return undefined;
     if (!conversationId) return historyPage.items;
     if (reopened?.conversationId !== conversationId) return undefined;
-    return keepSearchableStoredResults(historyPage.items, reopened.searchable);
+    return reopened.searchable === "unchecked"
+      ? hideUncheckedStoredResults(historyPage.items)
+      : keepSearchableStoredResults(historyPage.items, reopened.searchable);
   }, [historyPage, conversationId, reopened]);
+
+  const firstTurnNotice =
+    firstTurn?.conversationId === conversationId &&
+    firstTurn?.datasetIds.join() === selectedDatasets.join()
+      ? firstTurn.notice
+      : undefined;
 
   const chat = (
     <Chat
       selectedDatasets={selectedDatasets}
       selectedDatasetNames={handover.names}
-      selectionNotice={handover.notice ?? shownReopenedNotice}
+      selectionNotice={
+        handover.notice ?? shownReopenedNotice ?? firstTurnNotice
+      }
       followSelection={handover.follow}
       isSelectionLoading={handover.isLoading || isReopening}
       onSelectedDatasetsChange={(datasets) => {

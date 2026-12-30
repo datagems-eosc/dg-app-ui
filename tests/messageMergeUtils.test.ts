@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mergeMessages } from "../src/lib/messageMergeUtils";
+import {
+  alignWithStoredTurn,
+  mergeMessages,
+} from "../src/lib/messageMergeUtils";
 import type { Message } from "../src/types/chat";
 
 test("mergeMessages - should return server messages when no local messages exist", () => {
@@ -310,4 +313,34 @@ test("mergeMessages - leaves a proposal untouched locally as stored", () => {
 
   assert.equal(result[0].datasetProposalSubmitting, undefined);
   assert.equal(result[0].datasetProposalResolved, undefined);
+});
+
+test("alignWithStoredTurn - keeps a slowly answered question from appearing twice", () => {
+  const question: Message = {
+    id: "local",
+    type: "user",
+    content: "Hello",
+    timestamp: new Date("2024-01-01T10:00:00"),
+  };
+  const reply: Message = {
+    id: "reply",
+    type: "ai",
+    content: "Hi",
+    timestamp: new Date("2024-01-01T10:00:30"),
+  };
+  const stored: Message = {
+    ...question,
+    id: "stored",
+    timestamp: reply.timestamp,
+  };
+
+  const merged = mergeMessages(
+    [stored],
+    [alignWithStoredTurn(question, reply)],
+  );
+
+  assert.deepEqual(
+    merged.map(({ id }) => id),
+    ["stored"],
+  );
 });

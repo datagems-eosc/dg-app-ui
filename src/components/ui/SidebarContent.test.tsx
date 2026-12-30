@@ -68,6 +68,10 @@ describe("SidebarContent – Home entry", () => {
     expect(requested).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("link", { name: "Chat" }));
     expect(requested).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("link", { name: "Chat" }), {
+      ctrlKey: true,
+    });
+    expect(requested).toHaveBeenCalledOnce();
 
     window.removeEventListener("newChatRequested", requested);
   });

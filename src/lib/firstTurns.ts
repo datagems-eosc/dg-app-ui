@@ -4,6 +4,7 @@ export interface FirstTurn {
   conversationId: string;
   messages: Message[];
   datasetIds: string[];
+  notice?: string;
 }
 
 let pending: FirstTurn | undefined;

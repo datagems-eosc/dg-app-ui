@@ -929,6 +929,58 @@ describe("Chat – working status", () => {
     expect(screen.queryByText(/^Working:/)).not.toBeInTheDocument();
   });
 
+  it("shows an error and keeps the proposal usable when its answer is missing", async () => {
+    api.searchInDataExplore.mockResolvedValue({});
+    renderChat({
+      conversationId: "conv-1",
+      selectedDatasets: ["ds-1"],
+      initialMessages: proposalHistory,
+    });
+    const confirm = await screen.findByRole("button", {
+      name: "Use these datasets",
+    });
+    await act(async () => {
+      fireEvent.click(confirm);
+    });
+
+    expect(screen.getByText(/^Input error/)).toBeInTheDocument();
+    expect(confirm).toBeEnabled();
+  });
+
+  it("keeps the asked selection when the first answer names fewer datasets", async () => {
+    collectionsState.apiCollections = [{ id: "col-9", name: "Empty" }];
+    api.persistConversationDeep = vi.fn().mockResolvedValue({ id: "conv-1" });
+    api.searchInDataExplore.mockResolvedValue({
+      result: {
+        entries: [
+          {
+            status: 0,
+            result: {
+              kind: 2,
+              markdown: "842 mm",
+              sources: [{ datasetId: "ds-1" }],
+            },
+          },
+        ],
+      },
+    });
+    const onSelectedDatasetsChange = vi.fn();
+    renderChat({
+      selectedDatasets: ["ds-1", "ds-2"],
+      onSelectedDatasetsChange,
+    });
+    fireEvent.change(screen.getByLabelText("Message"), {
+      target: { value: "average rainfall in Basel" },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    });
+    collectionsState.apiCollections = [];
+
+    expect(push).toHaveBeenCalledExactlyOnceWith("/chat/conv-1");
+    expect(onSelectedDatasetsChange).not.toHaveBeenCalled();
+  });
+
   it("removes the working status when a follow-up fails", async () => {
     const answer = pending();
     api.searchInDataExplore.mockReturnValue(answer.promise);
@@ -1116,6 +1168,11 @@ describe("Chat – a failed question", () => {
     expect(screen.getByLabelText("Message")).toHaveValue("");
     expect(screen.queryByText(/^Input error/)).toBeNull();
     expect(push).not.toHaveBeenCalled();
+    if (!props.initialMessages) return;
+    expect(
+      questions("wind in Bern")[0].compareDocumentPosition(questions()[0]) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it("stays with its error without a session", async () => {
@@ -2623,8 +2680,10 @@ describe("Chat – proposal follows the selection", () => {
 
   it("keeps the proposal disabled once answered", async () => {
     api.searchInDataExplore.mockResolvedValue({
-      status: 0,
-      entries: [{ result: { table: { columns: [], rows: [] } } }],
+      result: {
+        status: 0,
+        entries: [{ result: { table: { columns: [], rows: [] } } }],
+      },
     });
     render(
       <StatefulChat

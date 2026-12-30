@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type ChatMessages from "@/components/ui/chat/ChatMessages";
 import { storeConversationSelection } from "@/lib/chatSelection/conversationSelection";
 import { gatewayErrorFromResponse } from "@/lib/gatewayError";
-import { NO_DATASETS_MATCHED } from "@/lib/messageUtils";
+import { DATASETS_UNAVAILABLE, NO_DATASETS_MATCHED } from "@/lib/messageUtils";
 
 type StoredMessage = {
   id: string;
@@ -61,12 +61,7 @@ const api = {
   getConversation: async () => ({
     datasets: DATASETS.map((dataset) => ({ dataset })),
   }),
-  queryDatasets: async () => ({
-    items: DATASETS.map((dataset) => ({
-      ...dataset,
-      permissions: ["searchdataset"],
-    })),
-  }),
+  queryDatasets: vi.fn(),
   queryMessages: vi.fn(),
   searchInDataExplore: vi.fn(),
   searchCrossDataset: vi.fn(),
@@ -178,6 +173,12 @@ beforeEach(() => {
   isTotalKnown = true;
   api.queryMessages.mockImplementation(async (query) => storedPage(query));
   api.searchInDataExplore.mockResolvedValue({ result: { entries: [] } });
+  api.queryDatasets.mockResolvedValue({
+    items: DATASETS.map((dataset) => ({
+      ...dataset,
+      permissions: ["searchdataset"],
+    })),
+  });
 });
 
 describe("ChatPageContent – a reopened proposal", () => {
@@ -229,6 +230,15 @@ describe("ChatPageContent – a reopened proposal", () => {
     );
     expect(await proposalButton()).toBeDisabled();
     expect(screen.getAllByRole("checkbox")[0]).toBeEnabled();
+  });
+
+  it("is not called an empty search when its datasets cannot be checked", async () => {
+    api.queryDatasets.mockRejectedValue(new Error("500"));
+    conversations = { "conv-1": openProposal };
+    render(<ChatPageContent />);
+
+    expect(await screen.findByText(DATASETS_UNAVAILABLE)).toBeVisible();
+    expect(screen.queryByText(NO_DATASETS_MATCHED)).toBeNull();
   });
 
   it("ignores a page of the previous conversation that arrives late", async () => {
@@ -405,6 +415,7 @@ describe("ChatPageContent – the first turn while its conversation opens", () =
       entries: [{ status: 0, result: { kind: 2, markdown: ANSWER } }],
     },
   };
+  const NOT_PROPOSED = /weren't proposed|wasn't proposed/;
   const LATE = 30;
   const storedProposal = [
     { ...discoveryQuestion(LATE), createdAt: at(LATE) },
@@ -482,6 +493,70 @@ describe("ChatPageContent – the first turn while its conversation opens", () =
     expect(bubbles()).toHaveLength(1);
     expect(screen.getByText(new RegExp(reply))).toBeVisible();
     expectNoGap();
+  });
+
+  it("keeps the notice about found datasets that cannot be searched", async () => {
+    api.searchCrossDataset.mockResolvedValue({
+      result: [
+        ...DATASETS.map((dataset) => ({
+          dataset: { ...dataset, permissions: ["searchdataset"] },
+        })),
+        { dataset: { id: "ds-3", permissions: ["browsedataset"] } },
+      ],
+    });
+    await askFirst();
+    conversations = { "conv-1": storedProposal };
+    const history = holdHistory();
+    render(<ChatPageContent />);
+
+    expect(await screen.findByText(NOT_PROPOSED)).toBeInTheDocument();
+    await history.answer();
+    await waitFor(async () => expect(await proposalButton()).toBeEnabled());
+    expect(screen.getByText(NOT_PROPOSED)).toBeInTheDocument();
+  });
+
+  it("keeps the same reply when nothing found can be searched", async () => {
+    api.searchCrossDataset.mockResolvedValue({
+      result: DATASETS.map((dataset) => ({
+        dataset: { ...dataset, permissions: ["browsedataset"] },
+      })),
+    });
+    api.queryDatasets.mockResolvedValue({ items: [] });
+    await askFirst();
+    conversations = { "conv-1": storedProposal };
+    const history = holdHistory();
+    render(<ChatPageContent />);
+    expect(await screen.findByText(NO_DATASETS_MATCHED)).toBeVisible();
+    await history.answer();
+
+    expect(bubbles()).toHaveLength(1);
+    expect(screen.getByText(NO_DATASETS_MATCHED)).toBeVisible();
+    expect(screen.queryByText(DATASETS_UNAVAILABLE)).toBeNull();
+  });
+
+  it("asks the next question in the same conversation after an empty search", async () => {
+    api.searchCrossDataset.mockResolvedValue({ result: [] });
+    await askFirst();
+    render(<ChatPageContent />);
+    await waitFor(() =>
+      expect(screen.queryByText("Loading messages")).toBeNull(),
+    );
+    const created =
+      api.persistConversation.mock.calls.length +
+      api.persistConversationDeep.mock.calls.length;
+    await userEvent.type(screen.getByRole("textbox"), "wind in Bern{Enter}");
+
+    await waitFor(() =>
+      expect(api.searchCrossDataset).toHaveBeenCalledTimes(2),
+    );
+    expect(JSON.stringify(api.searchCrossDataset.mock.calls[1])).toContain(
+      "conv-1",
+    );
+    expect(created).toBe(1);
+    expect(
+      api.persistConversation.mock.calls.length +
+        api.persistConversationDeep.mock.calls.length,
+    ).toBe(1);
   });
 
   it("is replaced by the stored conversation, however long discovery took", async () => {
