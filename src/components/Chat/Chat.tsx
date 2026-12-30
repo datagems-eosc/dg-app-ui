@@ -180,26 +180,26 @@ export default function Chat({
     },
   );
 
-  const openedConversationRef = useRef(conversationId ?? null);
+  const isMountedRef = useRef(true);
   useEffect(() => {
-    const opened = conversationId ?? null;
-    if (openedConversationRef.current === opened) return;
-    openedConversationRef.current = opened;
-    createdConversationRef.current = null;
-    setMessages([]);
-    setFailedQuestion(undefined);
-    setIsHistoryPending(opened !== null);
-  }, [conversationId]);
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
+  const newChatCountRef = useRef(0);
   useEffect(() => {
-    if (conversationId || !failedQuestion) return;
-    const startNewChat = () => {
+    if (conversationId) return;
+    return onNewChatRequested(() => {
+      newChatCountRef.current += 1;
       createdConversationRef.current = null;
       setMessages([]);
       setFailedQuestion(undefined);
-    };
-    return onNewChatRequested(startNewChat);
-  }, [conversationId, failedQuestion]);
+      setIsLoading(false);
+      setIsGeneratingAIResponse(false);
+    });
+  }, [conversationId]);
 
   // Sync messages with initialMessages when it changes
   useEffect(() => {
@@ -548,26 +548,23 @@ export default function Chat({
     ]);
   };
 
-  const proposeDatasets = async (
-    id: string,
-    query: string,
-  ): Promise<ChatReply> => {
-    const found = await findDatasets(api, id, query);
-    raiseNotice(found.notice, found.datasetIds);
-    const proposal = found.reply.datasetProposal;
-    if (proposal) {
-      setSelectedDatasetNamesMap(
-        Object.fromEntries(
-          proposal.map((dataset) => [dataset.id, dataset.title]),
-        ),
-      );
-      onSelectedDatasetsChange(found.datasetIds);
-    }
-    return found;
+  const selectFoundDatasets = ({ reply, datasetIds, notice }: ChatReply) => {
+    raiseNotice(notice, datasetIds);
+    if (!reply.datasetProposal) return;
+    setSelectedDatasetNamesMap(
+      Object.fromEntries(
+        reply.datasetProposal.map((dataset) => [dataset.id, dataset.title]),
+      ),
+    );
+    onSelectedDatasetsChange(datasetIds);
   };
 
   const sendMessage = async (text: string) => {
     if (!text.trim()) return;
+    const newChatCount = newChatCountRef.current;
+    const hasLeftNewChat = () =>
+      !conversationId &&
+      (!isMountedRef.current || newChatCountRef.current !== newChatCount);
     const datasetIds = [...selectedDatasets];
     const question: Message = {
       id: temporaryMessageId("question"),
@@ -588,15 +585,14 @@ export default function Chat({
       if (existingId) await saveBeforeAsking(existingId, datasetIds);
       const id =
         existingId ?? (await createConversation(api, text, datasetIds));
-      if (!conversationId) createdConversationRef.current = id;
-      const {
-        reply,
-        notice,
-        isAnswered,
-        datasetIds: usedDatasetIds,
-      } = datasetIds.length > 0
-        ? await answerFromDatasets(api, id, text, datasetIds)
-        : await proposeDatasets(id, text);
+      if (!hasLeftNewChat()) createdConversationRef.current = id;
+      const chatReply =
+        datasetIds.length > 0
+          ? await answerFromDatasets(api, id, text, datasetIds)
+          : await findDatasets(api, id, text);
+      if (hasLeftNewChat()) return;
+      if (datasetIds.length === 0) selectFoundDatasets(chatReply);
+      const { reply, notice, isAnswered } = chatReply;
       const asked = alignWithStoredTurn(question, reply);
       appendReply(asked, reply);
       if (conversationId) {
@@ -606,12 +602,13 @@ export default function Chat({
         firstTurns.put({
           conversationId: id,
           messages: [asked, reply],
-          datasetIds: usedDatasetIds,
+          datasetIds: chatReply.datasetIds,
           notice,
         });
         router.push(getNavigationUrl(`/chat/${id}`));
       }
     } catch (err: unknown) {
+      if (hasLeftNewChat()) return;
       setFailedQuestion({
         id: question.id,
         error: shownError(
@@ -620,8 +617,10 @@ export default function Chat({
         ),
       });
     } finally {
-      setIsLoading(false);
-      setIsGeneratingAIResponse(false);
+      if (!hasLeftNewChat()) {
+        setIsLoading(false);
+        setIsGeneratingAIResponse(false);
+      }
     }
   };
 

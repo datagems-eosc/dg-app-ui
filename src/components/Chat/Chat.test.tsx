@@ -313,6 +313,7 @@ vi.mock("./ChatDatasetPicker", () => ({
 }));
 
 import { forgetGlobalPermissions } from "@/lib/chatSelection/globalPermissions";
+import { firstTurns } from "@/lib/firstTurns";
 import { handoffStore } from "@/lib/intentRouting/handoffStore";
 import { requestNewChat } from "@/lib/newChatRequest";
 import Chat from "./Chat";
@@ -1274,22 +1275,93 @@ describe("Chat – a failed question", () => {
     expect(api.persistConversation).toHaveBeenCalledTimes(2);
   });
 
-  it("does not follow the user into another conversation", async () => {
-    failNext();
-    const { rerender } = renderChat();
-    await send();
-    rerender(
-      <Chat
-        selectedDatasets={[]}
-        onSelectedDatasetsChange={vi.fn()}
-        conversationId="conv-2"
-        initialMessages={proposalHistory}
-      />,
+  const holdSearch = () => {
+    let answer: () => void = () => {};
+    let fail: () => void = () => {};
+    api.searchCrossDataset.mockImplementationOnce(
+      () =>
+        new Promise((resolve, reject) => {
+          answer = () => resolve(crossDatasetResult);
+          fail = () => reject(new Error("502"));
+        }),
     );
+    return {
+      answer: () => act(async () => answer()),
+      fail: () => act(async () => fail()),
+    };
+  };
 
-    expect(questions("wind in Bern")).toHaveLength(1);
-    expect(questions()).toHaveLength(0);
+  it("does not bring the user back when the answer arrives after they left", async () => {
+    firstTurns.clear();
+    const search = holdSearch();
+    const { unmount } = renderChat();
+    await send();
+    unmount();
+    await search.answer();
+
+    expect(push).not.toHaveBeenCalled();
+    expect(firstTurns.peek("conv-1")).toBeUndefined();
+  });
+
+  it.each(["answer", "fail"] as const)(
+    "stays out of the new chat started while it runs (%s)",
+    async (outcome) => {
+      const search = holdSearch();
+      const onSelectedDatasetsChange = vi.fn();
+      renderChat({ onSelectedDatasetsChange });
+      await send();
+      act(() => requestNewChat());
+      expect(questions()).toHaveLength(0);
+      expect(screen.queryByText(/^Working:/)).toBeNull();
+      await search[outcome]();
+
+      expect(questions()).toHaveLength(0);
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(push).not.toHaveBeenCalled();
+      expect(onSelectedDatasetsChange).not.toHaveBeenCalled();
+    },
+  );
+
+  it("leaves the next question of the new chat running, in its own conversation", async () => {
+    api.persistConversation
+      .mockResolvedValueOnce({ id: "conv-1" })
+      .mockResolvedValueOnce({ id: "conv-2" });
+    const abandoned = holdSearch();
+    renderChat();
+    await send();
+    act(() => requestNewChat());
+    const next = holdSearch();
+    await send("snow in Bern");
+    await abandoned.fail();
+
+    expect(questions("snow in Bern")).toHaveLength(1);
     expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("Working: discovery")).toBeInTheDocument();
+
+    await next.answer();
+    expect(push).toHaveBeenCalledExactlyOnceWith("/chat/conv-2");
+  });
+
+  it("forgets a conversation that is created after the new chat started", async () => {
+    let created: () => void = () => {};
+    api.persistConversation
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            created = () => resolve({ id: "conv-1" });
+          }),
+      )
+      .mockResolvedValueOnce({ id: "conv-2" });
+    renderChat();
+    await send();
+    act(() => requestNewChat());
+    await act(async () => created());
+    await send("snow in Bern");
+
+    expect(
+      api.searchCrossDataset.mock.calls[0][0].conversationOptions,
+    ).toMatchObject({ conversationId: "conv-1" });
+    expect(push).toHaveBeenCalledExactlyOnceWith("/chat/conv-2");
   });
 
   it("keeps the error of a confirmed proposal in the question box", async () => {
@@ -1525,6 +1597,7 @@ describe("Chat – follow-up suggestions", () => {
     });
     view.rerender(
       <Chat
+        key="conv-8"
         selectedDatasets={[]}
         onSelectedDatasetsChange={vi.fn()}
         conversationId="conv-8"
@@ -1681,6 +1754,7 @@ describe("Chat – follow-up suggestions", () => {
 
     view.rerender(
       <Chat
+        key="conv-8"
         selectedDatasets={["ds-1"]}
         onSelectedDatasetsChange={vi.fn()}
         conversationId="conv-8"
@@ -1704,6 +1778,7 @@ describe("Chat – follow-up suggestions", () => {
 
     view.rerender(
       <Chat
+        key="conv-8"
         selectedDatasets={[]}
         onSelectedDatasetsChange={vi.fn()}
         conversationId="conv-8"

@@ -339,6 +339,7 @@ export function ChatPageContent({
 
   const chat = (
     <Chat
+      key={conversationId ?? "new"}
       selectedDatasets={selectedDatasets}
       selectedDatasetNames={handover.names}
       selectionNotice={
@@ -371,7 +372,11 @@ export function ChatPageContent({
         }
       }}
       conversationId={conversationId}
-      firstTurn={firstTurn?.messages}
+      firstTurn={
+        firstTurn?.conversationId === conversationId
+          ? firstTurn?.messages
+          : undefined
+      }
       initialMessages={historyMessages}
       historyError={historyError}
       hasLaterMessages={historyPage?.hasLaterMessages}

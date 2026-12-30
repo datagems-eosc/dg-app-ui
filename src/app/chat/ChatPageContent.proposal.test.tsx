@@ -241,6 +241,23 @@ describe("ChatPageContent – a reopened proposal", () => {
     expect(screen.queryByText(NO_DATASETS_MATCHED)).toBeNull();
   });
 
+  it("leaves the draft and a failed question behind when another conversation opens", async () => {
+    conversations = { "conv-1": openProposal, "conv-2": [] };
+    api.searchInDataExplore.mockRejectedValue(new Error("502"));
+    const { rerender } = render(<ChatPageContent />);
+    await waitFor(async () => expect(await proposalButton()).toBeEnabled());
+    await userEvent.type(screen.getByRole("textbox"), "snow in Bern{Enter}");
+    await screen.findByRole("alert");
+    await userEvent.type(screen.getByRole("textbox"), "wind in");
+
+    params = { conversationId: "conv-2" };
+    rerender(<ChatPageContent />);
+
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(screen.queryByText("snow in Bern")).toBeNull();
+    expect(screen.getByRole("textbox")).toHaveValue("");
+  });
+
   it("ignores a page of the previous conversation that arrives late", async () => {
     conversations = {
       "conv-1": [...fullPage, question(100)],

@@ -13,6 +13,8 @@ Chat reads two response shapes into the same parts:
 
 The first question and answer of a new chat stay on screen while the address changes to the new conversation. `src/lib/firstTurns.ts` hands them over in memory, and the stored conversation replaces them once it is read. After a reload only the stored conversation is shown.
 
+A user who leaves a new chat while its first question runs, or clicks **Chat** in the menu, is not brought back when the answer arrives. The question still finishes, and its conversation stays in Recent Chats.
+
 ## Parts
 
 The number in `result.kind` decides how an entry is shown. `kindName` is not used.
