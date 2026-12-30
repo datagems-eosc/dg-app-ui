@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  alignWithStoredTurn,
   mergeMessages,
+  withStoredQuestionTime,
 } from "../src/lib/messageMergeUtils";
 import type { Message } from "../src/types/chat";
 
@@ -315,7 +315,7 @@ test("mergeMessages - leaves a proposal untouched locally as stored", () => {
   assert.equal(result[0].datasetProposalResolved, undefined);
 });
 
-test("alignWithStoredTurn - keeps a slowly answered question from appearing twice", () => {
+test("withStoredQuestionTime - keeps a slowly answered question from appearing twice", () => {
   const question: Message = {
     id: "local",
     type: "user",
@@ -336,7 +336,7 @@ test("alignWithStoredTurn - keeps a slowly answered question from appearing twic
 
   const merged = mergeMessages(
     [stored],
-    [alignWithStoredTurn(question, reply)],
+    [withStoredQuestionTime(question, reply)],
   );
 
   assert.deepEqual(

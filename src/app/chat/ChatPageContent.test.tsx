@@ -48,6 +48,7 @@ import { chatUrlForDatasets } from "@/lib/chatSelection/handover";
 import { REOPEN_FAILED_NOTICE } from "@/lib/chatSelection/resolve";
 import { firstTurns } from "@/lib/firstTurns";
 import { handoffStore } from "@/lib/intentRouting/handoffStore";
+import { DATASETS_UNAVAILABLE } from "@/lib/messageUtils";
 import { ChatPageContent } from "./ChatPageContent";
 
 const handOff = (intent: "question" | "dataset_search" = "question") => {
@@ -816,7 +817,9 @@ describe("ChatPageContent – dataset hand-over", () => {
     render(<ChatPageContent />);
 
     await waitFor(() =>
-      expect(lastChatProps().initialMessages?.[0]?.data.payload).toEqual([]),
+      expect(lastChatProps().initialMessages?.[0]?.data.payload).toBe(
+        DATASETS_UNAVAILABLE,
+      ),
     );
   });
 

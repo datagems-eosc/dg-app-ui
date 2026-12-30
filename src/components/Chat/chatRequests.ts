@@ -17,7 +17,6 @@ type Api = ReturnType<typeof useApi>;
 export interface ChatReply {
   reply: Message;
   datasetIds: string[];
-  isAnswered: boolean;
   notice?: string;
 }
 
@@ -111,7 +110,6 @@ export async function findDatasets(
         timestamp: new Date(),
       },
       datasetIds: [],
-      isAnswered: false,
       notice,
     };
   }
@@ -127,7 +125,6 @@ export async function findDatasets(
       datasetProposal: proposal,
     },
     datasetIds,
-    isAnswered: true,
     notice,
   };
 }
@@ -147,5 +144,5 @@ export async function answerFromDatasets(
   });
   const reply = parseSearchInDataExploreResponse(response, datasetIds);
   if (!reply) throw new Error(ApiErrorMessage.SEARCH_IN_DATA_FAILED);
-  return { reply, datasetIds, isAnswered: true };
+  return { reply, datasetIds };
 }

@@ -65,7 +65,6 @@ export interface ConversationMessage {
     version: string;
   };
   createdAt: string;
-  hasUncheckedResults?: boolean;
 }
 
 const CHAT_TURN_KINDS = [0, 1, 2, 3];
@@ -108,6 +107,8 @@ export function ChatPageContent({
     routeConversationId ? firstTurns.peek(routeConversationId) : undefined,
   );
   useEffect(() => firstTurns.clear(), []);
+  const firstTurnOf = (id: string | null) =>
+    firstTurn?.conversationId === id ? firstTurn : undefined;
   const [selectedDatasets, setSelectedDatasets] = useState<string[]>(
     forcedDatasetIds ?? firstTurn?.datasetIds ?? [],
   );
@@ -121,7 +122,6 @@ export function ChatPageContent({
   const [initialCollectionId, setInitialCollectionId] = useState<string | null>(
     null,
   );
-  const isInitializedRef = useRef(false);
   const lastConversationIdRef = useRef<string | null>(null);
   // A Home question handoff (UI #352) applies only to a new general chat.
   // `peek` is pure; `Chat` consumes the handoff when it submits.
@@ -185,7 +185,6 @@ export function ChatPageContent({
       sessionStorage.setItem("lastConversationId", id);
       setConversationId(id);
       lastConversationIdRef.current = id;
-      isInitializedRef.current = true;
 
       const isCurrent = () => lastConversationIdRef.current === id;
       const fetchHistory = async () => {
@@ -210,8 +209,7 @@ export function ChatPageContent({
           setSelectedDatasets(forcedDatasetIds);
           return;
         }
-        const askedDatasetIds =
-          firstTurn?.conversationId === id ? firstTurn.datasetIds : null;
+        const askedDatasetIds = firstTurnOf(id)?.datasetIds ?? null;
         const selection = await reopenedSelection(
           api,
           {
@@ -257,26 +255,13 @@ export function ChatPageContent({
         hasLaterMessages: false,
       });
       lastConversationIdRef.current = null;
-      isInitializedRef.current = true;
 
       if (isTransitioningFromConversation) {
         setSelectedDatasets(forcedDatasetIds ?? []);
         sessionStorage.removeItem("lastConversationId");
       }
-    } else if (!id && !isInitializedRef.current) {
-      isInitializedRef.current = true;
     }
   }, [isMounted, routeConversationId, api.hasToken, forcedDatasetIds]);
-
-  useEffect(() => {
-    const id = routeConversationId;
-    if (
-      (id && id !== lastConversationIdRef.current) ||
-      (!id && lastConversationIdRef.current !== null)
-    ) {
-      isInitializedRef.current = false;
-    }
-  }, [routeConversationId]);
 
   useEffect(() => {
     setHistoryError(undefined);
@@ -364,9 +349,7 @@ export function ChatPageContent({
         }
       }}
       conversationId={conversationId}
-      firstTurn={
-        firstTurn?.conversationId === conversationId ? firstTurn : undefined
-      }
+      firstTurn={firstTurnOf(conversationId)}
       initialMessages={historyMessages}
       historyError={historyError}
       hasLaterMessages={historyPage?.hasLaterMessages}

@@ -26,7 +26,7 @@ function areMessagesDuplicates(msg1: Message, msg2: Message): boolean {
   return timeDiff <= 5000;
 }
 
-export const alignWithStoredTurn = (
+export const withStoredQuestionTime = (
   question: Message,
   reply: Message,
 ): Message => ({ ...question, timestamp: reply.timestamp });

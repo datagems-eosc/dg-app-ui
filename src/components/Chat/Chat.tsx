@@ -35,7 +35,7 @@ import { type FirstTurn, firstTurns } from "@/lib/firstTurns";
 import { type ShownError, shownError } from "@/lib/gatewayError";
 import { handoffStore } from "@/lib/intentRouting/handoffStore";
 import { logError } from "@/lib/logger";
-import { alignWithStoredTurn, mergeMessages } from "@/lib/messageMergeUtils";
+import { mergeMessages, withStoredQuestionTime } from "@/lib/messageMergeUtils";
 import {
   parseConversationMessage,
   temporaryMessageId,
@@ -489,16 +489,6 @@ export default function Chat({
                 ?.map((dataset) => dataset.id)
                 .filter((id): id is string => !!id) || [];
           }
-          // Handle API collections with datasets array
-          else if (
-            "datasets" in collection &&
-            collection.datasets &&
-            collection.datasets.length > 0
-          ) {
-            collectionDatasetIds = collection.datasets
-              .map((dataset) => dataset.id)
-              .filter((id): id is string => !!id);
-          }
           // Handle user collections with datasetIds array
           else if (collection.datasetIds && collection.datasetIds.length > 0) {
             collectionDatasetIds = collection.datasetIds.filter(
@@ -606,13 +596,14 @@ export default function Chat({
           : await findDatasets(api, id, text);
       if (hasLeftNewChat()) return;
       if (datasetIds.length === 0) selectFoundDatasets(chatReply);
-      const { reply, notice, isAnswered } = chatReply;
-      const asked = alignWithStoredTurn(question, reply);
+      const { reply, notice } = chatReply;
+      const hasDatasets = chatReply.datasetIds.length > 0;
+      const asked = withStoredQuestionTime(question, reply);
       appendReply(asked, reply);
       if (conversationId) {
-        if (isAnswered) answerArrived(reply.id, text);
+        if (hasDatasets) answerArrived(reply.id, text);
       } else {
-        if (isAnswered) answerStored(id, text);
+        if (hasDatasets) answerStored(id, text);
         firstTurns.put({
           conversationId: id,
           messages: [asked, reply],

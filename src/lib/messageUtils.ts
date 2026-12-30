@@ -178,9 +178,7 @@ export function parseConversationMessage(
             .join("\n")}`;
         }
       } else {
-        content = msg.hasUncheckedResults
-          ? DATASETS_UNAVAILABLE
-          : NO_DATASETS_MATCHED;
+        content = NO_DATASETS_MATCHED;
       }
     } else {
       content =

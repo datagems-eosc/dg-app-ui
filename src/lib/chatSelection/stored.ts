@@ -1,4 +1,5 @@
 import { queryDatasetsByIds } from "@/lib/datasetLookup";
+import { DATASETS_UNAVAILABLE } from "@/lib/messageUtils";
 import type { GlobalPermissions } from "./permission";
 import {
   HANDOVER_DATASET_FIELDS,
@@ -105,8 +106,7 @@ export function hideUncheckedStoredResults<T extends StoredMessage>(
     if (!Array.isArray(payload) || payload.length === 0) return message;
     return {
       ...message,
-      data: { ...message.data, payload: [] },
-      hasUncheckedResults: true,
+      data: { ...message.data, payload: DATASETS_UNAVAILABLE },
     };
   });
 }
