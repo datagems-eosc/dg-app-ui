@@ -89,12 +89,18 @@ export function keepSearchableStoredResults<T extends StoredMessage>(
   if (!searchable) return messages;
   return messages.map((message) => {
     const payload = message?.data?.payload;
-    if (!Array.isArray(payload)) return message;
+    if (!Array.isArray(payload) || payload.length === 0) return message;
     const kept = payload.filter((item) => {
       const id = storedDatasetId(item);
       return id === undefined || searchable.has(id);
     });
-    return { ...message, data: { ...message.data, payload: kept } };
+    return {
+      ...message,
+      data: {
+        ...message.data,
+        payload: kept.length > 0 ? kept : DATASETS_UNAVAILABLE,
+      },
+    };
   });
 }
 

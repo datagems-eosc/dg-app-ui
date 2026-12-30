@@ -17,7 +17,7 @@ When the first question of a new chat fails after its conversation was created, 
 
 When a dataset search fails, the button of the latest proposal keeps working, so the user can still answer from the datasets found earlier. A later question that got a reply, or one asked with selected datasets, turns the button off.
 
-A search that finds no datasets the user can search is answered with "No datasets matched your question. Try rephrasing it or ask about another topic." When a reopened conversation has a search result whose datasets can't be checked, the answer is "The datasets found for this question aren't available now." instead.
+A search that finds no datasets is answered with "No datasets matched your question. Try rephrasing it or ask about another topic." When it finds datasets but the user can't search any of them, the answer is "The datasets found for this question aren't available now." A reopened conversation follows the same rule, and gives the second answer too when its datasets were removed or can't be checked.
 
 A reopened conversation selects the datasets chosen in this tab, else those saved to the conversation, else those of its latest proposal. Only datasets the user can still search are selected.
 

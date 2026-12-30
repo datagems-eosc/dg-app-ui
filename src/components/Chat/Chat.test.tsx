@@ -322,6 +322,8 @@ const crossDatasetResult = {
   ],
 };
 
+const DATASETS_UNAVAILABLE =
+  "The datasets found for this question aren't available now.";
 const NO_DATASETS_MATCHED =
   "No datasets matched your question. Try rephrasing it or ask about another topic.";
 
@@ -608,7 +610,7 @@ describe("Chat – first question without datasets", () => {
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
-  it("replies that nothing matched when none of them may be searched", async () => {
+  it("replies that the found datasets aren't available when none of them may be searched", async () => {
     api.searchCrossDataset.mockResolvedValue({
       result: [
         {
@@ -623,7 +625,7 @@ describe("Chat – first question without datasets", () => {
     renderChat();
     await ask();
 
-    expect(await screen.findByText(NO_DATASETS_MATCHED)).toBeVisible();
+    expect(await screen.findByText(DATASETS_UNAVAILABLE)).toBeVisible();
     expect(screen.queryByText(/^Input error/)).toBeNull();
     expect(
       screen.queryByRole("button", { name: "Use these datasets" }),

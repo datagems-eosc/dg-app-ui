@@ -5,6 +5,7 @@ import { loadGlobalPermissions } from "@/lib/chatSelection/globalPermissions";
 import { canChatWithDataset } from "@/lib/chatSelection/permission";
 import { dropNotice } from "@/lib/chatSelection/resolve";
 import {
+  DATASETS_UNAVAILABLE,
   NO_DATASETS_MATCHED,
   parseSearchInDataExploreResponse,
   temporaryMessageId,
@@ -106,7 +107,10 @@ export async function findDatasets(
       reply: {
         id: temporaryMessageId("no-datasets"),
         type: "ai",
-        content: NO_DATASETS_MATCHED,
+        content:
+          found.length > 0 && results.length === 0
+            ? DATASETS_UNAVAILABLE
+            : NO_DATASETS_MATCHED,
         timestamp: new Date(),
       },
       datasetIds: [],

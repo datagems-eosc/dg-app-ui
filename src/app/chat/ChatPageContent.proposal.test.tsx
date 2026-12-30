@@ -244,6 +244,31 @@ describe("ChatPageContent – a reopened proposal", () => {
     expect(screen.queryByText(NO_DATASETS_MATCHED)).toBeNull();
   });
 
+  it.each([
+    ["found nothing", [], NO_DATASETS_MATCHED, DATASETS_UNAVAILABLE],
+    [
+      "found only datasets that were removed or can't be searched now",
+      DATASETS.map((dataset) => ({ dataset })),
+      DATASETS_UNAVAILABLE,
+      NO_DATASETS_MATCHED,
+    ],
+  ])(
+    "has its own reply when the stored search %s",
+    async (_name, payload, shown, hidden) => {
+      api.queryDatasets.mockResolvedValue({
+        items: [{ ...DATASETS[1], permissions: ["browsedataset"] }],
+      });
+      conversations = {
+        "conv-1": [discoveryQuestion(1), { ...proposal(2), data: { payload } }],
+      };
+      render(<ChatPageContent />);
+
+      expect(await screen.findByText(shown)).toBeVisible();
+      expect(screen.queryByText(hidden)).toBeNull();
+      expect(screen.queryByRole("button", { name: /^Answer from/ })).toBeNull();
+    },
+  );
+
   it("leaves the draft and a failed question behind when another conversation opens", async () => {
     conversations = { "conv-1": openProposal, "conv-2": [] };
     api.searchInDataExplore.mockRejectedValue(new Error("502"));
@@ -661,12 +686,12 @@ describe("ChatPageContent – the first turn while its conversation opens", () =
     conversations = { "conv-1": storedProposal };
     const history = holdHistory();
     render(<ChatPageContent />);
-    expect(await screen.findByText(NO_DATASETS_MATCHED)).toBeVisible();
+    expect(await screen.findByText(DATASETS_UNAVAILABLE)).toBeVisible();
     await history.answer();
 
     expect(bubbles()).toHaveLength(1);
-    expect(screen.getByText(NO_DATASETS_MATCHED)).toBeVisible();
-    expect(screen.queryByText(DATASETS_UNAVAILABLE)).toBeNull();
+    expect(screen.getByText(DATASETS_UNAVAILABLE)).toBeVisible();
+    expect(screen.queryByText(NO_DATASETS_MATCHED)).toBeNull();
   });
 
   it("asks the next question in the same conversation after an empty search", async () => {
