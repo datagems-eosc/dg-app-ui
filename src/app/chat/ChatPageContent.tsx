@@ -82,7 +82,6 @@ interface ReopenedSelectionState {
   conversationId: string;
   outcome: "applied" | "failed" | "forced";
   searchable: ReadonlySet<string> | "unchecked" | null;
-  notice?: { text: string; selection: string };
 }
 
 export interface ChatPageContentProps {
@@ -135,11 +134,13 @@ export function ChatPageContent({
   });
 
   const [reopened, setReopened] = useState<ReopenedSelectionState>();
+  const [reopenedNotice, setReopenedNotice] = useState<string>();
   const reopenedRef = useRef(reopened);
   reopenedRef.current = reopened;
-  const settleReopened = (next: ReopenedSelectionState) => {
+  const settleReopened = (next: ReopenedSelectionState, notice?: string) => {
     reopenedRef.current = next;
     setReopened(next);
+    setReopenedNotice(notice);
   };
   const isApplied = (id: string) =>
     reopenedRef.current?.conversationId === id &&
@@ -149,10 +150,7 @@ export function ChatPageContent({
     routeConversationId !== undefined &&
     reopened?.conversationId !== routeConversationId;
   const shownReopenedNotice =
-    reopened?.conversationId === conversationId &&
-    reopened.notice?.selection === selectedDatasets.join()
-      ? reopened.notice.text
-      : undefined;
+    reopened?.conversationId === conversationId ? reopenedNotice : undefined;
 
   const handover = useHandedOverSelection(searchParams, {
     enabled: !forcedDatasetIds && !routeConversationId,
@@ -222,13 +220,14 @@ export function ChatPageContent({
           await loadGlobalPermissionsOrThrow(api, api.sessionPrincipalId),
         );
         if (!isCurrent()) return;
-        const text = dropNotice("reopened", selection.dropped);
-        settleReopened({
-          conversationId: id,
-          outcome: "applied",
-          searchable: new Set(selection.searchable),
-          notice: text ? { text, selection: selection.ids.join() } : undefined,
-        });
+        settleReopened(
+          {
+            conversationId: id,
+            outcome: "applied",
+            searchable: new Set(selection.searchable),
+          },
+          dropNotice("reopened", selection.dropped),
+        );
         setSelectedDatasets(selection.ids);
         if (askedDatasetIds) {
           storeConversationSelection(id, api.sessionPrincipalId, selection.ids);
@@ -237,14 +236,10 @@ export function ChatPageContent({
       fetchHistory().catch(() => {
         if (!isCurrent()) return;
         logWarn("Conversation selection could not be loaded");
-        settleReopened({
-          conversationId: id,
-          outcome: "failed",
-          searchable: "unchecked",
-          notice: forcedDatasetIds
-            ? undefined
-            : { text: REOPEN_FAILED_NOTICE, selection: "" },
-        });
+        settleReopened(
+          { conversationId: id, outcome: "failed", searchable: "unchecked" },
+          forcedDatasetIds ? undefined : REOPEN_FAILED_NOTICE,
+        );
         setSelectedDatasets(forcedDatasetIds ?? []);
       });
     } else if (!id && conversationId !== null) {
@@ -331,6 +326,7 @@ export function ChatPageContent({
         }
         const changed = datasets.join() !== selectedDatasets.join();
         setSelectedDatasets(datasets);
+        if (changed) setReopenedNotice(undefined);
         if (!conversationId) return;
         const current = reopenedRef.current;
         if (
@@ -338,7 +334,7 @@ export function ChatPageContent({
           current?.conversationId === conversationId &&
           current.outcome === "failed"
         ) {
-          settleReopened({ ...current, outcome: "applied", notice: undefined });
+          settleReopened({ ...current, outcome: "applied" });
         }
         if (isApplied(conversationId)) {
           storeConversationSelection(

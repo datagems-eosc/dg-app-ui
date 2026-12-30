@@ -331,6 +331,66 @@ describe("ChatPageContent – a proposal in an open conversation", () => {
     expect(button.hasAttribute("disabled")).toBe(found.length === 0);
   });
 
+  it("can still be answered after a dataset search fails", async () => {
+    await openConversation();
+    api.searchCrossDataset.mockRejectedValue(new Error("502"));
+    await userEvent.click(row("Basel weather"));
+    await userEvent.click(row("Basel rain"));
+    await userEvent.type(screen.getByRole("textbox"), "wind in Bern{Enter}");
+    await screen.findByRole("alert");
+    await requestsSettled();
+    expect(await proposalButton()).toBeDisabled();
+
+    await userEvent.click(row("Basel weather"));
+    await userEvent.click(await proposalButton());
+    await requestsSettled();
+
+    expect(api.searchInDataExplore).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(api.searchInDataExplore.mock.calls[0])).toContain(
+      QUESTION,
+    );
+    expect(screen.queryByText("wind in Bern")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(await proposalButton()).toBeDisabled();
+  });
+
+  it("cannot be answered while a dataset search runs", async () => {
+    await openConversation();
+    let fail = (_error: Error) => {};
+    api.searchCrossDataset.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          fail = reject;
+        }),
+    );
+    await userEvent.click(row("Basel weather"));
+    await userEvent.click(row("Basel rain"));
+    await ask();
+    await waitFor(() => expect(api.searchCrossDataset).toHaveBeenCalled());
+
+    expect(await proposalButton()).toBeDisabled();
+    expect(row("Basel weather")).toBeDisabled();
+    await act(async () => fail(new Error("502")));
+  });
+
+  it("drops the reopened notice for good once the selection changes", async () => {
+    const LEFT_OUT = /from this conversation wasn't selected/;
+    const found = { ...DATASETS[0], permissions: ["searchdataset"] };
+    api.queryDatasets.mockResolvedValue({ items: [found] });
+    api.searchCrossDataset.mockResolvedValue({ result: [{ dataset: found }] });
+    await openConversation();
+    expect(screen.getByText(LEFT_OUT)).toBeInTheDocument();
+    await userEvent.click(row("Basel weather"));
+    expect(screen.queryByText(LEFT_OUT)).toBeNull();
+
+    await ask();
+    await waitFor(() => expect(api.searchCrossDataset).toHaveBeenCalled());
+    await requestsSettled();
+
+    expect(row("Basel weather")).toBeChecked();
+    expect(screen.queryByText(LEFT_OUT)).toBeNull();
+  });
+
   const askBeforeHistoryLoads = async () => {
     let answerHistory = () => {};
     api.queryMessages.mockImplementationOnce(
@@ -354,6 +414,25 @@ describe("ChatPageContent – a proposal in an open conversation", () => {
 
     expect(await proposalButton()).toBeDisabled();
   });
+
+  it.each([
+    ["fails", "open", () => Promise.reject(new Error("502"))],
+    ["finds nothing", "answered", () => Promise.resolve({ result: [] })],
+  ])(
+    "when a search sent before the history loads %s, is %s",
+    async (_name, state, search) => {
+      storeConversationSelection("conv-1", api.sessionPrincipalId, []);
+      api.searchCrossDataset.mockImplementation(search);
+      conversations = { "conv-1": openProposal };
+      const loadHistory = await askBeforeHistoryLoads();
+
+      await loadHistory();
+      await userEvent.click(row("Basel weather"));
+
+      const button = await proposalButton();
+      expect(button.hasAttribute("disabled")).toBe(state === "answered");
+    },
+  );
 
   it("stays open when it was found before the history that includes it loads", async () => {
     storeConversationSelection("conv-1", api.sessionPrincipalId, []);

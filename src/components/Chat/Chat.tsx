@@ -536,15 +536,15 @@ export default function Chat({
     setMessages((prev) => prev.filter(({ id }) => id !== failedQuestionId));
   };
 
-  const appendQuestion = (question: Message) => {
-    dropFailedQuestion();
+  const closeEarlierProposals = () => {
     if (!initialMessages) {
       askedBeforeHistoryRef.current = conversationId ?? null;
     }
-    setMessages((prev) => [...prev.map(resolveProposal), question]);
+    setMessages((prev) => prev.map(resolveProposal));
   };
 
   const appendReply = (asked: Message, reply: Message) => {
+    closeEarlierProposals();
     if (reply.datasetProposal) askedBeforeHistoryRef.current = null;
     setMessages((prev) => [
       ...prev.map((message) => (message.id === asked.id ? asked : message)),
@@ -576,7 +576,9 @@ export default function Chat({
       content: text,
       timestamp: new Date(),
     };
-    appendQuestion(question);
+    dropFailedQuestion();
+    if (datasetIds.length > 0) closeEarlierProposals();
+    setMessages((prev) => [...prev, question]);
     setInputValue("");
     setError(null);
     setIsLoading(true);
@@ -736,6 +738,7 @@ export default function Chat({
       datasetIds,
     };
 
+    dropFailedQuestion();
     setMessages((prev) => [...prev, simulatedUserMessage]);
     setIsLoading(true);
     setIsGeneratingAIResponse(true);

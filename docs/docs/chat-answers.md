@@ -15,6 +15,8 @@ The first question and answer of a new chat stay on screen while the address cha
 
 When the first question of a new chat fails after its conversation was created, the next question is asked in that conversation, and the datasets selected at that time are saved to it.
 
+When a dataset search fails, the button of the latest proposal keeps working, so the user can still answer from the datasets found earlier. A later question that got a reply, or one asked with selected datasets, turns the button off.
+
 A search that finds no datasets the user can search is answered with "No datasets matched your question. Try rephrasing it or ask about another topic." When a reopened conversation has a search result whose datasets can't be checked, the answer is "The datasets found for this question aren't available now." instead.
 
 A reopened conversation selects the datasets chosen in this tab, else those saved to the conversation, else those of its latest proposal. Only datasets the user can still search are selected.
