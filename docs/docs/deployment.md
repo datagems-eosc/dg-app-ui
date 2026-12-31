@@ -3,13 +3,14 @@
 The DataGEMS UI is a Next.js application delivered as a container image. Platform
 operators select its version and configuration through the deployment repository
 for the target environment. This page describes the component's requirements and
-verification steps; environment-specific access and rollout commands belong in
-the operator's runbook.
+verification steps. Environment-specific access and rollout commands belong in
+the operator's runbook. Publishing this documentation is a separate workflow,
+described in [Automations](automations.md#documentation-publishing).
 
 ## Docker
 
 The image is published at `ghcr.io/datagems-eosc/dg-app-ui` by the
-[image workflow](https://github.com/datagems-eosc/dg-app-ui/blob/develop/.github/workflows/docker-publish.yml).
+[image workflow](https://github.com/datagems-eosc/dg-app-ui/blob/main/.github/workflows/docker-publish.yml).
 
 | Tag | Meaning |
 | --- | --- |
@@ -17,11 +18,12 @@ The image is published at `ghcr.io/datagems-eosc/dg-app-ui` by the
 | `develop` | Moving tag rebuilt from the `develop` branch. |
 | `latest` | Moving tag rebuilt from `main`; it is not a pinned release version. |
 
-The current workflow builds `linux/amd64` images. The
-[Dockerfile](https://github.com/datagems-eosc/dg-app-ui/blob/develop/Dockerfile)
-runs the standalone Next.js server as the non-root `nextjs` user, listens on port
-`3000`, and generates `public/__env.js` before starting the server. Its container
-health check calls `GET /healthz`.
+The workflow builds `linux/amd64` images. The
+[Dockerfile](https://github.com/datagems-eosc/dg-app-ui/blob/main/Dockerfile)
+builds on `node:22-alpine` and runs the standalone Next.js server as the non-root
+`nextjs` user. The server listens on port `3000`, and `env.sh` generates
+`public/__env.js` before the server starts. The container health check calls
+`GET /healthz` every 30 seconds.
 
 Published images use the root path because the workflow supplies no base-path
 build argument. A custom subpath requires an image built with
@@ -49,10 +51,10 @@ the built base path or compiled feature-flag defaults requires a new image.
 
 ## Dependencies
 
-- **DataGEMS Gateway:** the UI uses it for dataset discovery, metadata and
+- The DataGEMS Gateway. The UI uses it for dataset discovery, metadata and
   supported platform operations. Configure the Gateway base URL and verify it is
   reachable from the clients that use the UI.
-- **DataGEMS AAI / Keycloak:** the configured realm and registered public client
+- The DataGEMS AAI (Keycloak). The configured realm and registered public client
   provide sign-in. The UI server needs access to the issuer's authentication
   endpoints, and the browser must be able to follow the sign-in redirects.
 
@@ -86,12 +88,3 @@ configuration in the deployment repository, then use the same approved rollout
 procedure. Repeat the health and sign-in checks. Reverting the UI image does not
 revert changes or operations in the Gateway and other services; coordinate any
 cross-component rollback with their owners.
-
-## Publishing this documentation
-
-Documentation publication is separate from application deployment. The
-[Deploy Docs (On-Demand) workflow](https://github.com/datagems-eosc/dg-app-ui/blob/develop/.github/workflows/deploy-docs-on-demand.yml)
-is started manually with a documentation version. It builds the selected source
-revision with MkDocs, publishes through `mike` to `gh-pages`, and updates the
-`latest` documentation alias and default version. Merging documentation changes
-does not run this workflow automatically.

@@ -6,18 +6,26 @@ Chat reads two response shapes into the same parts:
 
 | Response | Reader in `src/lib/answerParts/` |
 | --- | --- |
-| `result.outputs[]`, or `result.errors[]` alone: the model of the planned chat endpoint, `POST api/search/chat` | `readOutputs` |
-| `result.entries[]`, which `in-data-explore` returns today and saved conversations hold | `readAnswer` |
+| `result.outputs[]`, or `result.errors[]` alone: typed outputs | `readOutputs` |
+| `result.entries[]`, returned by `in-data-explore` and held by saved conversations | `readAnswer` |
 
-`src/lib/messageUtils.ts` chooses the reader. The rules both readers share are in `parts.ts`. Chat still calls `in-data-explore`. The chat endpoint is described in `dg-app-api#152` and is not implemented yet, so the JSON names below are assumptions to compare with the Gateway's model. How a saved answer of that endpoint is stored is not known either.
+`src/lib/messageUtils.ts` chooses the reader: a response with `outputs` or `errors` goes to `readOutputs`, any other to `readAnswer`. The rules both readers share are in `parts.ts`. Chat calls `POST /search/in-data-explore`, whose answers hold `result.entries[]`. `readOutputs` reads the typed-output shape, `result.outputs[]`, with the names listed under [Typed outputs](#typed-outputs).
+
+## Conversations
+
+The first question and answer of a new chat stay on screen while the address changes to the new conversation. `src/lib/firstTurns.ts` hands them over in memory, and the stored conversation takes their place once it is read. When the user leaves a new chat while its first question runs, the question runs to the end and its conversation is listed under **RECENT CHATS**.
+
+A reopened conversation selects the datasets chosen in this tab, else those saved to the conversation, else those of its latest proposal. Only datasets the user can search are selected.
+
+A search that finds no datasets is answered with "No datasets matched your question. Try rephrasing it or ask about another topic." When it finds datasets and the user can search none of them, the answer is "The datasets found for this question aren't available now."
 
 ## Parts
 
-The number in `result.kind` decides how an entry is shown. `kindName` is not used.
+The number in `result.kind` decides how an entry is shown.
 
 | Entry | Shown as |
 | --- | --- |
-| `1` Table, or a table without a `kind` (older saved answers) | The [data panel](expert-mode.md), with the SQL view and the query location map when the entry's SQL allows them |
+| `1` Table, or a table without a `kind` | The [data panel](expert-mode.md), with the SQL view and the query location map when the entry's SQL allows them |
 | `2` Markdown | Formatted text in a bordered card, with the shared `Markdown` component. Its tables use the data panel, see [Tables in Markdown](#tables-in-markdown) |
 | `0` None with a success status, or a table without columns, rows and SQL | "No rows returned." |
 | Any other kind | "This part of the answer can't be shown yet." |
@@ -33,9 +41,9 @@ In `result.outputs[]`, `kind` decides how an output is shown. It is read as a na
 | `Markdown`, with `markdown` | The same as a Markdown entry |
 | `Table`, with `columns`, `rows`, `sql` and `datasetId` in `table` | The same as a table entry. `columns` and `rows` have the form of `TableData`; without `sql` there is no SQL view |
 | `Text` and `Message`, with `text` | Plain text in a bordered box |
-| Any other kind, including `Map`, `SuggestedDatasets` and `Unknown` | "This part of the answer can't be shown yet." |
+| Any other kind | "This part of the answer can't be shown yet." |
 
-A table without a list of `columns` counts as failed. When it has `sql`, the SQL view is still shown. `role`, `operator`, the `reason` of a message, and the type, label, unit and decimals of a column are not used yet.
+A table without a list of `columns` counts as failed. When it has `sql`, the SQL view is shown.
 
 ## Failed parts
 
@@ -63,7 +71,7 @@ One error is shown: the first with a message for users, otherwise the first with
 
 Markdown in an answer is written by a service, so Chat turns on the `generated` option of `Markdown`:
 
-- an image is not loaded; its alternative text is shown, or "Image" when it has none;
+- an image is not loaded, and its alternative text is shown, or "Image" when it has none;
 - a block of raw HTML is shown as plain text;
 - `<br>` is a line break.
 
@@ -81,13 +89,13 @@ Dataset descriptions keep the plain table of `Markdown`.
 
 ## When a table has a chart
 
-The Chart view needs a column of ISO dates (`2020-07-01`, `2020-07` or a date with a time) with at least two different dates, and a numeric column. A month or year number is not read as a date. In a table from the Gateway, a number sent as text is not numeric; in a Markdown table it is.
+The Chart view needs a column of ISO dates (`2020-07-01`, `2020-07` or a date with a time) with at least two different dates, and a numeric column. A month or year number alone is not a date. In a table from the Gateway, a numeric column holds JSON numbers. In a Markdown table, a column of number text is numeric.
 
 ## Sources
 
-The Sources button lists the datasets of the parts that are shown, each once. A part with a `sources` list gives those datasets. A part without one gives the datasets the question was asked with, which only a new answer knows, so a table answer without the list has no Sources button when it is reopened or answers the first question of a chat (that answer is read from history).
+The **Sources** button lists the datasets of the parts that are shown, each once. A part with a `sources` list gives those datasets. A part without one gives the datasets a new answer was asked with. The button is shown when at least one dataset is listed.
 
-For outputs, the sources are the datasets named in the `sources` of the shown outputs and by `datasetId` in the shown tables. When none is named, they are the datasets the question was asked with, again only for a new answer. A `Message` gives none.
+For outputs, the sources are the datasets named in the `sources` of the shown outputs and by `datasetId` in the shown tables. When none is named, they are the datasets a new answer was asked with. A `Message` gives none.
 
 ## Adding a kind
 

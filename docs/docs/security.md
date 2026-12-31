@@ -1,57 +1,57 @@
 # Security
 
-Key aspects of the Security checklist and practices that DataGEMS services must pass have been defined in the processes and documents governing the platform development and quality assurance. In this section we present a selected subset of these that are directly, publicly available and affect the usage and configuration of the service.
+This page describes how the UI signs users in, holds their session and handles content. The Gateway and the AAI describe their own controls in the [Gateway security page](https://datagems-eosc.github.io/dg-app-api/latest/security/) and the [DataGEMS AAI documentation](https://datagems-eosc.github.io/dg-aai/).
 
-## Authentication
+## Sign-in
 
-All endpoints exposed by this service require authentication using Bearer tokens in the form of JWTs (JSON Web Tokens). Clients must include a valid token in the Authorization header of each HTTP request, using the following format:
+The UI uses NextAuth v4 with its Keycloak provider. Sign-in follows the OAuth 2.0 Authorization Code flow with PKCE, and the UI is a public client (`token_endpoint_auth_method: none`). The user enters their credentials on the Keycloak sign-in page, not in the UI. [Gateway and AAI](interfaces.md#authentication-aai) lists the steps of the flow, the scopes and the callback address.
 
-```
-Authorization: Bearer <token>
-```
+The UI's data comes from the Gateway, and a Gateway call needs the session's access token. Without a session the UI sends no Gateway request. The `ProtectedPage` wrapper starts Keycloak sign-in when a visitor has no session.
 
-The service only accepts JWTs that are issued by a trusted identity provider, the [DataGEMS AAI service](https://github.com/datagems-eosc/dg-aai). This issuer is responsible for authenticating users and issuing tokens with claims that the service can validate. One of the critical claims in the token is the _aud_ (audience) claim. The value of this claim must include the identifier of this service, ensuring that the token was intended to be used with it.
+Signing out opens `/logout`. The page clears the Chat dataset selections, the cached vocabularies, the Language analysis run and the onboarding recovery record that the UI keeps in browser storage. It then ends the NextAuth session and returns to the start page.
 
-When a token is received, the service performs a series of validation steps before granting access to any endpoint. These steps typically include verifying the token’s signature using the public keys published by the trusted issuer, checking the issuer _iss_ claim to confirm it matches the expected DataGEMS AAI issuer, validating the audience _aud_ claim to ensure the token was meant for this service, and checking the token expiration _exp_ to confirm the token is still valid. Only if all these checks pass will the request be authenticated and passed for further processing.
+## Session and tokens
 
-The location of the configuration governing the specific behavior is described in teh relevant [Configuration](configuration.md) section.
+- NextAuth uses the JWT session strategy with a maximum age of 30 days. `NEXTAUTH_SECRET` protects the session cookie.
+- The session holds the access token, the refresh token, the token expiry and the user.
+- The session callback gives the access token to the signed-in browser. The browser sends it to the Gateway in the `Authorization: Bearer` header and in an `oauth2` header.
+- The browser reads the session again every 60 seconds and when the window regains focus.
+- When the browser reads the session and the access token is within 60 seconds of its expiry, the server exchanges the refresh token for a new access token at the realm's token endpoint.
+- When that exchange fails, the session carries the error `RefreshAccessTokenError` and the browser starts Keycloak sign-in again.
+
+Before each Gateway request, the browser checks how long the access token lasts. With less than 60 seconds left, the request waits for a renewal of up to 10 seconds. Requests in one tab share a renewal, and tabs of the same browser take turns through the Web Locks API where the browser provides it.
+
+When the Gateway answers a request with 401, the browser gets a new token and sends the request once more. When the second answer is also 401, or no new token is available, the UI opens `/logout`. Some requests that change data, such as starting dataset onboarding or changing dataset access, hand the 401 to the screen, and the user decides whether to send the request again. The browser renews the token in the background. A 401 whose body has `code` 101 means the user has no access to the resource. The UI passes it to the screen without a renewal, a second attempt or a sign-out. [Error messages](error-messages.md#no-access-versus-an-expired-session) gives the details.
 
 ## Authorization
 
-When an authenticated call reaches the service, the caller may be authorized to perform an action or not. This will have to be authorized based on the grants that are present as roles in the access token presented as well as the context in which they want to perform the operation.
+The Gateway decides every read and write. The UI shows its controls from the permissions the Gateway returns:
 
-Within the service, all data access operations as well as individual actions pass authorization checks. The permissions that are checked along with the policies attached to each one is managed in a configuration file that the respective [Configuration](configuration.md) section describes.
+- the `permissions` field of a dataset;
+- the user's permissions from `GET /principal/me`;
+- the context grants of a dataset, for the dataset access view.
 
-Possible authorization policies include:
+A permission name the UI does not recognise grants nothing. Feature flags control which parts of the UI are shown and grant no permission. A dataset ID set on the `/feature-flags` page does not give access to that dataset. The Gateway's [Context Grants](https://datagems-eosc.github.io/dg-app-api/latest/context-grants/) page describes the grant model.
 
-- **Context-less assignment**: such as an administrator that can perform action X on entity Y, regardless of the kind of affiliation they have with the entity
-- **Context**: An affiliation of the calling user with the entity over which the action is to be performed. The context policy it tied to an anchor entity that is treated as the affiliation bearer. In the context of DataGEMS, this entity is the Dataset
-- **Owner**: Specific kind of affiliation between the calling user and the entity over which the action is to be performed, indicating ownership of the entity. An example is a User Collection that is owned by a specific user
-- **Claim**: a policy similar to the Context-less permission assignment. Instead of checking specificaly the "role" claim type, this policy will check ad-hoc claims that have specific values to match the policy
-- **Client**: a policy similar to the Context-less permission assignment. Instead of checking specificaly the "role" claim type, this policy will check the caller client id to have a specific value to match the policy
-- **Authenticated**: Authenticated user, regardless of any other characteristic vcan be granted or not granted the specific permission
-- **Anonymous**: Anonymous users be be granted or not granted the specific permission
+## Server routes
 
-For context based authorization policies with a Dataset affiliation bearer, the evaluation of the kind of operations that the user can perfomr is done by interpreting the respective JWT "datasets" claim. The context is provided through the interpretation of the context grant model detailed in the [DataGEMS AAI](https://datagems-eosc.github.io/dg-aai/).
+Besides the pages, the Next.js server answers:
 
-For each of affiliation bearing datasets, the following actions (verbs) are interpreted to grant needed access:
+| Route | Behaviour |
+| --- | --- |
+| `/api/auth/*` | Authentication routes: sign-in, callback, session and sign-out |
+| `GET /healthz` | Health check. It returns `status`, `timestamp` and `uptime` |
 
-- browse - Grants permission to browse the dataset in a listing view and see dataset metadata
-- delete - Grants permission to delete the dataset
-- download - Grants permission to download the dataset
-- edit - Grants permission to edit dataset data and metadata
-- search - Grants permission to perform a search using the data and metadata of the dataset. This does not refer to listing / browsing operations but advanced search capabilities offered by DataGEMS
-
-## Token exchange
-
-In the microservice architecture of DataGEMS and given the role of the Gateway Api in the DataGEMS archtiecture, it is expected that the service will need to invoke other services, either outside or within the request flow of an external invocation. The service may need to perform some out of band operation or a scheduled maintenance / system task. Or, within the context of an incoming communication, invoke a third service as part of fulfilling its operation. We separate these two cases to distinguish the authentication mechanisms that are used:
-
-- **Service to Service with Client Credentials**: The service needs to acquire an access token that it can present to the service it is invoking. It will initiate a client credential flow, presenting it's client id and secret, along with the scope of the access token which will indicate the audience / reciever of the generated credential. The genereted access token can then be used in the HTTP request as a Bearer token in the Authorization header.
-
-- **Service to Service with Exchanged Credentials**: The service, in the context of serving a user request needs to invoke another service. It must forward the credentials it was invoked with to continue the process flow under the scope of the original caller. It will initiate a token exchange flow, presenting it's client id and secret so that the AAI service authorizes the client to exhcnage the requested token, along with the initial access token that needs to be exchanged and the desired scope of the new access token which will indicate the audience / reciever of the generated, exchanged credential. The genereted access token can then be used in the HTTP request as a Bearer token in the Authorization header.
-
-These two flows are supported by the [DataGEMS AAI service](https://github.com/datagems-eosc/dg-aai) and the needed configuration is located as the respective [Configuration](configuration.md) section describes.
+The server makes no Gateway calls. The browser calls the Gateway directly. When `KEYCLOAK_ISSUER` is not a valid URL, the authentication routes answer 503 with "The identity service is not configured."
 
 ## Secrets
 
-Secrets are a special kind of configuration that requires special handling. This is described in the respective [Configuration](configuration.md) section.
+`NEXTAUTH_SECRET` is the one secret a deployment supplies. Every value with a `PUBLIC_` or `NEXT_PUBLIC_` prefix is written to `__env.js` and is readable in the browser. Do not use these prefixes for secrets. [Configuration](configuration.md#secrets) lists the variables.
+
+## Content handling
+
+- The UI renders Markdown with react-markdown and `rehype-sanitize`. Raw HTML in Markdown is not rendered as HTML.
+- In text generated by platform services, an image is shown as its alt text and is not loaded.
+- Links in rendered Markdown open in a new tab with `rel="noopener noreferrer"`.
+- Error messages are rendered as plain text.
+- Gateway request log entries carry the operation name, the endpoint, IDs and counts. [Error messages](error-messages.md#error-details) describes what a failed request logs.

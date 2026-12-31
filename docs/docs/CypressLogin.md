@@ -1,76 +1,82 @@
-# Cypress — Login flow and E2E test setup
+# Sign-in in Cypress tests
 
-This document focuses on the Cypress-specific parts of the authentication flow: how tests perform automated login, the workarounds required for cross-origin IdP interactions, and troubleshooting steps for flaky auth tests.
+The Cypress specs in `cypress/e2e/` run against a running UI and sign in through Keycloak, the identity provider of the DataGEMS AAI. This page describes how the specs sign in and how to run them.
 
-## Test environment challenges
+## How the specs sign in
 
-- Cross-origin OIDC flows (Keycloak) set cookies on the IdP domain. Modern browsers enforce SameSite and third-party cookie rules that can break automated logins when running in a test runner.
-- IdP pages may load scripts that throw client-side errors or perform behaviours (autofocus) that interfere with deterministic test runs.
+The sign-in flow moves between two origins: the UI and Keycloak. Keycloak sets its cookies on its own origin, and browsers apply SameSite and third-party cookie rules to them. The test support code prepares the test browser for this flow in four ways. None of them changes the UI or Keycloak.
 
-To address these, the test-suite uses several pragmatic workarounds (only for test environments):
+### Browser profile
 
-### Browser flags
-
-The Cypress configuration adds Chromium flags when launching the browser in CI/local tests to relax SameSite and third-party cookie enforcement. These flags are defined in `cypress.config.ts` and are only applied to the Cypress-launched browser.
+`cypress.config.ts` gives Chromium-family test browsers a dedicated user data directory: the one Cypress supplies, or `.cypress_profile` in the project root when Cypress supplies none. The test browser does not share a profile with the developer's own browser.
 
 ### Header rewriting
 
-`cy.rewriteHeaders()` (defined in `cypress/support/commands.ts`) intercepts responses during tests and rewrites `Set-Cookie` headers so cookies include `SameSite=None; Secure` where necessary. This helps the browser accept cookies created by Keycloak during the cross-origin login flow.
+`cy.rewriteHeaders()` intercepts every response during a test and rewrites its `Set-Cookie` headers. A cookie with `SameSite=Lax` or `SameSite=Strict`, or with no `SameSite` attribute, gets `SameSite=None; Secure`. The test browser then keeps the Keycloak cookies across the cross-origin flow.
 
-### Cross-origin interactions with cy.origin()
+### Cross-origin interactions with `cy.origin()`
 
-When interacting with the Keycloak pages the tests run that interaction inside `cy.origin('<keycloak-host>', ...)` — this makes the cross-origin commands explicit and prevents Cypress from blocking those interactions.
+Commands on the Keycloak pages run inside `cy.origin(<keycloak-origin>, ...)`, which Cypress requires for commands on a second origin.
 
-### Stubbing problematic scripts
+### Stubbed script
 
-If the IdP loads auxiliary scripts that cause errors during tests (for example the `authChecker.js` module), tests stub those requests and return small, inert modules to avoid uncaught exceptions that would otherwise fail the test.
+Before the sign-in starts, `cy.login()` answers requests for the `authChecker.js` script on the Keycloak origin with a small inert module. Inside `cy.origin()`, it ignores uncaught exceptions that name that script or a blocked autofocus. Any other exception fails the test.
 
 ## Reusable helpers
 
-The project provides a set of helpers to simplify login in E2E tests:
+The helpers are in `cypress/support/commands.ts`:
 
-- `cy.rewriteHeaders()` — rewrites response `Set-Cookie` headers (see above).
-- `cy.login(opts?)` reads `CYPRESS_USERNAME` and `CYPRESS_PASSWORD` from the process environment or CI secrets. The command:
-  - calls `cy.rewriteHeaders()`
-  - clears cookies and local storage
-  - visits the app root and clicks the Sign in control
-  - performs cross-origin IdP interactions using `cy.origin()` and submits username/password
-  - waits for redirect back to `/browse` and asserts presence of a browse-specific UI element
+- `cy.rewriteHeaders()` rewrites `Set-Cookie` headers, as above.
+- `cy.login(opts?)` signs in with the account in `CYPRESS_USERNAME` and `CYPRESS_PASSWORD`. It accepts `keycloakOrigin` and `visitPath` to override the Keycloak origin and the page it starts from.
 
-The `cy.login()` command is intended for tests that need to start in an authenticated state. There is also a global `beforeEach` in `cypress/support/e2e.ts` which calls `cy.login()` by default; this can be disabled by running Cypress with `AUTO_LOGIN=false`.
+`cy.login()` runs these steps:
 
-Set `CYPRESS_BASE_URL` to the frontend under test and `CYPRESS_KEYCLOAK_ORIGIN` to the identity provider origin. The context-grant tests also use `CYPRESS_DATAGEMS_API_BASE_URL`. Set all of these for the same environment.
+1. Checks that the credentials, the Keycloak origin and the base URL are set, and otherwise stops with a message that names the variable to set.
+2. Calls `cy.rewriteHeaders()` and clears cookies and local storage.
+3. Opens the UI's root page and waits for "Sign in to DataGEMS".
+4. Stubs `authChecker.js` and clicks **Sign in**.
+5. On the Keycloak origin, follows "Or sign in with", types the username and password without logging them, and submits the form.
+6. Waits for the app to return from the identity provider.
 
-## Example pseudo-flow used by tests
+`cypress/support/e2e.ts` adds a global `beforeEach`. It clears cookies and local storage, sets the viewport to 1200 by 1000 pixels and calls `cy.login()`. Set `CYPRESS_AUTO_LOGIN=false` to skip the automatic sign-in.
 
-```js
-cy.rewriteHeaders();
-cy.clearCookies();
-cy.clearLocalStorage();
-cy.visit("/");
-cy.contains("Sign in").click();
-cy.origin("https://<keycloak-host>", { args: creds }, (creds) => {
-  cy.get('input[name="username"]').type(creds.username);
-  cy.get('input[name="password"]').type(creds.password, { log: false });
-  cy.get('button[type="submit"]').click();
-});
-cy.url().should("include", "/browse");
-cy.contains("Onboard Dataset").should("be.visible");
+## Environment variables
+
+Set all of them for the same environment.
+
+| Variable | Purpose |
+| --- | --- |
+| `CYPRESS_BASE_URL` | Origin of the UI under test, for example `https://ui.example.org` |
+| `CYPRESS_KEYCLOAK_ORIGIN` | Origin of the Keycloak server, for example `https://identity.example.org` |
+| `CYPRESS_USERNAME` | Username of the test account |
+| `CYPRESS_PASSWORD` | Password of the test account |
+| `CYPRESS_DATAGEMS_API_BASE_URL` | Gateway base URL, used by the context-grant specs |
+| `CYPRESS_AUTO_LOGIN` | `false` turns off the sign-in in the global `beforeEach` |
+
+Keep the credentials out of the repository and out of logs. Pass them through the shell environment or the secret store of the machine that runs the specs.
+
+## Running the specs
+
+From the repository root:
+
+```bash
+pnpm exec cypress run    # headless, all specs
+pnpm exec cypress open   # interactive runner
 ```
 
-## Troubleshooting
+`pnpm exec cypress run --spec cypress/e2e/dataset-search.cy.ts` runs one spec.
 
-- If cookies are rejected by the browser, ensure the Cypress browser is launched with the SameSite/third-party cookie flags (see `cypress.config.ts`).
-- If cross-origin actions fail, make sure interactions on the IdP domain are wrapped in `cy.origin()`.
-- If benign IdP exceptions appear, add targeted ignores within the `cy.origin()` handler (the dashboard test provides examples).
-- If `cy.task` helpers that open files (editor integration) fail with `code ENOENT`, verify the `code` CLI is present in PATH.
+## Writing a spec
 
-## References and examples in this repo
+- A spec that signs in by itself calls `cy.rewriteHeaders()` before it visits the UI. `cy.login()` does this.
+- Commands on a Keycloak page go inside `cy.origin()`.
+- When `cy.login()` stops before opening the UI, set the variable its message names.
 
-- `cypress/support/commands.ts` — `cy.rewriteHeaders()` and `cy.login()` implementation.
-- `cypress/support/e2e.ts` — global `beforeEach` that calls `cy.login()` by default.
-- `cypress/e2e/dashboard.cy.ts` uses the shared login command through the global `beforeEach`.
+## References
 
----
+- `cypress.config.ts`: browser launch settings.
+- `cypress/support/commands.ts`: `cy.rewriteHeaders()` and `cy.login()`.
+- `cypress/support/e2e.ts`: the global `beforeEach`.
+- `cypress/e2e/`: the specs.
 
-This file is part of the automated tests documentation. For general authentication flow (NextAuth + Keycloak) see `../login.md`.
+The sign-in flow of the UI itself is described in [Security](security.md#sign-in).

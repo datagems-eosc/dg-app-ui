@@ -1,49 +1,58 @@
 # Automations
 
-A number of automations are available to facilitate the development, quality assurance, security, deployment, maintenance and onboarding of the service. Here we describe some that are directly, publicly available.
+GitHub Actions workflows in the repository build, check and publish the UI. Git hooks run part of the same checks on a developer's machine before each commit.
 
-## Dockerfile
+## Workflows
 
-The main delivery package for the service is a docker image. The [Dockerfile](https://github.com/datagems-eosc/dg-app-api/blob/main/src/Dockerfile) bundled under the Http Api project for the service builds the Docker image.
+The workflow files are in [`.github/workflows/`](https://github.com/datagems-eosc/dg-app-ui/tree/main/.github/workflows).
 
-## Docker image publishing
+| Workflow | Trigger | Result |
+| --- | --- | --- |
+| [`ci.yml`](https://github.com/datagems-eosc/dg-app-ui/blob/main/.github/workflows/ci.yml) | Push and pull request to `main`, `develop`, `staging` | Production build, lint, type check, tests and dependency audit |
+| [`codeql.yml`](https://github.com/datagems-eosc/dg-app-ui/blob/main/.github/workflows/codeql.yml) | Push and pull request to the same branches, and Sundays 00:00 UTC | CodeQL analysis in Security › Code scanning |
+| [`code-metrics.yml`](https://github.com/datagems-eosc/dg-app-ui/blob/main/.github/workflows/code-metrics.yml) | Push and pull request to the same branches, and manual start | Line and file counts in the run summary |
+| [`docker-publish.yml`](https://github.com/datagems-eosc/dg-app-ui/blob/main/.github/workflows/docker-publish.yml) | Push to `main` or `develop`, and Git tags `v*.*.*` | Container image in the GitHub Container Registry |
+| [`deploy-docs-on-demand.yml`](https://github.com/datagems-eosc/dg-app-ui/blob/main/.github/workflows/deploy-docs-on-demand.yml) | Manual start with a version | This documentation site |
 
-A GitHub Action workflow is available to [build and publish](https://github.com/datagems-eosc/dg-app-api/blob/main/.github/workflows/docker-publish.yml) the generated docker image for the service. The action is triggered when a new tag is created in the repository with a pattern of v\*. This way, all the images produced are always named and can be traced back to the codebase snapshot that generated them.
+### CI
 
-The generated docker image is pushed to the GitHub organization Packages using the name of the service repo and the version tag that triggered the execution.
+The "Production build" job installs the locked dependencies on Node 22 and runs `pnpm build` with `NODE_ENV=production`. The "Code Quality" job runs on Node 20. It runs the Biome check, the TypeScript check, the node:test suite and the Vitest suite, in that order. Its last step prints the result of `pnpm audit --audit-level moderate` in the job log. [Code Quality](code-quality.md) lists the commands.
 
-## Vulnerability Scanning
+### CodeQL
 
-A GitHub Action workflow is available to [scan for vulnerabilities](https://github.com/datagems-eosc/dg-app-api/blob/main/.github/workflows/vulnerability-scan-on-demand.yml) any docker image that was created for the service. The action is triggered manually and expects as input the version tag that was used to generate the respective docker image that must be scanned.
+The analysis covers JavaScript and TypeScript with the `security-and-quality` query suite. Findings appear in the repository under Security › Code scanning.
 
-Vulnerability scanning is performed using [Trivy](https://trivy.dev/). The results are generated in SARIF format and are made available in the GitHub Code Scanning tool that is configured for the service.
+### Code metrics
 
-Trivy is utilized to scan both the configuration that triggers the Docker image generation (ie the Dockerfile) as well as the generated image. The scanning performed on the generated image includes both OS vulnerabilities as well as installed libraries.
+The job writes the number of TypeScript files under `src/` and their total line count to the run summary.
 
-## Static Code Analysis
+### Container image
 
-A GitHub Action workflow is available to [analyze the code](https://github.com/datagems-eosc/dg-app-api/blob/main/.github/workflows/codeql-scan-on-demand.yml) using static code analysis offered through GitHub's CodeQL. The action is triggered manually and can be executed against the HEAD of the repository.
+The workflow builds the `Dockerfile` for `linux/amd64` and publishes `ghcr.io/datagems-eosc/dg-app-ui`.
 
-The scan is configured to evaluate rules on security, quality and maintenability of the codebase. The results generated are made available in the GitHub Code Scanning tool that is configured for the service.
+| Event | Image tag |
+| --- | --- |
+| Push to `main` | `latest` |
+| Push to `develop` | `develop` |
+| Git tag such as `v1.2.0` | the same tag |
 
-## Code Metrics
+Each image carries the number, title and link of the pull request associated with the commit as OCI labels. [Deployment](deployment.md) describes how to run the image.
 
-A GitHub Action workflow is available to generate [code metrics](https://github.com/datagems-eosc/dg-app-api/blob/main/.github/workflows/code-metrics-on-demand.yml) using ASP.NET Core msbuild targets. The action is triggered manually and can be executed against the HEAD of the repository.
+## Documentation publishing
 
-The generated metrics includes useful insight on metrics such as:
+`deploy-docs-on-demand.yml` builds the `docs/` folder with MkDocs and the Material theme. It publishes the result with `mike` to the `gh-pages` branch under the version given as input, points the `latest` alias at that version and makes `latest` the default. Start it with the release version, for example `v1.2.0`. The version selector in the site header lists the published versions.
 
-- Maintenability index
-- Cyclomatic Complexity
-- Class Coupling
-- Depth of Inheritance
-- Lines of code
+## Local hooks
 
-The metrics are generated for the hierarchy of the code base, including Assembly, Namespace, Class, Method. This provides navigable insight. The results generated are in custom msbuild xml format and are available as action artefacts.
+Running `pnpm install` sets up [Husky](https://typicode.github.io/husky/) hooks.
 
-## Documentation
+The `pre-commit` hook runs four steps and stops the commit at the first failure:
 
-A GitHub Action workflow is available to [generate documentation](https://github.com/datagems-eosc/dg-app-api/blob/main/.github/workflows/deploy-docs-on-demand.yml) available in the project in the format presented here. The action is triggered manually and can be executed against the head of the repository. The documentatino generated is versioned and the documentation version is expected as input to the workflow.
+1. lint-staged, which runs `biome check --write` on staged `js`, `jsx`, `ts`, `tsx` and `json` files;
+2. the Biome check of the whole project;
+3. the TypeScript check;
+4. the node:test suite.
 
-The documentation is build using the [mkdocs](https://www.mkdocs.org/) library and specifically using the [Material for mkdocs](https://squidfunk.github.io/mkdocs-material/) plugin. A number of additional tools are ustilized, such as [mike](https://github.com/jimporter/mike) to support versioning, [neoteroi.mkdocsoad](https://www.neoteroi.dev/mkdocs-plugins/web/oad/) to support OpenAPI specification rendering, and others.
+The `commit-msg` hook runs commitlint. A commit message starts with a task reference in the form `DG-<number> | <subject>`, with a subject of at least three characters.
 
-The documentation is generated and tagged with the provided version. It is uploaded to a dedicated documentation branch that is configured to be used as the base branch over which the repository GitHub Page presents its contents.
+The hook files are in [`.husky/`](https://github.com/datagems-eosc/dg-app-ui/tree/main/.husky). The lint-staged and commitlint settings are in [`.lintstagedrc.json`](https://github.com/datagems-eosc/dg-app-ui/blob/main/.lintstagedrc.json) and [`commitlint.config.js`](https://github.com/datagems-eosc/dg-app-ui/blob/main/commitlint.config.js).
