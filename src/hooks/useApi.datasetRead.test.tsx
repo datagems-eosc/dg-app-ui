@@ -9,6 +9,7 @@ vi.mock("next-auth/react", () => ({
   getSession,
 }));
 
+import { publishSession } from "@/lib/auth/sharedRefresh";
 import { GatewayError } from "@/lib/gatewayError";
 import {
   CORRELATION_ID,
@@ -22,6 +23,7 @@ import { useApi } from "./useApi";
  * as the original-file download (`useApi.download.test.tsx`).
  */
 beforeEach(() => {
+  publishSession(null);
   getSession.mockReset();
   useSession.mockReturnValue({
     status: "authenticated",
@@ -215,7 +217,7 @@ it("retries a read's 401 once when the same account refreshes during the request
   finishRequest(new Response(null, { status: 401 }));
 
   await expect(pending).resolves.toEqual({ id: "ds" });
-  expect(getSession).toHaveBeenCalledTimes(1);
+  expect(getSession).not.toHaveBeenCalled();
   expect(
     fetch.mock.calls.map(([, init]) =>
       new Headers(init.headers).get("Authorization"),

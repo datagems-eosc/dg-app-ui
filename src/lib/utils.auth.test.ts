@@ -3,8 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mockGetSession = vi.fn();
 vi.mock("next-auth/react", () => ({
   getSession: () => mockGetSession(),
+  getCsrfToken: async () => "csrf",
 }));
 
+import { currentSession, publishSession } from "./auth/sharedRefresh";
 import { commonErrorBody } from "./gatewayError.fixtures";
 import { type AuthRetryPolicy, fetchWithAuth, isFetchRejection } from "./utils";
 
@@ -51,6 +53,8 @@ interface FetchCall {
   readonly init?: RequestInit;
 }
 
+const mockForcedRenewal = vi.fn();
+
 const createFetch = (
   handler: (
     call: number,
@@ -61,6 +65,7 @@ const createFetch = (
   const calls: FetchCall[] = [];
   const fetchMock = vi.fn(
     async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (input === "/api/auth/session") return mockForcedRenewal();
       calls.push({ input, init });
       return handler(calls.length, input, init) as Response;
     },
@@ -82,6 +87,8 @@ const BEARER_INIT: RequestInit = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  publishSession(null);
+  mockForcedRenewal.mockImplementation(() => Response.json({}));
   // A real feature path, not the logout path: the redirect branch is genuinely
   // reachable in every case below rather than being short-circuited.
   window.history.replaceState({}, "", FEATURE_PATH);
@@ -96,18 +103,61 @@ afterEach(() => {
 // ---------------------------------------------------------------------------
 
 describe("retryOn401: false", () => {
-  it("returns the 401 after exactly one request, with no refresh and no redirect", async () => {
+  it("returns the 401 after exactly one request, without waiting for the renewal it starts", async () => {
     const original = unauthorized("start");
     const { calls } = createFetch(() => original);
+    let renewed: (session: unknown) => void = () => {};
+    mockGetSession.mockReturnValue(
+      new Promise((resolve) => {
+        renewed = resolve;
+      }),
+    );
 
     const response = await fetchWithAuth(URL_UNDER_TEST, BEARER_INIT, {
       retryOn401: false,
     });
 
-    expect(calls).toHaveLength(1);
-    expect(mockGetSession).not.toHaveBeenCalled();
     expect(response).toBe(original);
+    await expect(response.json()).resolves.toEqual({ marker: "start" });
+    expect(currentSession()).toBeNull();
+
+    await vi.waitFor(() => expect(mockGetSession).toHaveBeenCalledOnce());
+    renewed({ accessToken: "new-token" });
+    await vi.waitFor(() =>
+      expect(currentSession()?.accessToken).toBe("new-token"),
+    );
+    expect(calls).toHaveLength(1);
     expect(window.location.pathname).toBe(FEATURE_PATH);
+  });
+
+  it("keeps the 401 and the user signed in when the background renewal fails", async () => {
+    const original = unauthorized("save");
+    const { calls } = createFetch(() => original);
+    mockGetSession.mockResolvedValue({ accessToken: "old-token" });
+
+    const response = await fetchWithAuth(URL_UNDER_TEST, BEARER_INIT, {
+      retryOn401: false,
+    });
+    await vi.waitFor(() => expect(mockForcedRenewal).toHaveBeenCalledOnce());
+    await flush();
+
+    expect(response).toBe(original);
+    expect(calls).toHaveLength(1);
+    expect(window.location.pathname).toBe(FEATURE_PATH);
+  });
+
+  it("does not renew after a refusal for lack of access", async () => {
+    createFetch(
+      () =>
+        new Response(JSON.stringify(commonErrorBody({ code: 101 })), {
+          status: 401,
+        }),
+    );
+
+    await fetchWithAuth(URL_UNDER_TEST, BEARER_INIT, { retryOn401: false });
+    await flush();
+
+    expect(mockGetSession).not.toHaveBeenCalled();
   });
 
   it("passes a successful response through untouched", async () => {
@@ -207,6 +257,128 @@ describe("a 401 reporting no access (code 101)", () => {
       await fetchWithAuth(URL_UNDER_TEST, BEARER_INIT),
       original,
     );
+  });
+});
+
+describe("sharing one renewal", () => {
+  it("renews once for five rejected reads and resends each once", async () => {
+    const { calls } = createFetch((_call, _input, init) =>
+      new Headers(init?.headers).get("Authorization") === "Bearer new-token"
+        ? new Response("{}")
+        : unauthorized("read"),
+    );
+    mockGetSession.mockResolvedValue({ accessToken: "old-token" });
+    mockForcedRenewal.mockImplementation(() =>
+      Response.json({ accessToken: "new-token" }),
+    );
+
+    const responses = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        fetchWithAuth(URL_UNDER_TEST, BEARER_INIT),
+      ),
+    );
+
+    expect(responses.map(({ status }) => status)).toEqual(Array(5).fill(200));
+    expect(calls).toHaveLength(10);
+    expect(mockForcedRenewal).toHaveBeenCalledOnce();
+  });
+
+  it("does not resend when the forced renewal keeps the rejected token", async () => {
+    const original = unauthorized("kept-token");
+    const { calls } = createFetch(() => original);
+    mockGetSession.mockResolvedValue({ accessToken: "old-token" });
+    mockForcedRenewal.mockImplementation(() =>
+      Response.json({ accessToken: "old-token" }),
+    );
+
+    const response = await fetchWithAuth(URL_UNDER_TEST, BEARER_INIT);
+
+    expect(calls).toHaveLength(1);
+    expectForcedLogout(response, original);
+  });
+
+  it("does not renew again when the resent read is rejected", async () => {
+    createFetch(() => unauthorized("read"));
+    mockGetSession.mockResolvedValue({ accessToken: "old-token" });
+    mockForcedRenewal.mockImplementation(() =>
+      Response.json({ accessToken: "new-token" }),
+    );
+
+    await fetchWithAuth(URL_UNDER_TEST, BEARER_INIT);
+
+    expect(mockForcedRenewal).toHaveBeenCalledOnce();
+  });
+
+  it("returns the original 401 to a caller without a policy when another user signed in", async () => {
+    publishSession({
+      expires: "",
+      accessToken: "old-token",
+      user: { id: PRINCIPAL },
+    });
+    const original = unauthorized("other-user");
+    const { calls } = createFetch(() => original);
+    mockGetSession.mockResolvedValue({
+      accessToken: "new-token",
+      user: { id: OTHER_PRINCIPAL },
+    });
+
+    const response = await fetchWithAuth(URL_UNDER_TEST, BEARER_INIT);
+
+    expect(response).toBe(original);
+    expect(calls).toHaveLength(1);
+  });
+});
+
+describe("another user signing in around a failed renewal", () => {
+  const theirSession = {
+    expires: "",
+    accessToken: "theirs",
+    user: { id: OTHER_PRINCIPAL },
+  };
+  const failedRenewal = { error: "RefreshAccessTokenError" };
+
+  beforeEach(() => {
+    publishSession({
+      expires: "",
+      accessToken: "stale",
+      user: { id: PRINCIPAL },
+    });
+  });
+
+  it("returns the original 401 when they sign in while the renewal is refused", async () => {
+    mockGetSession.mockImplementation(async () => {
+      publishSession(theirSession);
+      return {
+        accessToken: "stale",
+        user: { id: PRINCIPAL },
+        ...failedRenewal,
+      };
+    });
+    const original = unauthorized("original");
+    const { calls } = createFetch(() => original);
+
+    const result = await fetchWithAuth(URL_UNDER_TEST, {
+      headers: { Authorization: "Bearer stale" },
+    });
+
+    expect(result).toBe(original);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("returns the original 401 when their failed session arrived before it", async () => {
+    mockGetSession.mockResolvedValue(null);
+    const original = unauthorized("original");
+    const { calls } = createFetch(() => {
+      publishSession({ ...theirSession, ...failedRenewal });
+      return original;
+    });
+
+    const result = await fetchWithAuth(URL_UNDER_TEST, {
+      headers: { Authorization: "Bearer stale" },
+    });
+
+    expect(result).toBe(original);
+    expect(calls).toHaveLength(1);
   });
 });
 

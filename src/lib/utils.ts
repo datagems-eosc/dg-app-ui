@@ -1,6 +1,10 @@
 import { type ClassValue, clsx } from "clsx";
-import { getSession } from "next-auth/react";
 import { twMerge } from "tailwind-merge";
+import {
+  currentSession,
+  principalOf,
+  renewRejectedToken,
+} from "./auth/sharedRefresh";
 import { publicEnv } from "./env";
 import { logError } from "./logger";
 
@@ -88,12 +92,13 @@ export function getApiBaseUrl(): string {
  */
 export interface AuthRetryPolicy {
   /**
-   * `false` returns the original 401 immediately: no `getSession()`, no second
-   * request, no logout redirect. Used by mutations, so that resubmitting stays
-   * a decision the caller makes with the outcome in hand. This transport
-   * cannot tell which mutation outcomes are safe to repeat, and for the
-   * genuinely uncertain ones a silent second attempt could duplicate work the
-   * first attempt had already started.
+   * `false` returns the original 401 immediately: no second request and no
+   * logout redirect. Unless the 401 reports no access, the session is renewed
+   * in the background for the calls that follow. Used by mutations, so that
+   * resubmitting stays a decision the caller makes with the outcome in hand.
+   * This transport cannot tell which mutation outcomes are safe to repeat, and
+   * for the genuinely uncertain ones a silent second attempt could duplicate
+   * work the first attempt had already started.
    */
   readonly retryOn401?: boolean;
   /**
@@ -111,6 +116,7 @@ export interface AuthRetryPolicy {
    * caller reports itself, such as a missing grant.
    */
   readonly signOutOnFailure?: boolean;
+  readonly cancelBeforeSending?: AbortSignal;
 }
 
 const abortError = (): DOMException =>
@@ -120,7 +126,7 @@ const abortError = (): DOMException =>
  * Only opted-in callers are checked. `fetch` rejects on an already-aborted
  * signal by itself, but everything between the two requests below is awaited
  * application code, and cancellation can land in any of those gaps: while
- * `getSession()` is pending, while the retry is in flight, or after the retry
+ * the renewal is pending, while the retry is in flight, or after the retry
  * settles but before this function resumes. Each gap ends in an effect a
  * superseded request must not have — a second request, a logout navigation, or
  * a stale response handed back — so each is checked.
@@ -154,27 +160,37 @@ export const isFetchRejection = (error: unknown): boolean =>
 
 const GATEWAY_NO_ACCESS = 101;
 
+export const isNoAccessBody = (body: unknown): boolean =>
+  body !== null &&
+  typeof body === "object" &&
+  (body as { code?: unknown }).code === GATEWAY_NO_ACCESS;
+
 const reportsNoAccess = async (response: Response): Promise<boolean> => {
-  let body: unknown;
   try {
-    body = await response.clone().json();
+    return isNoAccessBody(await response.clone().json());
   } catch {
     return false;
   }
-  return (
-    body !== null &&
-    typeof body === "object" &&
-    (body as { code?: unknown }).code === GATEWAY_NO_ACCESS
-  );
 };
+
+const bearerTokenOf = (init: RequestInit | undefined): string =>
+  new Headers(init?.headers).get("Authorization")?.replace(/^Bearer\s+/i, "") ??
+  "";
+
+async function renewForLaterCalls(
+  rejected: Response,
+  rejectedToken: string,
+): Promise<void> {
+  if (await reportsNoAccess(rejected)) return;
+  await renewRejectedToken(rejectedToken);
+}
 
 /**
  * Wrapper for fetch that handles auth on 401 responses:
  *   0. A 401 whose JSON body has top-level `code` 101 (no access) is handed
  *      back as it is: no refresh, no retry, no sign-out.
- *   1. Forces a session refresh via getSession() — NextAuth's JWT callback
- *      runs and exchanges the refresh_token for a new access_token if the
- *      current one has just expired.
+ *   1. Starts or joins the renewal shared by the whole browser
+ *      (`auth/sharedRefresh.ts`).
  *   2. Retries the original request once with the fresh token.
  *   3. Only if the retry still returns 401 (or refresh itself failed) does
  *      the user get redirected to /logout.
@@ -195,20 +211,24 @@ export async function fetchWithAuth(
   const optedIn = policy !== undefined;
   if (optedIn) throwIfAborted(init?.signal);
 
+  const senderPrincipalId = principalOf(currentSession());
   let response = await sendRequest(input, init);
 
   if (response.status !== 401 || typeof window === "undefined") {
     return response;
   }
 
+  const rejectedToken = bearerTokenOf(init);
+
   // No-replay callers stop here: the 401 is handed back exactly as received,
-  // for the caller to classify. Nothing is refreshed, resent or navigated.
+  // for the caller to classify. Nothing is resent or navigated.
   if (policy?.retryOn401 === false) {
+    void renewForLaterCalls(response, rejectedToken);
     return response;
   }
 
   // "No access" is not an expired session: the Gateway sends some refusals as
-  // 401 with code 101. Hand those back like the no-replay case, so a refusal
+  // 401 with code 101. Hand those back as they are, so a refusal
   // never refreshes or signs the user out. The body is read from a clone and
   // stays readable for the caller.
   if (await reportsNoAccess(response)) {
@@ -219,12 +239,10 @@ export async function fetchWithAuth(
   const giveUp = (last: Response) =>
     policy?.signOutOnFailure === false ? last : forceLogoutResponse();
 
-  let freshSession: any = null;
-  try {
-    freshSession = await getSession();
-  } catch (error) {
-    logError("Session refresh failed during 401 retry", error);
-  }
+  const freshSession = await renewRejectedToken(
+    rejectedToken,
+    senderPrincipalId,
+  );
 
   // Cancelled while the refresh was in flight: no retry, and no redirect.
   if (optedIn) throwIfAborted(init?.signal);
@@ -244,22 +262,22 @@ export async function fetchWithAuth(
     }
   }
 
-  const newToken: string | undefined = freshSession?.accessToken;
-  const refreshFailed = freshSession?.error === "RefreshAccessTokenError";
+  const newToken = freshSession?.accessToken;
+  const renewedPrincipalId = principalOf(freshSession);
 
-  if (!newToken || refreshFailed) {
+  if (
+    senderPrincipalId !== null &&
+    renewedPrincipalId !== null &&
+    renewedPrincipalId !== senderPrincipalId
+  ) {
+    return response;
+  }
+
+  if (!newToken || freshSession?.error || newToken === rejectedToken) {
     return giveUp(response);
   }
 
   const retryHeaders = new Headers(init?.headers);
-  const previousToken = retryHeaders
-    .get("Authorization")
-    ?.replace(/^Bearer\s+/i, "");
-
-  if (previousToken && previousToken === newToken) {
-    return giveUp(response);
-  }
-
   retryHeaders.set("Authorization", `Bearer ${newToken}`);
   if (retryHeaders.has("oauth2")) {
     retryHeaders.set("oauth2", newToken);
@@ -283,10 +301,14 @@ export async function fetchWithAuth(
   return response;
 }
 
-function forceLogoutResponse(): Response {
+export function redirectToLogout(): void {
   if (window.location.pathname !== getLogoutUrl()) {
     window.location.href = getLogoutUrl();
   }
+}
+
+function forceLogoutResponse(): Response {
+  redirectToLogout();
   return new Response(null, { status: 401, statusText: "Unauthorized" });
 }
 

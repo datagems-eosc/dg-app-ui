@@ -9,6 +9,7 @@ vi.mock("next-auth/react", () => ({
   getSession: () => mockGetSession(),
 }));
 
+import { publishSession } from "@/lib/auth/sharedRefresh";
 import { useApi } from "./useApi";
 
 /**
@@ -61,6 +62,7 @@ const evaluate = () =>
   );
 
 beforeEach(() => {
+  publishSession(null);
   vi.clearAllMocks();
   window.__env = { ...window.__env, DATAGEMS_API_BASE_URL: API_BASE };
   mockUseSession.mockReturnValue({

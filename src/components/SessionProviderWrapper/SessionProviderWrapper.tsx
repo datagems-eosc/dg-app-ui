@@ -1,7 +1,8 @@
 "use client";
 
 import { SessionProvider, signIn, useSession } from "next-auth/react";
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, useEffect, useLayoutEffect } from "react";
+import { publishSession } from "@/lib/auth/sharedRefresh";
 import { clearMetadataWorkflowReferences } from "@/lib/datasetMetadata/storage";
 import { publicEnv } from "@/lib/env";
 import { logDebug } from "@/lib/logger";
@@ -16,6 +17,10 @@ const _getBaseUrl = () => {
 // Component to handle session errors and automatic re-authentication
 function SessionErrorHandler({ children }: { children: ReactNode }) {
   const { data: session, status } = useSession();
+
+  useLayoutEffect(() => {
+    if (status !== "loading") publishSession(session);
+  }, [session, status]);
 
   useEffect(() => {
     if (status === "unauthenticated") clearMetadataWorkflowReferences();

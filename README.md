@@ -165,10 +165,10 @@ KEYCLOAK_ISSUER=https://identity.example.org/realms/datagems
 The application is configured to automatically refresh access tokens before they expire:
 
 - **Session Duration**: 30 days (configured in NextAuth session maxAge)
-- **Token Refresh**: Automatic refresh 30 seconds before expiration
+- **Token Refresh**: Automatic refresh 60 seconds before expiration, checked before each Gateway call
 - **Refresh Scope**: Includes `offline_access` scope to ensure refresh tokens are provided
 - **Error Handling**: Automatic re-authentication on refresh failures
-- **Client-side Refresh**: Session refetch every 5 minutes and on window focus
+- **Client-side Refresh**: Session refetch every minute and on window focus
 
 ### Usage
 

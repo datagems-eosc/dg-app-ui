@@ -86,7 +86,7 @@ describe("/datasets/add routing", () => {
       await screen.findByText("Waiting for your session to refresh"),
     ).toBeVisible();
     expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
-    expect(mockGetSession).not.toHaveBeenCalled();
+    expect(mockGetSession).toHaveBeenCalledOnce();
 
     mockUseSession.mockReturnValue({
       status: "authenticated",

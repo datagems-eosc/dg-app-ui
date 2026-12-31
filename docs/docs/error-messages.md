@@ -67,7 +67,9 @@ Gateway versions before v2.0.0 return `message` as an object (`source`, `statusC
 
 ## No access versus an expired session
 
-By default, on a 401 the UI refreshes the session, retries once, and sends the user to sign in if that fails. A 401 with `code` 101 means the user has no access to the resource. Such a response is handed back to the screen as it is: no refresh, no retry and no sign-out. Any other 401, including one with an empty body, keeps the refresh and sign-in behaviour.
+By default, on a 401 the UI renews the access token and sends the call once more, and it sends the user to sign in if that fails. File uploads follow the same rule. Requests that the UI does not repeat, such as starting dataset onboarding, hand the 401 to the screen, and the UI renews the token in the background for the next call. [Security](security.md#session-and-tokens) describes the renewal.
+
+A 401 with `code` 101 means the user has no access to the resource. Such a response, also for a file upload, is handed back to the screen as it is: no renewal, no second attempt and no sign-out. Any other 401, including one with an empty body, keeps the renewal and sign-in behaviour.
 
 ## Where the code lives
 

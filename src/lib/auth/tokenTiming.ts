@@ -1,0 +1,2 @@
+export const TOKEN_RENEWAL_MARGIN_MS = 60_000;
+export const TOKEN_RENEWAL_TIME_LIMIT_MS = 10_000;

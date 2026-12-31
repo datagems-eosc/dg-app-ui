@@ -1,4 +1,4 @@
-import { renderHook } from "@testing-library/react";
+import { renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mockUseSession = vi.fn();
@@ -9,6 +9,7 @@ vi.mock("next-auth/react", () => ({
   getSession: () => mockGetSession(),
 }));
 
+import { publishSession } from "@/lib/auth/sharedRefresh";
 import {
   DATASET_ID,
   RESEARCH_GROUP_ID,
@@ -95,6 +96,7 @@ const operation = {
 };
 
 beforeEach(() => {
+  publishSession(null);
   vi.clearAllMocks();
   window.__env = { ...window.__env, DATAGEMS_API_BASE_URL: API_BASE };
   mockUseSession.mockReturnValue(session());
@@ -241,7 +243,7 @@ describe("401 handling", () => {
       await result.current.datasetPermissions.gateway.assignRole(operation);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(mockGetSession).not.toHaveBeenCalled();
+    await waitFor(() => expect(mockGetSession).toHaveBeenCalledOnce());
     // A refusal raised before the action body, per the accepted mapping.
     expect(outcome).toEqual({ kind: "refused", httpStatus: 401 });
   });
@@ -256,7 +258,7 @@ describe("401 handling", () => {
     });
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(mockGetSession).not.toHaveBeenCalled();
+    await waitFor(() => expect(mockGetSession).toHaveBeenCalledOnce());
   });
 
   it("retries a read once for the same principal, with the refreshed token", async () => {

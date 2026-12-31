@@ -16,10 +16,12 @@ Signing out opens `/logout`. The page clears the Chat dataset selections, the ca
 - The session holds the access token, the refresh token, the token expiry and the user.
 - The session callback gives the access token to the signed-in browser. The browser sends it to the Gateway in the `Authorization: Bearer` header and in an `oauth2` header.
 - The browser reads the session again every 60 seconds and when the window regains focus.
-- When the access token is within 30 seconds of its expiry, the server exchanges the refresh token for a new access token at the realm's token endpoint.
+- When the browser reads the session and the access token is within 60 seconds of its expiry, the server exchanges the refresh token for a new access token at the realm's token endpoint.
 - When that exchange fails, the session carries the error `RefreshAccessTokenError` and the browser starts Keycloak sign-in again.
 
-When the Gateway answers a request with 401, the browser reads the session again, which refreshes the token, and retries the request once. When the retry also gets 401, the UI opens `/logout`. Some requests that change data, such as starting dataset onboarding or changing dataset access, hand the 401 to the screen, and the user decides whether to send the request again. A 401 whose body has `code` 101 means the user has no access to the resource. The UI passes it to the screen without a refresh, a retry or a sign-out. [Error messages](error-messages.md#no-access-versus-an-expired-session) gives the details.
+Before each Gateway request, the browser checks how long the access token lasts. With less than 60 seconds left, the request waits for a renewal of up to 10 seconds. Requests in one tab share a renewal, and tabs of the same browser take turns through the Web Locks API where the browser provides it.
+
+When the Gateway answers a request with 401, the browser gets a new token and sends the request once more. By default, when the second answer is also 401 or no new token is available, the UI opens `/logout`. Some requests, such as profile reads, show the failure on the screen instead. When another user has signed in, the UI neither repeats the request nor signs that user out. Some requests that change data, such as starting dataset onboarding or changing dataset access, hand the 401 to the screen, and the user decides whether to send the request again. The browser renews the token in the background. A 401 whose body has `code` 101 means the user has no access to the resource. The UI passes it to the screen without a renewal, a second attempt or a sign-out. [Error messages](error-messages.md#no-access-versus-an-expired-session) gives the details.
 
 ## Authorization
 
