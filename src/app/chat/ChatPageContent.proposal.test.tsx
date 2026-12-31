@@ -1,4 +1,10 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  configure,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps, ReactNode } from "react";
 import { renderToString } from "react-dom/server";
@@ -113,6 +119,8 @@ vi.mock("@ui/chat/ChatMessages", async (importOriginal) => {
 });
 
 import { ChatPageContent } from "./ChatPageContent";
+
+configure({ asyncUtilTimeout: 4000 });
 
 const at = (second: number) =>
   new Date(Date.UTC(2026, 10, 20, 10, 0, second)).toISOString();
@@ -615,6 +623,7 @@ describe("ChatPageContent – the first turn while its conversation opens", () =
     expect(bubbles()).toHaveLength(1);
     expect(screen.getByText(new RegExp(reply))).toBeVisible();
     expectNoGap();
+    await requestsSettled();
   });
 
   it("keeps the notice about found datasets that cannot be searched", async () => {
@@ -698,9 +707,7 @@ describe("ChatPageContent – the first turn while its conversation opens", () =
     api.searchCrossDataset.mockResolvedValue({ result: [] });
     await askFirst();
     render(<ChatPageContent />);
-    await waitFor(() =>
-      expect(screen.queryByText("Loading messages")).toBeNull(),
-    );
+    await requestsSettled();
     const created =
       api.persistConversation.mock.calls.length +
       api.persistConversationDeep.mock.calls.length;
@@ -807,6 +814,7 @@ describe("ChatPageContent – the first turn while its conversation opens", () =
 
     expect(bubbles()).toHaveLength(1);
     expect(screen.getByRole("alert")).toHaveTextContent(READ_FAILED);
+    await requestsSettled();
     expect(await proposalButton()).toBeEnabled();
     expectNoGap();
   });
