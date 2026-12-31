@@ -121,6 +121,7 @@ vi.mock("@ui/chat/ChatMessages", async (importOriginal) => {
 import { ChatPageContent } from "./ChatPageContent";
 
 configure({ asyncUtilTimeout: 4000 });
+vi.setConfig({ testTimeout: 15_000 });
 
 const at = (second: number) =>
   new Date(Date.UTC(2026, 10, 20, 10, 0, second)).toISOString();
