@@ -131,6 +131,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   vi.useFakeTimers({ now: NOW, toFake: ["Date", "setTimeout"] });
+  vi.stubEnv("NODE_ENV", "test");
   vi.stubEnv("KEYCLOAK_ISSUER", "https://keycloak.example.test/realms/dev");
   vi.stubEnv("NEXTAUTH_URL", ORIGIN);
   vi.stubEnv("NEXTAUTH_SECRET", SECRET);
