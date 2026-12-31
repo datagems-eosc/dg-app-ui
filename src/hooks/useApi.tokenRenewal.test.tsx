@@ -340,4 +340,34 @@ describe("dataset upload", () => {
       expect(redirectToLogout).not.toHaveBeenCalled();
     },
   );
+
+  const refuseRenewalAfterSignInOf = (session: Session) =>
+    getSession.mockImplementation(async () => {
+      publishSession(null);
+      publishSession(session);
+      return {
+        ...sessionWith("current", 180),
+        error: "RefreshAccessTokenError",
+      };
+    });
+
+  it("neither resends nor signs out when another user signs in while the renewal is refused", async () => {
+    signIn(sessionWith("current", 180));
+    refuseRenewalAfterSignInOf(sessionWith("theirs", 300, "user-2"));
+    const tokens = stubXhr(expired);
+
+    await expect(upload()).rejects.toThrow(ApiErrorMessage.NO_AUTH_TOKEN);
+    expect(tokens).toHaveLength(1);
+    expect(redirectToLogout).not.toHaveBeenCalled();
+  });
+
+  it("sends the files with the new sign-in of the same user when the renewal is refused", async () => {
+    signIn(sessionWith("current", 180));
+    refuseRenewalAfterSignInOf(sessionWith("fresh", 300));
+    const tokens = stubXhr(expired, accepted);
+
+    await expect(upload()).resolves.toEqual(["/stored/readings.csv"]);
+    expect(tokens).toEqual(["Bearer current", "Bearer fresh"]);
+    expect(redirectToLogout).not.toHaveBeenCalled();
+  });
 });

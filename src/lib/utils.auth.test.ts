@@ -329,6 +329,59 @@ describe("sharing one renewal", () => {
   });
 });
 
+describe("another user signing in around a failed renewal", () => {
+  const theirSession = {
+    expires: "",
+    accessToken: "theirs",
+    user: { id: OTHER_PRINCIPAL },
+  };
+  const failedRenewal = { error: "RefreshAccessTokenError" };
+
+  beforeEach(() => {
+    publishSession({
+      expires: "",
+      accessToken: "stale",
+      user: { id: PRINCIPAL },
+    });
+  });
+
+  it("returns the original 401 when they sign in while the renewal is refused", async () => {
+    mockGetSession.mockImplementation(async () => {
+      publishSession(theirSession);
+      return {
+        accessToken: "stale",
+        user: { id: PRINCIPAL },
+        ...failedRenewal,
+      };
+    });
+    const original = unauthorized("original");
+    const { calls } = createFetch(() => original);
+
+    const result = await fetchWithAuth(URL_UNDER_TEST, {
+      headers: { Authorization: "Bearer stale" },
+    });
+
+    expect(result).toBe(original);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("returns the original 401 when their failed session arrived before it", async () => {
+    mockGetSession.mockResolvedValue(null);
+    const original = unauthorized("original");
+    const { calls } = createFetch(() => {
+      publishSession({ ...theirSession, ...failedRenewal });
+      return original;
+    });
+
+    const result = await fetchWithAuth(URL_UNDER_TEST, {
+      headers: { Authorization: "Bearer stale" },
+    });
+
+    expect(result).toBe(original);
+    expect(calls).toHaveLength(1);
+  });
+});
+
 describe("default callers keep their existing behaviour", () => {
   it("passes a non-401 response through without refreshing", async () => {
     const ok = new Response("{}", { status: 200 });

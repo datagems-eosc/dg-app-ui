@@ -239,7 +239,10 @@ export async function fetchWithAuth(
   const giveUp = (last: Response) =>
     policy?.signOutOnFailure === false ? last : forceLogoutResponse();
 
-  const freshSession = await renewRejectedToken(rejectedToken);
+  const freshSession = await renewRejectedToken(
+    rejectedToken,
+    senderPrincipalId,
+  );
 
   // Cancelled while the refresh was in flight: no retry, and no redirect.
   if (optedIn) throwIfAborted(init?.signal);

@@ -202,25 +202,28 @@ export function ensureFreshToken(
   return signal ? Promise.race([finished, rejectedOnAbort(signal)]) : finished;
 }
 
-const sessionOfAnotherUser = (
+const isRenewed = (
+  session: Session | null,
+  rejectedToken: string,
+): session is Session =>
+  Boolean(session?.accessToken) &&
+  session?.accessToken !== rejectedToken &&
+  !session?.error;
+
+const belongsToAnotherUser = (
+  session: Session,
   senderPrincipalId: string | null,
-): Session | null => {
-  const held = currentSession();
-  return senderPrincipalId !== null && principalOf(held) !== senderPrincipalId
-    ? held
-    : null;
-};
+) => senderPrincipalId !== null && principalOf(session) !== senderPrincipalId;
 
 export async function renewRejectedToken(
   rejectedToken: string,
+  senderPrincipalId: string | null = null,
 ): Promise<Session | null> {
-  const senderPrincipalId = principalOf(currentSession());
   while (runningRenewal && runningRenewal.rejectedToken !== rejectedToken) {
     await runningRenewal.result;
   }
 
-  const held = currentSession();
-  if (held?.accessToken && held.accessToken !== rejectedToken && !held.error) {
+  if (isRenewed(currentSession(), rejectedToken)) {
     await ensureFreshToken();
     return currentSession();
   }
@@ -231,5 +234,13 @@ export async function renewRejectedToken(
       (signal) => replaceRejectedToken(rejectedToken, signal),
       rejectedToken,
     );
-  return (await renewal.result) ?? sessionOfAnotherUser(senderPrincipalId);
+  const renewed = await renewal.result;
+  if (isRenewed(renewed, rejectedToken)) return renewed;
+
+  const held = currentSession();
+  const signedInMeanwhile =
+    held &&
+    (isRenewed(held, rejectedToken) ||
+      belongsToAnotherUser(held, senderPrincipalId));
+  return signedInMeanwhile ? held : renewed;
 }

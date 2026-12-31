@@ -1705,7 +1705,7 @@ export function useApi() {
       let answer = await sendFiles(token);
 
       if (isExpiredSession(answer)) {
-        const renewed = await renewRejectedToken(token);
+        const renewed = await renewRejectedToken(token, principalId);
         if (renewed && principalOf(renewed) !== principalId) {
           throw new Error(ApiErrorMessage.NO_AUTH_TOKEN);
         }

@@ -356,7 +356,7 @@ describe("renewRejectedToken", () => {
         }),
       );
 
-      const renewed = renewRejectedToken("current");
+      const renewed = renewRejectedToken("current", "user-1");
       await vi.advanceTimersByTimeAsync(0);
       publishedBefore.forEach(publishSession);
       publishSession(
@@ -370,6 +370,53 @@ describe("renewRejectedToken", () => {
       expect((await renewed)?.accessToken).toBe("theirs");
     },
   );
+
+  const refusedRenewal = (accessToken: string) =>
+    sessionWith(accessToken, 180, { error: "RefreshAccessTokenError" });
+
+  it.each<[string, Session | null]>([
+    ["is refused", refusedRenewal("current")],
+    ["yields no session", null],
+  ])(
+    "answers with the session of the same user who signed in again when the renewal %s",
+    async (_label, answer) => {
+      publishSession(sessionWith("current", 180));
+      getSession.mockImplementation(async () => {
+        publishSession(null);
+        publishSession(sessionWith("fresh", 300));
+        return answer;
+      });
+
+      const renewed = await renewRejectedToken("current", "user-1");
+
+      expect(renewed?.accessToken).toBe("fresh");
+      expect(renewed?.error).toBeUndefined();
+    },
+  );
+
+  it("answers with the session of another user who signed in while the renewal was refused", async () => {
+    publishSession(sessionWith("current", 180));
+    getSession.mockImplementation(async () => {
+      publishSession(sessionWith("theirs", 300, { user: { id: "user-2" } }));
+      return refusedRenewal("current");
+    });
+
+    const renewed = await renewRejectedToken("current", "user-1");
+
+    expect(renewed?.accessToken).toBe("theirs");
+  });
+
+  it("answers with another user's failed session that was held before the 401", async () => {
+    publishSession({
+      ...refusedRenewal("theirs"),
+      user: { id: "user-2" },
+    });
+    getSession.mockResolvedValue(null);
+
+    const renewed = await renewRejectedToken("current", "user-1");
+
+    expect(renewed?.user?.id).toBe("user-2");
+  });
 
   it("keeps a new token that expires before the rejected one", async () => {
     const rejected = sessionWith("current", 300);
