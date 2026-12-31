@@ -9,6 +9,7 @@ vi.mock("next-auth/react", () => ({
   getSession,
 }));
 
+import { publishSession } from "@/lib/auth/sharedRefresh";
 import { GatewayError } from "@/lib/gatewayError";
 import {
   CORRELATION_ID,
@@ -22,6 +23,7 @@ import { useApi } from "./useApi";
  * as the original-file download (`useApi.download.test.tsx`).
  */
 beforeEach(() => {
+  publishSession(null);
   getSession.mockReset();
   useSession.mockReturnValue({
     status: "authenticated",

@@ -15,7 +15,7 @@ The same `correlationId` is shown to the user as "Reference" in the "Error detai
 
 ## Server
 
-The Next.js server writes sign-in session events to standard output and standard error, as lines that start with `[INFO]` or `[ERROR]`. They cover the refresh of an expired access token, its result, and session errors. No token value is logged.
+The Next.js server writes sign-in session events to standard output and standard error, as lines that start with `[INFO]` or `[ERROR]`. They cover the renewal of the access token, its result, and session errors. No token value is logged.
 
 `GET /healthz` answers `200` with `status`, `timestamp` and `uptime` for health checks. See [Deployment](deployment.md).
 
