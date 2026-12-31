@@ -69,21 +69,17 @@ const readSession = async (cookie: string) => {
   return { response, body: await response.json() };
 };
 
-const storedToken = (response: Response) => {
-  const cookie = response.headers
-    .getSetCookie()
-    .find((value) => value.startsWith(`${COOKIE}=`));
-  return decode({
-    secret: SECRET,
-    token: cookie?.slice(COOKIE.length + 1).split(";")[0],
-  });
-};
-
 const sessionCookieOf = (response: Response) =>
   response.headers
     .getSetCookie()
     .find((value) => value.startsWith(`${COOKIE}=`))
     ?.split(";")[0] ?? "";
+
+const storedToken = (response: Response) =>
+  decode({
+    secret: SECRET,
+    token: sessionCookieOf(response).slice(COOKIE.length + 1),
+  });
 
 const updateSession = async (cookie: string, data: unknown) => {
   const csrf = await send(

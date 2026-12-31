@@ -1706,13 +1706,12 @@ export function useApi() {
 
       if (isExpiredSession(answer)) {
         const renewed = await renewRejectedToken(token);
-        if (renewed?.accessToken && !renewed.error) {
-          if (principalOf(renewed) !== principalId) {
-            throw new Error(ApiErrorMessage.NO_AUTH_TOKEN);
-          }
-          if (renewed.accessToken !== token) {
-            answer = await sendFiles(renewed.accessToken);
-          }
+        if (renewed && principalOf(renewed) !== principalId) {
+          throw new Error(ApiErrorMessage.NO_AUTH_TOKEN);
+        }
+        const renewedToken = renewed?.error ? undefined : renewed?.accessToken;
+        if (renewedToken && renewedToken !== token) {
+          answer = await sendFiles(renewedToken);
         }
       }
 

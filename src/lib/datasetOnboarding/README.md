@@ -249,9 +249,9 @@ header, not into a body. Callers that omit it keep today's behaviour exactly.
 
 | Bound operation | Policy | Effect on 401 |
 |---|---|---|
-| Onboarding `start` (and any future non-GET/HEAD) | `retryOn401: false` | The original 401 is returned. No `getSession`, no second request, no logout redirect — resubmission stays a decision the caller makes with the classified outcome in hand |
+| Onboarding `start` (and any future non-GET/HEAD) | `retryOn401: false` | The original 401 is returned. The session is renewed in the background unless the body has `code` 101. No wait, no second request, no logout redirect — resubmission stays a decision the caller makes with the classified outcome in hand |
 | Onboarding reads, including the dataset read behind `readDataset` | `expectedPrincipalId` | One ordinary refresh and retry, but only after the refreshed `session.user.id` is confirmed to equal the principal that began the read |
-| Every existing caller | none | Unchanged: refresh, retry once, log out on refresh failure, unchanged token or a second 401 |
+| Every existing caller | none | Refresh, retry once, log out on refresh failure, unchanged token or a second 401. When another user has signed in, the original 401 is returned |
 
 A refreshed token on its own does **not** establish that the same person is
 signed in — signing in as somebody else also produces one. When the refreshed
@@ -270,22 +270,22 @@ every mutation bound to this policy, including future ones.
 
 **Cancellation, and what it does and does not guarantee.** Opting in honours
 the `AbortSignal` at each await boundary: before the first request, after
-`getSession()` resolves, and after the retried request settles. A cancelled
+the shared session renewal finishes, and after the retried request settles. A cancelled
 scoped operation rejects with `AbortError`, which the adapter classifies as
 `cancelled`.
 
 | Cancelled… | Guarantee |
 |---|---|
 | before the first request | nothing is sent at all |
-| while `getSession()` is pending | no retry is sent, and no redirect |
+| while the session renewal is pending | no retry is sent, and no redirect |
 | while the retry is in flight, or after it settles but before the continuation resumes | **the retry is not unsent** — it had already left. What is guaranteed is that the superseded operation has no further effect: it does not navigate the tab to `/logout`, and it does not hand a late response back |
 
 So "cancelled" means *this operation stops affecting the application*, never
 that the server was left untouched. The guards are deliberately opt-in, so no
 existing caller's timing changes.
 
-This is a narrow boundary, not a repair of authentication generally. Global
-refresh coordination, grace periods, forced logout on an unchanged token,
+This is a narrow boundary, not a repair of authentication generally. Renewals
+are shared through `src/lib/auth/sharedRefresh.ts`. Grace periods, forced logout on an unchanged token,
 permission-related 401s and the default replay of *existing* mutations are all
 untouched and remain separate work. Existing grant helpers keep the default
 policy until group 6 binds them deliberately.

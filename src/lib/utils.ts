@@ -116,10 +116,6 @@ export interface AuthRetryPolicy {
    * caller reports itself, such as a missing grant.
    */
   readonly signOutOnFailure?: boolean;
-  /**
-   * Cancels a call only while it waits for a session renewal before sending.
-   * For a change that must finish once it has been submitted.
-   */
   readonly cancelBeforeSending?: AbortSignal;
 }
 
@@ -198,8 +194,6 @@ async function renewForLaterCalls(
  *   2. Retries the original request once with the fresh token.
  *   3. Only if the retry still returns 401 (or refresh itself failed) does
  *      the user get redirected to /logout.
- *   When the renewed session belongs to another user than the one signed in
- *   when the request was sent, the original 401 is handed back.
  *
  * Use this for all authenticated API calls in the browser.
  *

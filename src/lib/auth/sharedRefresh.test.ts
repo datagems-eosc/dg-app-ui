@@ -43,7 +43,10 @@ const createLockManager = () => {
         return callback();
       });
       tail = granted.catch(() => {});
-      return granted;
+      const cancelled = new Promise<never>((_, reject) => {
+        signal?.addEventListener("abort", () => reject(signal.reason));
+      });
+      return Promise.race([granted, cancelled]);
     },
   );
   return {
@@ -101,6 +104,15 @@ describe("the tab's session", () => {
     publishSession(
       sessionWith("current", 40, { serverTime: SERVER_NOW + 5_000 }),
     );
+
+    expect(currentSession()?.accessToken).toBe("next");
+  });
+
+  it("accepts a renewed token stamped just before the reading it holds", () => {
+    publishSession(
+      sessionWith("current", 40, { serverTime: SERVER_NOW + 5_000 }),
+    );
+    publishSession(renewedSession());
 
     expect(currentSession()?.accessToken).toBe("next");
   });
@@ -311,6 +323,67 @@ describe("renewRejectedToken", () => {
 
     expect((await renewRejectedToken("current"))?.accessToken).toBe("next");
     expect(getSession).not.toHaveBeenCalled();
+  });
+
+  it("renews the token the tab holds when that one is about to expire too", async () => {
+    publishSession(sessionWith("next", 20));
+    getSession.mockResolvedValue(
+      sessionWith("latest", 300, { serverTime: SERVER_NOW + 1 }),
+    );
+
+    expect((await renewRejectedToken("current"))?.accessToken).toBe("latest");
+    expect(getSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("falls back to the token the tab holds when renewing it fails", async () => {
+    publishSession(sessionWith("next", 20));
+    getSession.mockRejectedValue(new Error("offline"));
+
+    expect((await renewRejectedToken("current"))?.accessToken).toBe("next");
+  });
+
+  it.each([
+    ["directly", []],
+    ["after the first user signed out", [null]],
+  ])(
+    "answers with the session of another user who signed in %s while the renewal failed",
+    async (_label, publishedBefore) => {
+      publishSession(sessionWith("current", 180));
+      let fail: (error: Error) => void = () => {};
+      getSession.mockReturnValue(
+        new Promise((_, reject) => {
+          fail = reject;
+        }),
+      );
+
+      const renewed = renewRejectedToken("current");
+      await vi.advanceTimersByTimeAsync(0);
+      publishedBefore.forEach(publishSession);
+      publishSession(
+        sessionWith("theirs", 300, {
+          serverTime: SERVER_NOW + 1,
+          user: { id: "user-2" },
+        }),
+      );
+      fail(new Error("offline"));
+
+      expect((await renewed)?.accessToken).toBe("theirs");
+    },
+  );
+
+  it("keeps a new token that expires before the rejected one", async () => {
+    const rejected = sessionWith("current", 300);
+    publishSession(rejected);
+    getSession.mockResolvedValue(rejected);
+    stubSessionPost(() =>
+      Response.json(sessionWith("next", 120, { serverTime: SERVER_NOW + 1 })),
+    );
+
+    await renewRejectedToken("current");
+    expect(currentSession()?.accessToken).toBe("next");
+
+    publishSession({ ...rejected, serverTime: SERVER_NOW + 5_000 });
+    expect(currentSession()?.accessToken).toBe("next");
   });
 
   it("uses the newer token another tab renewed, without telling the other tabs to read again", async () => {

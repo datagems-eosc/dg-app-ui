@@ -7,6 +7,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ErrorProvider } from "@/contexts/ErrorContext";
+import { publishSession } from "@/lib/auth/sharedRefresh";
 import { DatasetPermissionsModal } from "./DatasetPermissionsModal";
 import RolesPermissionsSection from "./RolesPermissionsSection";
 
@@ -31,6 +32,7 @@ const setToken = (accessToken: string) => {
 };
 
 beforeEach(() => {
+  publishSession(null);
   getSession.mockReset();
   setToken("first");
   window.__env = {

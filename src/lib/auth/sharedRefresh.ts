@@ -13,6 +13,7 @@ const LOCK_NAME = "dg-token-refresh";
 interface TabSession {
   readonly session: Session;
   readonly serverClockOffset: number;
+  readonly replacedToken?: string;
 }
 
 interface Renewal {
@@ -29,25 +30,45 @@ export const currentSession = (): Session | null => tabSession?.session ?? null;
 export const principalOf = (session: Session | null): string | null =>
   readablePrincipalId(session?.user?.id);
 
-const isLess = (left: number | undefined, right: number | undefined) =>
-  left !== undefined && right !== undefined && left < right;
+const difference = (left: number | undefined, right: number | undefined) =>
+  left === undefined || right === undefined ? 0 : left - right;
 
 const isReadBefore = (incoming: Session, held: Session) =>
-  isLess(incoming.serverTime, held.serverTime);
-
-const carriesReplacedToken = (incoming: Session, held: Session) =>
-  principalOf(incoming) === principalOf(held) &&
-  isLess(incoming.accessTokenExpiresAt, held.accessTokenExpiresAt);
+  difference(incoming.serverTime, held.serverTime) < 0;
 
 const isSameReading = (incoming: Session, held: Session) =>
   incoming.serverTime !== undefined &&
   incoming.serverTime === held.serverTime &&
   incoming.accessToken === held.accessToken;
 
+const isOutdated = (
+  incoming: Session,
+  { session, replacedToken }: TabSession,
+) => {
+  if (principalOf(incoming) !== principalOf(session)) {
+    return isReadBefore(incoming, session);
+  }
+  if (incoming.accessToken && incoming.accessToken === replacedToken) {
+    return true;
+  }
+  const expiresLaterBy = difference(
+    incoming.accessTokenExpiresAt,
+    session.accessTokenExpiresAt,
+  );
+  return expiresLaterBy === 0
+    ? isReadBefore(incoming, session)
+    : expiresLaterBy < 0;
+};
+
 const hold = (session: Session) => {
+  const held = tabSession;
   tabSession = {
     session,
     serverClockOffset: (session.serverTime ?? Date.now()) - Date.now(),
+    replacedToken:
+      held?.session.accessToken === session.accessToken
+        ? held?.replacedToken
+        : held?.session.accessToken,
   };
 };
 
@@ -57,17 +78,25 @@ export function publishSession(session: Session | null): void {
     endedSessions += 1;
     return;
   }
-  const held = currentSession();
   if (
-    held &&
-    (isReadBefore(session, held) ||
-      carriesReplacedToken(session, held) ||
-      isSameReading(session, held))
+    tabSession &&
+    (isSameReading(session, tabSession.session) ||
+      isOutdated(session, tabSession))
   ) {
     return;
   }
   hold(session);
 }
+
+const holdRenewed = (session: Session, rejectedToken?: string) => {
+  const held = currentSession();
+  const replacesRejected =
+    rejectedToken !== undefined &&
+    held?.accessToken === rejectedToken &&
+    principalOf(session) === principalOf(held);
+  if (replacesRejected) hold(session);
+  else publishSession(session);
+};
 
 const needsRenewal = (): boolean => {
   const expiresAt = tabSession?.session.accessTokenExpiresAt;
@@ -100,14 +129,10 @@ async function withinTimeLimit<T>(
     () => limit.abort(new Error("The session renewal timed out.")),
     TOKEN_RENEWAL_TIME_LIMIT_MS,
   );
-  const timedOut = rejectedOnAbort(limit.signal);
   try {
-    return await Promise.race([
-      underTabLock(limit.signal, () =>
-        Promise.race([work(limit.signal), timedOut]),
-      ),
-      timedOut,
-    ]);
+    return await underTabLock(limit.signal, () =>
+      Promise.race([work(limit.signal), rejectedOnAbort(limit.signal)]),
+    );
   } finally {
     clearTimeout(timer);
   }
@@ -150,7 +175,9 @@ function startRenewal(
     try {
       const session = await withinTimeLimit(work);
       if (endedSessions !== endedBefore) return null;
-      if (session?.accessToken && !session.error) publishSession(session);
+      if (session?.accessToken && !session.error) {
+        holdRenewed(session, rejectedToken);
+      }
       return session;
     } catch (error) {
       logError("Session renewal failed", error);
@@ -175,16 +202,27 @@ export function ensureFreshToken(
   return signal ? Promise.race([finished, rejectedOnAbort(signal)]) : finished;
 }
 
+const sessionOfAnotherUser = (
+  senderPrincipalId: string | null,
+): Session | null => {
+  const held = currentSession();
+  return senderPrincipalId !== null && principalOf(held) !== senderPrincipalId
+    ? held
+    : null;
+};
+
 export async function renewRejectedToken(
   rejectedToken: string,
 ): Promise<Session | null> {
+  const senderPrincipalId = principalOf(currentSession());
   while (runningRenewal && runningRenewal.rejectedToken !== rejectedToken) {
     await runningRenewal.result;
   }
 
   const held = currentSession();
   if (held?.accessToken && held.accessToken !== rejectedToken && !held.error) {
-    return held;
+    await ensureFreshToken();
+    return currentSession();
   }
 
   const renewal =
@@ -193,5 +231,5 @@ export async function renewRejectedToken(
       (signal) => replaceRejectedToken(rejectedToken, signal),
       rejectedToken,
     );
-  return renewal.result;
+  return (await renewal.result) ?? sessionOfAnotherUser(senderPrincipalId);
 }

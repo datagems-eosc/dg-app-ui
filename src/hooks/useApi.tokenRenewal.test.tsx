@@ -293,7 +293,11 @@ describe("dataset upload", () => {
     ["yields no session", null],
     [
       "reports an error",
-      { accessToken: "next", error: "RefreshAccessTokenError" },
+      {
+        accessToken: "next",
+        error: "RefreshAccessTokenError",
+        user: { id: "user-1" },
+      },
     ],
   ])("signs out when the renewal %s", async (_label, renewed) => {
     signIn(sessionWith("current", 180));
@@ -315,15 +319,25 @@ describe("dataset upload", () => {
     expect(redirectToLogout).toHaveBeenCalledOnce();
   });
 
-  it("neither resends nor signs out when another user signed in", async () => {
-    signIn(sessionWith("current", 180));
-    getSession.mockImplementation(async () =>
-      sessionWith("theirs", 300, "user-2"),
-    );
-    const tokens = stubXhr(expired);
+  it.each<[string, Partial<Session>]>([
+    ["signed in", {}],
+    [
+      "has a session that failed to renew",
+      { error: "RefreshAccessTokenError" },
+    ],
+  ])(
+    "neither resends nor signs out when another user %s",
+    async (_label, fields) => {
+      signIn(sessionWith("current", 180));
+      getSession.mockImplementation(async () => ({
+        ...sessionWith("theirs", 300, "user-2"),
+        ...fields,
+      }));
+      const tokens = stubXhr(expired);
 
-    await expect(upload()).rejects.toThrow(ApiErrorMessage.NO_AUTH_TOKEN);
-    expect(tokens).toHaveLength(1);
-    expect(redirectToLogout).not.toHaveBeenCalled();
-  });
+      await expect(upload()).rejects.toThrow(ApiErrorMessage.NO_AUTH_TOKEN);
+      expect(tokens).toHaveLength(1);
+      expect(redirectToLogout).not.toHaveBeenCalled();
+    },
+  );
 });

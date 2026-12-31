@@ -9,6 +9,7 @@ vi.mock("next-auth/react", () => ({
   getSession: () => mockGetSession(),
 }));
 
+import { publishSession } from "@/lib/auth/sharedRefresh";
 import {
   DATASET_ID,
   PROCESS_INSTANCE_ID,
@@ -126,6 +127,7 @@ const renderApi = () => renderHook(() => useApi());
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 beforeEach(() => {
+  publishSession(null);
   vi.clearAllMocks();
   window.history.replaceState({}, "", FEATURE_PATH);
   window.__env = { ...window.__env, DATAGEMS_API_BASE_URL: API_BASE };

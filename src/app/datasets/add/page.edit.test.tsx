@@ -823,7 +823,7 @@ describe("/datasets/add metadata editor", () => {
       );
       expect(dataset.fieldOfScience).toEqual(savedFields);
       expect(fieldsOfScience).toHaveBeenCalledTimes(2);
-      expect(mockGetSession.mock.calls.length > 0).toBe(status === 401);
+      expect(mockGetSession).toHaveBeenCalledTimes(status === 401 ? 2 : 0);
     },
   );
 
